@@ -9,7 +9,6 @@ class Gdm(NixModule, prefix="services.displayManager.gdm", claims={"gdm"}):
     """Gnome display manager"""
 
     enable: bool = option()
-    wayland: bool = option()
     autoLogin_delay: int = option("autoLogin.delay")
     debug: bool = option()
     settings: dict[str, Any] = option()

@@ -66,7 +66,7 @@ def test_networking_scanner(tmp_path, monkeypatch):
     fragment = mod.to_nix_fragment()
     data = fragment["networking"].value
     assert data["hostName"] == "my-hostname"
-    assert "enableIpv6" not in data
+    assert "enableIPv6" not in data
     assert data["hosts"]['"192.168.1.50"'] == ["server.internal", "server"]
     assert data["nameservers"] == ["1.1.1.1", "8.8.8.8"]
     assert data["useDHCP"] is True
@@ -86,7 +86,7 @@ def test_networking_scanner_disable_ipv6_sysctl(tmp_path, monkeypatch):
     assert mod.enableIPv6 is False
 
     fragment = mod.to_nix_fragment()
-    assert fragment["networking"].value["enableIpv6"] is False
+    assert fragment["networking"].value["enableIPv6"] is False
 
 
 def test_networking_scanner_dynamic_resolv(tmp_path, monkeypatch):

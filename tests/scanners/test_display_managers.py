@@ -69,7 +69,6 @@ def test_gdm_scanner_configured(tmp_path, monkeypatch):
     mod = gdm.scan(context)
     assert isinstance(mod, Gdm)
     assert mod.enable is True
-    assert mod.wayland is False
     assert mod.autoLogin_delay == 15
     assert mod.debug is True
     assert mod.settings == {
@@ -81,7 +80,6 @@ def test_gdm_scanner_configured(tmp_path, monkeypatch):
     fragment = mod.to_nix_fragment()
     data = fragment["services.displayManager.gdm"]
     assert data["enable"] is True
-    assert data["wayland"] is False
     assert data["autoLogin.delay"] == 15
     assert data["debug"] is True
     assert data["settings"]["daemon"]["AutomaticLoginEnable"] is True
