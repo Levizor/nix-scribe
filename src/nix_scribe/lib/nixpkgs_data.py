@@ -1,0 +1,125 @@
+from __future__ import annotations
+
+import json
+import os
+import time
+import urllib.request
+from pathlib import Path
+from typing import Any
+
+DEFAULT_CHANNEL = "nixos-unstable"
+DEFAULT_CACHE_TTL_SECONDS = 86400
+ARTIFACT_URL_TEMPLATE = "https://channels.nixos.org/{channel}/{artifact}.json.br"
+
+
+def get_cache_dir(channel: str = DEFAULT_CHANNEL) -> Path:
+    """Returns the cache directory for downloaded nixpkgs artifacts."""
+    env_dir = os.environ.get("NIX_SCRIBE_CACHE_DIR")
+    if env_dir:
+        base = Path(env_dir)
+    else:
+        xdg_cache = os.environ.get("XDG_CACHE_HOME")
+        base = (Path(xdg_cache) if xdg_cache else Path.home() / ".cache") / "nix-scribe"
+    return base / "nixpkgs" / channel
+
+
+def _is_cache_fresh(path: Path, ttl_seconds: int, force_refresh: bool) -> bool:
+    if force_refresh or not path.exists():
+        return False
+    return (time.time() - path.stat().st_mtime) < ttl_seconds
+
+
+def _write_atomic(path: Path, data: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = path.with_suffix(f"{path.suffix}.tmp")
+    tmp_path.write_bytes(data)
+    os.replace(tmp_path, path)
+
+
+def _download_brotli(artifact: str, channel: str) -> bytes:
+    """Downloads and decompresses a Brotli-compressed JSON artifact from channels.nixos.org."""
+    import brotli
+
+    url = ARTIFACT_URL_TEMPLATE.format(channel=channel, artifact=artifact)
+    req = urllib.request.Request(url, headers={"User-Agent": "nix-scribe"})
+    with urllib.request.urlopen(req, timeout=60) as resp:
+        return brotli.decompress(resp.read())
+
+
+class NixpkgsOptionsIndex:
+    """Lookup index over NixOS options.json."""
+
+    def __init__(self, options: dict[str, dict[str, Any]]) -> None:
+        self._options = options
+        self._submodules = {
+            k for k, v in options.items() if v.get("type") == "submodule"
+        }
+
+    @classmethod
+    def from_channel(
+        cls,
+        channel: str = DEFAULT_CHANNEL,
+        *,
+        ttl_seconds: int = DEFAULT_CACHE_TTL_SECONDS,
+        force_refresh: bool = False,
+    ) -> NixpkgsOptionsIndex:
+        cache_path = get_cache_dir(channel) / "options.json"
+        if _is_cache_fresh(cache_path, ttl_seconds, force_refresh):
+            return cls(json.loads(cache_path.read_bytes()))
+
+        raw_json = _download_brotli("options", channel)
+        data = json.loads(raw_json)
+        _write_atomic(cache_path, raw_json)
+        return cls(data)
+
+    def has_option(self, path: str) -> bool:
+        """Checks whether a NixOS option path exists in options.json."""
+        if path in self._options:
+            return True
+
+        idx = path.rfind(".")
+        while idx != -1:
+            if path[:idx] in self._submodules and path[idx + 1 :] in self._options:
+                return True
+            idx = path.rfind(".", 0, idx)
+
+        return False
+
+    def get(self, path: str) -> dict[str, Any] | None:
+        """Returns raw option metadata if present."""
+        return self._options.get(path)
+
+    def __len__(self) -> int:
+        return len(self._options)
+
+
+class NixpkgsPackagesIndex:
+    """Lookup index over Nixpkgs package attribute names."""
+
+    def __init__(self, packages: dict[str, Any] | set[str]) -> None:
+        self._packages = set(packages)
+
+    @classmethod
+    def from_channel(
+        cls,
+        channel: str = DEFAULT_CHANNEL,
+        *,
+        ttl_seconds: int = DEFAULT_CACHE_TTL_SECONDS,
+        force_refresh: bool = False,
+    ) -> NixpkgsPackagesIndex:
+        cache_path = get_cache_dir(channel) / "packages.txt"
+        if _is_cache_fresh(cache_path, ttl_seconds, force_refresh):
+            names = cache_path.read_text(encoding="utf-8").splitlines()
+            return cls(set(names))
+
+        raw_json = _download_brotli("packages", channel)
+        names = sorted(json.loads(raw_json).get("packages", {}))
+        _write_atomic(cache_path, "\n".join(names).encode("utf-8"))
+        return cls(set(names))
+
+    def has_package(self, attr_path: str) -> bool:
+        """Checks whether a package attribute path exists in packages.json."""
+        return attr_path in self._packages
+
+    def __len__(self) -> int:
+        return len(self._packages)
