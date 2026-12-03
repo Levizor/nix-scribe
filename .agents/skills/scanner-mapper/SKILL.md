@@ -10,8 +10,6 @@ Every `nix-scribe` component pairs a declarative `NixModule` contract in `src/ni
 ## 1. Declarative `NixModule` Contract (`src/nix_scribe/modules/nixos/<category>/<name>.py`)
 
 ```python
-from __future__ import annotations
-
 from nix_scribe.lib.nix_module import NixModule, option
 
 
