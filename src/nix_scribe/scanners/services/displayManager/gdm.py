@@ -35,13 +35,6 @@ def scan(context: SystemContext) -> Gdm | None:
     daemon_section = config.get("daemon", {})
     debug_section = config.get("debug", {})
 
-    if "WaylandEnable" in daemon_section:
-        val = str(daemon_section["WaylandEnable"]).lower()
-        if val == "false":
-            mod.wayland = False
-        elif val == "true":
-            mod.wayland = True
-
     if "TimedLoginDelay" in daemon_section:
         try:
             mod.autoLogin_delay = int(daemon_section["TimedLoginDelay"])

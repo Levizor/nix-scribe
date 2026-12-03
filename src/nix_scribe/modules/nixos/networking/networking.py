@@ -7,7 +7,7 @@ class Networking(NixModule, prefix="networking"):
     """Basic networking configuration"""
 
     hostName: str = option()
-    enableIPv6: bool = option("enableIpv6")
+    enableIPv6: bool = option()
     hosts: dict[str, list[str]] = option()
     nameservers: list[str] = option()
     search: list[str] = option()
