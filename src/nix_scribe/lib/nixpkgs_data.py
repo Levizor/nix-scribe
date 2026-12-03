@@ -89,6 +89,15 @@ class NixpkgsOptionsIndex:
         """Returns raw option metadata if present."""
         return self._options.get(path)
 
+    def by_prefix(self, prefix: str) -> dict[str, dict[str, Any]]:
+        """Returns all options equal to or nested under the given prefix."""
+        dot_prefix = f"{prefix}."
+        return {
+            k: v
+            for k, v in self._options.items()
+            if k == prefix or k.startswith(dot_prefix)
+        }
+
     def __len__(self) -> int:
         return len(self._options)
 
