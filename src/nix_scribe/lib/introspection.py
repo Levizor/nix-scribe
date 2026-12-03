@@ -33,6 +33,36 @@ def _unwrap_optional(ann: Any) -> Any:
     return ann
 
 
+def _join_path(*parts: str) -> str:
+    return ".".join(p for p in parts if p)
+
+
+def _is_nix_module_class(obj: Any) -> bool:
+    return isinstance(obj, type) and issubclass(obj, NixModule) and obj is not NixModule
+
+
+def _extract_submodule(ann: Any) -> tuple[type[NixModule], str] | None:
+    """Returns (submodule_cls, wildcard_segment) if annotation references a nested NixModule."""
+    ann = _unwrap_optional(ann)
+    if _is_nix_module_class(ann):
+        return ann, ""
+
+    origin = get_origin(ann)
+    args = get_args(ann)
+
+    if origin is dict and len(args) == 2:
+        val_type = _unwrap_optional(args[1])
+        if _is_nix_module_class(val_type):
+            return val_type, "<name>"
+
+    if origin in (list, set, tuple) and args:
+        elem_type = _unwrap_optional(args[0])
+        if _is_nix_module_class(elem_type):
+            return elem_type, "*"
+
+    return None
+
+
 def _get_resolved_annotations(cls: type[Any]) -> dict[str, Any]:
     """Resolves type annotations for a class, falling back to raw annotations on failure."""
     try:
@@ -60,36 +90,14 @@ def _collect_contract_details(
             full_path = nix_path
         elif meta.inline or nix_path == "":
             full_path = current_prefix
-        elif current_prefix:
-            full_path = f"{current_prefix}.{nix_path}"
         else:
-            full_path = nix_path
+            full_path = _join_path(current_prefix, nix_path)
 
-        ann = _unwrap_optional(annotations.get(f.name))
-        origin = get_origin(ann)
-        args = get_args(ann)
-
-        if isinstance(ann, type) and issubclass(ann, NixModule):
-            _collect_contract_details(ann, full_path, option_paths, package_claims)
-        elif (
-            origin is dict
-            and len(args) == 2
-            and isinstance(sub_cls := _unwrap_optional(args[1]), type)
-            and issubclass(sub_cls, NixModule)
-        ):
-            wildcard_prefix = f"{full_path}.<name>" if full_path else "<name>"
+        submodule = _extract_submodule(annotations.get(f.name))
+        if submodule is not None:
+            sub_cls, wildcard = submodule
             _collect_contract_details(
-                sub_cls, wildcard_prefix, option_paths, package_claims
-            )
-        elif (
-            origin in (list, set, tuple)
-            and args
-            and isinstance(sub_cls := _unwrap_optional(args[0]), type)
-            and issubclass(sub_cls, NixModule)
-        ):
-            wildcard_prefix = f"{full_path}.*" if full_path else "*"
-            _collect_contract_details(
-                sub_cls, wildcard_prefix, option_paths, package_claims
+                sub_cls, _join_path(full_path, wildcard), option_paths, package_claims
             )
         elif full_path:
             option_paths.append(full_path)
@@ -99,13 +107,20 @@ def inspect_contract(cls: type[NixModule]) -> ContractSpec:
     """Extracts declared NixOS option paths and package claims from a NixModule class."""
     option_paths: list[str] = []
     package_claims: set[str] = set()
-    prefix = cls.prefix or ""
-    _collect_contract_details(cls, prefix, option_paths, package_claims)
+    _collect_contract_details(cls, cls.prefix or "", option_paths, package_claims)
     return ContractSpec(
         module_class=cls,
         prefix=cls.prefix,
         option_paths=option_paths,
         package_claims=package_claims,
+    )
+
+
+def _is_root_contract(obj: Any, module_name: str) -> bool:
+    return (
+        _is_nix_module_class(obj)
+        and obj.prefix is not None
+        and obj.__module__ == module_name
     )
 
 
@@ -120,10 +135,11 @@ def discover_contracts(
         raise ImportError(f"Could not find package {package_name}")
     package_path = Path(spec.submodule_search_locations[0]).resolve()
 
-    if paths is not None:
-        target_files = [Path(p).resolve() for p in paths]
-    else:
-        target_files = sorted(package_path.rglob("*.py"))
+    target_files = (
+        [Path(p).resolve() for p in paths]
+        if paths is not None
+        else sorted(package_path.rglob("*.py"))
+    )
 
     discovered: dict[str, type[NixModule]] = {}
     for py_file in target_files:
@@ -134,16 +150,9 @@ def discover_contracts(
         ):
             continue
         rel_parts = py_file.relative_to(package_path).with_suffix("").parts
-        module_name = f"{package_name}.{'.'.join(rel_parts)}"
-        mod = importlib.import_module(module_name)
+        mod = importlib.import_module(f"{package_name}.{'.'.join(rel_parts)}")
         for obj in vars(mod).values():
-            if (
-                isinstance(obj, type)
-                and issubclass(obj, NixModule)
-                and obj is not NixModule
-                and obj.prefix is not None
-                and obj.__module__ == mod.__name__
-            ):
+            if _is_root_contract(obj, mod.__name__):
                 discovered[f"{obj.__module__}.{obj.__name__}"] = obj
 
     return [discovered[k] for k in sorted(discovered)]

@@ -28,8 +28,8 @@ jobs:
         id: changed
         if: github.event_name == 'pull_request'
         run: |
-          FILES=$(git diff --name-only --diff-filter=ACMR "origin/${{ github.base_ref }}...HEAD" -- "src/nix_scribe/modules/nixos/*.py" "src/nix_scribe/modules/nixos/**/*.py" | grep -v "__init__.py" | tr '\n' ',')
-          echo "files=${FILES%,}" >> "$GITHUB_OUTPUT"
+          FILES=$(git diff --name-only --diff-filter=ACMR "origin/${{ github.base_ref }}...HEAD" -- 'src/nix_scribe/modules/nixos/*.py' ':(exclude)**/__init__.py' | paste -sd,)
+          echo "files=$FILES" >> "$GITHUB_OUTPUT"
 
       - name: Run Contract Metatests
         if: github.event_name != 'pull_request' || steps.changed.outputs.files != ''

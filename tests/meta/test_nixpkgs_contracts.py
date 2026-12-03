@@ -38,10 +38,16 @@ def _resolve_target_contracts() -> list[type[NixModule]]:
     return list(dict.fromkeys(contracts))
 
 
+def _channel_settings() -> tuple[str, bool]:
+    channel = os.environ.get("NIX_SCRIBE_NIXPKGS_CHANNEL", DEFAULT_CHANNEL)
+    force_refresh = os.environ.get("NIX_SCRIBE_FORCE_REFRESH") == "1"
+    return channel, force_refresh
+
+
 def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
     if "contract_cls" not in metafunc.fixturenames:
         return
-    if metafunc.config.option.markexpr == "not meta":
+    if "not meta" in (metafunc.config.option.markexpr or ""):
         metafunc.parametrize("contract_cls", [])
         return
 
@@ -55,15 +61,13 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
 
 @pytest.fixture(scope="session")
 def options_index() -> NixpkgsOptionsIndex:
-    channel = os.environ.get("NIX_SCRIBE_NIXPKGS_CHANNEL", DEFAULT_CHANNEL)
-    force_refresh = os.environ.get("NIX_SCRIBE_FORCE_REFRESH") == "1"
+    channel, force_refresh = _channel_settings()
     return NixpkgsOptionsIndex.from_channel(channel, force_refresh=force_refresh)
 
 
 @pytest.fixture(scope="session")
 def packages_index() -> NixpkgsPackagesIndex:
-    channel = os.environ.get("NIX_SCRIBE_NIXPKGS_CHANNEL", DEFAULT_CHANNEL)
-    force_refresh = os.environ.get("NIX_SCRIBE_FORCE_REFRESH") == "1"
+    channel, force_refresh = _channel_settings()
     return NixpkgsPackagesIndex.from_channel(channel, force_refresh=force_refresh)
 
 
@@ -84,9 +88,10 @@ def test_contract_against_nixpkgs(
         if not packages_index.has_package(pkg)
     ]
 
-    assert not missing_options, (
-        f"[{contract_cls.__name__}] Options not found in nixpkgs: {missing_options}"
-    )
-    assert not missing_packages, (
-        f"[{contract_cls.__name__}] Claimed packages not found in nixpkgs: {missing_packages}"
-    )
+    errors: list[str] = []
+    if missing_options:
+        errors.append(f"options not found in nixpkgs: {missing_options}")
+    if missing_packages:
+        errors.append(f"claimed packages not found in nixpkgs: {missing_packages}")
+
+    assert not errors, f"[{contract_cls.__name__}] " + "; ".join(errors)
