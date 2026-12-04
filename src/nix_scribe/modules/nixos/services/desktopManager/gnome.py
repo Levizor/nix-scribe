@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from nix_scribe.lib.nix_module import NixModule, option
 
 GNOME_PACKAGES: set[str] = {
