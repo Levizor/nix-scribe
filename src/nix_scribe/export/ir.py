@@ -15,7 +15,12 @@ _UNESCAPED_QUOTE_SEGMENT_RE = re.compile(r'^"(?:[^"\\]|\\.)*"$')
 
 
 def _split_dots_outside_quotes(raw_path: str) -> list[str]:
-    """Splits a Nix attribute path on dots outside double-quoted segments."""
+    """Splits a Nix attribute path on dots outside double-quoted segments.
+
+    Examples:
+        'networking.hosts."127.0.0.1"' -> ['networking', 'hosts', '"127.0.0.1"']
+        'settings."a\\"b".c'           -> ['settings', '"a\\"b"', 'c']
+    """
     parts: list[str] = []
     start = 0
     in_quotes = False
@@ -39,7 +44,12 @@ def _split_dots_outside_quotes(raw_path: str) -> list[str]:
 
 
 def _unescape_quoted(segment: str) -> str:
-    """Strips outer double quotes and unescapes backslash escapes in a Nix key segment."""
+    """Strips outer double quotes and unescapes backslash escapes in a Nix key segment.
+
+    Examples:
+        '"a\\"b"'        -> 'a"b'
+        '"\\${x}\\n"'    -> '${x}\n'
+    """
     inner = segment[1:-1]
     out: list[str] = []
     i = 0
@@ -73,7 +83,12 @@ def _unescape_quoted(segment: str) -> str:
 
 
 def normalize_literal_segment(key: str) -> str:
-    """Normalizes a single literal attribute key into an unquoted path segment."""
+    """Normalizes a single literal attribute key into an unquoted path segment.
+
+    Examples:
+        '"wifi.powersave"' -> 'wifi.powersave'
+        'wifi.powersave'   -> 'wifi.powersave'
+    """
     if _UNESCAPED_QUOTE_SEGMENT_RE.match(key):
         return _unescape_quoted(key)
     return key
@@ -85,6 +100,12 @@ def parse_option_path(raw_path: str) -> OptionPath:
     Respects double-quoted segments and treats keys containing non-identifier
     unquoted segments (empty parts, special characters, leading digits or hyphens)
     as a single literal segment rather than splitting them.
+
+    Examples:
+        'networking.networkmanager.enable' -> ('networking', 'networkmanager', 'enable')
+        'networking.hosts."127.0.0.1"'     -> ('networking', 'hosts', '127.0.0.1')
+        '127.0.0.1'                        -> ('127.0.0.1',)
+        'a..b'                             -> ('a..b',)
     """
     if not raw_path:
         return ()
@@ -118,7 +139,13 @@ def parse_option_path(raw_path: str) -> OptionPath:
 
 
 def format_segment(segment: str) -> str:
-    """Formats a single option path segment as a valid Nix attribute key."""
+    """Formats a single option path segment as a valid Nix attribute key.
+
+    Examples:
+        'enable'         -> 'enable'
+        'wifi.powersave' -> '"wifi.powersave"'
+        '${interp}'      -> '"\\${interp}"'
+    """
     if _VALID_IDENT_RE.match(segment):
         return segment
     escaped = (
@@ -133,7 +160,11 @@ def format_segment(segment: str) -> str:
 
 
 def format_option_path(path: OptionPath) -> str:
-    """Formats structured option path segments into a dotted Nix attribute path."""
+    """Formats structured option path segments into a dotted Nix attribute path.
+
+    Example:
+        ('networking', 'hosts', '127.0.0.1') -> 'networking.hosts."127.0.0.1"'
+    """
     return ".".join(format_segment(seg) for seg in path)
 
 
@@ -186,7 +217,11 @@ def _merge_comments(*comments: str | None) -> str | None:
 
 
 def _values_equal(a: Any, b: Any) -> bool:
-    """Compares Nix option values strictly distinguishing booleans from integers."""
+    """Compares Nix option values strictly distinguishing booleans from integers.
+
+    Example:
+        _values_equal(True, 1) -> False
+    """
     if isinstance(a, bool) != isinstance(b, bool):
         return False
     if isinstance(a, list) and isinstance(b, list):
@@ -199,6 +234,11 @@ def _values_equal(a: Any, b: Any) -> bool:
 
 
 def _dedupe_list(items: list[Any]) -> list[Any]:
+    """Deduplicates a list while preserving order and distinguishing bool from int.
+
+    Example:
+        [True, 1, False, 0, True] -> [True, 1, False, 0]
+    """
     deduped: list[Any] = []
     seen_hashable: set[tuple[bool, Any]] = set()
     for item in items:

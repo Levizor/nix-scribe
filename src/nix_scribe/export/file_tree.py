@@ -17,6 +17,12 @@ class FileTree:
 
     @staticmethod
     def _normalize_path(relative_path: Path | str) -> Path:
+        """Normalizes a relative path and rejects absolute or escaping paths.
+
+        Examples:
+            './modules/net.nix' -> Path('modules/net.nix')
+            '../escape.nix'     -> raises ValueError
+        """
         raw = str(relative_path).replace("\\", "/")
         posix = PurePosixPath(raw)
         if posix.is_absolute():

@@ -362,7 +362,13 @@ def emit_config(
     description: str = "",
     prefix: str | None = None,
 ) -> SystemConfiguration:
-    """Compiles a NixModule directly into a single-module SystemConfiguration."""
+    """Compiles a NixModule directly into a single-module SystemConfiguration.
+
+    Example:
+        NetworkManager(enable=True, wifi=NetworkManagerWifi(powersave=False))
+        -> SystemConfiguration with ('networking', 'networkmanager', 'enable'): True
+           and ('networking', 'networkmanager', 'wifi', 'powersave'): False
+    """
     effective_prefix = module.prefix if module.prefix is not None else (prefix or "")
     base_path = parse_option_path(effective_prefix) if effective_prefix else ()
     effective_source = source or effective_prefix or module.__class__.__name__
