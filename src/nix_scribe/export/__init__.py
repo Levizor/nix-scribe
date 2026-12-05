@@ -1,3 +1,10 @@
+from nix_scribe.export.ast import (
+    AttrSetNode,
+    BindingNode,
+    CommentNode,
+    EmptyLineNode,
+    NixNode,
+)
 from nix_scribe.export.expr import (
     AnnotatedExpr,
     CallExpr,
@@ -12,6 +19,7 @@ from nix_scribe.export.expr import (
     nix_with_expr,
 )
 from nix_scribe.export.file_tree import FileTree
+from nix_scribe.export.folder import NixAttrFolder
 from nix_scribe.export.ir import (
     AssetRecord,
     Conflict,
@@ -24,15 +32,30 @@ from nix_scribe.export.ir import (
     normalize_literal_segment,
     parse_option_path,
 )
+from nix_scribe.export.renderer import (
+    AssetPathResolver,
+    ExportOptions,
+    NixRenderer,
+    escape_nix_string,
+)
 
 __all__ = [
     "AnnotatedExpr",
+    "AssetPathResolver",
     "AssetRecord",
+    "AttrSetNode",
+    "BindingNode",
     "CallExpr",
+    "CommentNode",
     "Conflict",
+    "EmptyLineNode",
+    "ExportOptions",
     "FileTree",
     "InlineComment",
+    "NixAttrFolder",
     "NixExpr",
+    "NixNode",
+    "NixRenderer",
     "OptionPath",
     "OptionRecord",
     "RawExpr",
@@ -40,6 +63,7 @@ __all__ = [
     "SystemMetadata",
     "WithExpr",
     "collect_expr_assets",
+    "escape_nix_string",
     "format_option_path",
     "format_segment",
     "nix_annotated",
