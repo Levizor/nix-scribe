@@ -45,14 +45,14 @@ def scan(context: SystemContext) -> Pam | None:
                 mod.howdy_enable = True
 
             svc = PamService(
-                kwallet_enable=bool(service_config.get("has_kwallet")),
-                u2f_enable=bool(service_config.get("has_u2f")),
-                gnupg_enable=bool(service_config.get("has_gnupg")),
-                howdy_enable=bool(service_config.get("has_howdy")),
-                google_authenticator_enable=bool(
-                    service_config.get("has_google_authenticator")
+                kwallet_enable=True if service_config.get("has_kwallet") else None,
+                u2f_enable=True if service_config.get("has_u2f") else None,
+                gnupg_enable=True if service_config.get("has_gnupg") else None,
+                howdy_enable=True if service_config.get("has_howdy") else None,
+                google_authenticator_enable=(
+                    True if service_config.get("has_google_authenticator") else None
                 ),
-                duo_security_enable=bool(service_config.get("has_duo")),
+                duo_security_enable=True if service_config.get("has_duo") else None,
             )
             if svc.to_dict():
                 mod.services[filename] = svc
