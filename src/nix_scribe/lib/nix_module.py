@@ -4,6 +4,7 @@ import inspect
 from dataclasses import MISSING, Field, dataclass, field, fields
 from typing import TYPE_CHECKING, Any, ClassVar, cast, dataclass_transform, get_origin
 
+from nix_scribe.export.expr import AnnotatedExpr, collect_expr_assets
 from nix_scribe.lib.asset import Asset
 from nix_scribe.lib.nix_fragment import NixValue
 
@@ -89,10 +90,19 @@ def is_configured(f: Field[Any], instance: NixModule) -> bool:
     return instance.is_configured(f)
 
 
+def _unwrap_annotated(val: Any) -> Any:
+    if isinstance(val, NixValue):
+        return val.value
+    if isinstance(val, AnnotatedExpr) and not val.inline:
+        return val.value
+    return val
+
+
 def _collect_submodules(val: Any) -> list[NixModule]:
     """Recursively extracts all active child NixModule instances from an option value."""
-    if isinstance(val, NixValue):
-        return _collect_submodules(val.value)
+    unwrapped = _unwrap_annotated(val)
+    if unwrapped is not val:
+        return _collect_submodules(unwrapped)
     if isinstance(val, NixModule):
         return [val]
     if isinstance(val, dict):
@@ -182,7 +192,7 @@ class NixModule:
         """Determines whether a field has been configured on this module instance."""
         name = field.name if isinstance(field, Field) else field
         raw_val = getattr(self, name)
-        val = raw_val.value if isinstance(raw_val, NixValue) else raw_val
+        val = _unwrap_annotated(raw_val)
         if val is None:
             return False
         if isinstance(val, (list, dict, set)) and len(val) == 0:
@@ -195,7 +205,7 @@ class NixModule:
         for f in self._fields:
             if self.is_configured(f):
                 raw_val = getattr(self, f.name)
-                val = raw_val.value if isinstance(raw_val, NixValue) else raw_val
+                val = _unwrap_annotated(raw_val)
                 configured.append((f, val))
         return configured
 
@@ -220,8 +230,7 @@ class NixModule:
         """Recursively collects explicitly registered assets from self and active submodules."""
         collected: set[Asset] = set(getattr(self, "_registered_assets", set()))
         for _, val in self.configured_fields():
-            if isinstance(val, Asset):
-                collected.add(val)
+            collected.update(collect_expr_assets(val))
             for sub in _collect_submodules(val):
                 collected.update(sub.resolve_assets())
         return collected
