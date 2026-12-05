@@ -1,6 +1,11 @@
 import pytest
 
-from nix_scribe.lib.nix_fragment import NixFragment, NixValue
+from nix_scribe.lib.nix_fragment import (
+    NixFragment,
+    NixOptionDocument,
+    NixValue,
+    OptionCollisionError,
+)
 from nix_scribe.lib.nix_writer import raw
 from nix_scribe.lib.nixfile import NixFile
 
@@ -89,4 +94,23 @@ def test_file_writing(file: NixFile):
   ];
 
 }"""
+    )
+
+
+def test_flag_collision_without_and_with_existing_comment():
+    doc = NixOptionDocument()
+    doc.add_option("networking.hostName", NixValue("alpha"))
+    with pytest.raises(OptionCollisionError):
+        doc.add_option("networking.hostName", NixValue("beta"))
+    doc.flag_collision("networking.hostName", "beta", "other")
+    assert (
+        doc._index["networking.hostName"].inline_comment
+        == "FIXME: Conflict! 'other' attempted to set 'beta'"
+    )
+
+    doc.add_option("networking.enableIPv6", NixValue(True, comment="from sysctl"))
+    doc.flag_collision("networking.enableIPv6", False, "other")
+    assert (
+        doc._index["networking.enableIPv6"].inline_comment
+        == "FIXME: Conflict! 'other' attempted to set 'False' | from sysctl"
     )

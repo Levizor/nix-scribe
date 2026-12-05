@@ -30,7 +30,6 @@ def flatten_nix_options(
         new_key = f"{parent_key}.{key}" if parent_key else key
         comment = None
 
-        # unpack NixValue
         if isinstance(value, NixValue):
             comment = value.comment
             value = value.value
@@ -38,7 +37,6 @@ def flatten_nix_options(
         if isinstance(value, dict) and value:
             sub_flattened = flatten_nix_options(value, new_key)
 
-            # attach comment to the top option
             if comment and sub_flattened:
                 first_key = next(iter(sub_flattened))
                 sub_val, sub_comment = sub_flattened[first_key]
@@ -59,7 +57,7 @@ class NixValue:
     value: Any
     comment: str | None = None
 
-    def __getattr__(self, name) -> Any:
+    def __getattr__(self, name: str) -> Any:
         return getattr(self.value, name)
 
     def __getitem__(self, key: Any) -> Any:
@@ -149,17 +147,12 @@ class NixOptionDocument:
             else:
                 existing_node = self._index[key]
 
-                # merge lists
                 if isinstance(existing_node.value, list) and isinstance(value, list):
                     existing_node.value.extend(value)
-                    # remove duplicates
                     existing_node.value = list(dict.fromkeys(existing_node.value))
-
-                # throw collisions
                 elif existing_node.value != value:
                     raise OptionCollisionError(key, existing_node.value, value)
 
-                # merge comments
                 existing_node.inline_comment = combined_comments(
                     existing_node.inline_comment, comment
                 )
@@ -167,13 +160,15 @@ class NixOptionDocument:
         self._layout.append(EmptyLineNode())
 
     def flag_collision(self, key: str, rejected_value: Any, fragment_name: str) -> None:
-        """Injects a collision warning for a specific index node"""
+        """Injects a collision warning for a specific index node."""
         node = self._index[key]
         warning = (
             f"FIXME: Conflict! '{fragment_name}' attempted to set '{rejected_value}'"
         )
         if node.inline_comment:
             node.inline_comment = f"{warning} | {node.inline_comment}"
+        else:
+            node.inline_comment = warning
 
     def __len__(self):
         return len(self._layout)
