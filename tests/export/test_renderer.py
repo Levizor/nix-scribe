@@ -4,7 +4,7 @@ import subprocess
 
 import pytest
 
-from nix_scribe.export.ast import BindingNode, CommentNode
+from nix_scribe.export.ast import AttrSetNode, BindingNode, CommentNode, LambdaNode
 from nix_scribe.export.exporter import ExportOptions
 from nix_scribe.export.expr import (
     InlineComment,
@@ -602,3 +602,95 @@ def test_escaped_strings_roundtrip_via_nix_eval(sample: str):
             f"Eval failed (indent={indent!r}) for {rendered}: {proc.stderr}"
         )
         assert json.loads(proc.stdout) == sample
+
+
+def test_lambda_node_rendering():
+    renderer = NixRenderer()
+
+    assert (
+        renderer.render_value(
+            LambdaNode(
+                params=("pkgs",),
+                body=AttrSetNode((BindingNode(("a",), 1),)),
+            )
+        )
+        == "{ pkgs, ... }: {\n  a = 1;\n}"
+    )
+    assert (
+        renderer.render_value(
+            LambdaNode(params=("x",), body=nix_raw("x"), ellipsis=False)
+        )
+        == "{ x }: x"
+    )
+    assert (
+        renderer.render_value(LambdaNode(params=(), body=1, ellipsis=True))
+        == "{ ... }: 1"
+    )
+    assert (
+        renderer.render_value(LambdaNode(params=(), body=1, ellipsis=False)) == "{}: 1"
+    )
+    assert (
+        renderer.render_value(
+            LambdaNode(params=("x",), body=nix_raw("x"), attrset_pattern=False)
+        )
+        == "x: x"
+    )
+    assert (
+        renderer.render_value(
+            nix_call(
+                "map",
+                LambdaNode(params=("x",), body=nix_raw("x"), attrset_pattern=False),
+                [LambdaNode(params=("y",), body=nix_raw("y"), ellipsis=False)],
+            )
+        )
+        == "map (x: x) [\n  ({ y }: y)\n]"
+    )
+
+    with pytest.raises(ValueError, match="exactly one parameter"):
+        renderer.render_value(
+            LambdaNode(params=("a", "b"), body=1, attrset_pattern=False)
+        )
+    with pytest.raises(ValueError, match="exactly one parameter"):
+        renderer.render_value(LambdaNode(params=(), body=1, attrset_pattern=False))
+
+    nix_instantiate = shutil.which("nix-instantiate")
+    if nix_instantiate:
+        module = renderer.render_module(
+            [
+                BindingNode(
+                    ("f1",),
+                    LambdaNode(
+                        params=("pkgs",),
+                        body=AttrSetNode((BindingNode(("a",), 1),)),
+                    ),
+                ),
+                BindingNode(
+                    ("f2",),
+                    LambdaNode(params=("x",), body=nix_raw("x"), ellipsis=False),
+                ),
+                BindingNode(("f3",), LambdaNode(params=(), body=1, ellipsis=True)),
+                BindingNode(("f4",), LambdaNode(params=(), body=1, ellipsis=False)),
+                BindingNode(
+                    ("f5",),
+                    LambdaNode(params=("x",), body=nix_raw("x"), attrset_pattern=False),
+                ),
+                BindingNode(
+                    ("f6",),
+                    nix_call(
+                        "builtins.map",
+                        LambdaNode(
+                            params=("x",), body=nix_raw("x"), attrset_pattern=False
+                        ),
+                        [LambdaNode(params=("y",), body=nix_raw("y"), ellipsis=False)],
+                    ),
+                ),
+            ]
+        )
+        proc = subprocess.run(
+            [nix_instantiate, "--parse", "-"],
+            input=module,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        assert proc.returncode == 0, f"Invalid Nix:\n{module}\n{proc.stderr}"

@@ -3,6 +3,7 @@ from nix_scribe.export.ast import (
     BindingNode,
     CommentNode,
     EmptyLineNode,
+    LambdaNode,
     NixNode,
 )
 from nix_scribe.export.classic import ClassicExporter
@@ -31,6 +32,7 @@ from nix_scribe.export.expr import (
     nix_with_expr,
 )
 from nix_scribe.export.file_tree import FileTree
+from nix_scribe.export.flake import FlakeExporter
 from nix_scribe.export.folder import NixAttrFolder
 from nix_scribe.export.ir import (
     AssetRecord,
@@ -51,6 +53,7 @@ from nix_scribe.export.renderer import (
 )
 
 register_exporter(ClassicExporter())
+register_exporter(FlakeExporter())
 
 __all__ = [
     "EXPORTER_REGISTRY",
@@ -68,7 +71,9 @@ __all__ = [
     "ExportOptions",
     "ExporterRegistry",
     "FileTree",
+    "FlakeExporter",
     "InlineComment",
+    "LambdaNode",
     "ModularizationLevel",
     "NixAttrFolder",
     "NixExpr",
