@@ -1,5 +1,3 @@
-from rich.console import Console
-
 from nix_scribe.lib.registry import Scanner, ScannerPhase
 from nix_scribe.lib.scheduler import ScannerScheduler
 from nix_scribe.nixscribe import NixScribe
@@ -62,7 +60,7 @@ def test_nixscribe_schedules_modules_on_init():
         "boot.loader": early_mod,
     }
 
-    scribe = NixScribe(console=Console(quiet=True), modules=modules)
+    scribe = NixScribe(modules=modules)
 
     expected_order = ["boot.loader", "programs.git", "environment.systemPackages"]
     assert list(scribe.modules.keys()) == expected_order

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass
 from io import StringIO
 from typing import Any
 
@@ -13,6 +12,7 @@ from nix_scribe.export.ast import (
     EmptyLineNode,
     NixNode,
 )
+from nix_scribe.export.exporter import ExportOptions
 from nix_scribe.export.expr import (
     AnnotatedExpr,
     CallExpr,
@@ -34,15 +34,6 @@ AssetPathResolver = Callable[[Asset], str]
 
 def _default_asset_path(asset: Asset) -> str:
     return f"./{asset.target_filename}"
-
-
-@dataclass(frozen=True)
-class ExportOptions:
-    """Explicit formatting and layout options for exporters and NixRenderer."""
-
-    include_comments: bool = True
-    flat: bool = False
-    indent: str = "  "
 
 
 _SIMPLE_ATTRPATH_RE = re.compile(
@@ -86,11 +77,16 @@ def _escape_multiline_nix_string(value: str) -> str:
 
 def _can_render_indented_string(value: str, inner_indent: str) -> bool:
     """Returns True if value can be losslessly represented as a Nix `'' ... ''` string."""
-    if "\n" not in value or not value.endswith("\n") or "\r" in value:
+    if "\n" not in value or "\r" in value:
         return False
     if not all(ch == " " for ch in inner_indent):
         return False
-    lines = value.split("\n")[:-1]
+    if value.endswith("\n"):
+        lines = value.split("\n")[:-1]
+    else:
+        lines = value.split("\n")
+        if value.endswith("'") or not lines[-1].strip(" "):
+            return False
     non_blank = [line for line in lines if line.strip(" ")]
     if not non_blank:
         return all(line == "" for line in lines)
@@ -455,12 +451,20 @@ class NixRenderer:
             if _can_render_indented_string(value, inner_indent):
                 escaped = _escape_multiline_nix_string(value)
                 buf.write("''\n")
-                for line in escaped.split("\n")[:-1]:
-                    if line:
-                        buf.write(f"{inner_indent}{line}\n")
-                    else:
-                        buf.write("\n")
-                buf.write(f"{self._indent(level)}''")
+                if value.endswith("\n"):
+                    for line in escaped.split("\n")[:-1]:
+                        if line:
+                            buf.write(f"{inner_indent}{line}\n")
+                        else:
+                            buf.write("\n")
+                    buf.write(f"{self._indent(level)}''")
+                else:
+                    rendered_lines = [
+                        f"{inner_indent}{line}" if line else ""
+                        for line in escaped.split("\n")
+                    ]
+                    buf.write("\n".join(rendered_lines))
+                    buf.write("''")
             else:
                 buf.write(escape_nix_string(value))
             return

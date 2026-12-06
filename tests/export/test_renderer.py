@@ -5,6 +5,7 @@ import subprocess
 import pytest
 
 from nix_scribe.export.ast import BindingNode, CommentNode
+from nix_scribe.export.exporter import ExportOptions
 from nix_scribe.export.expr import (
     InlineComment,
     nix_annotated,
@@ -13,7 +14,7 @@ from nix_scribe.export.expr import (
     nix_with_expr,
 )
 from nix_scribe.export.ir import SystemConfiguration, parse_option_path
-from nix_scribe.export.renderer import ExportOptions, NixRenderer, escape_nix_string
+from nix_scribe.export.renderer import NixRenderer, escape_nix_string
 from nix_scribe.lib.asset import Asset
 from nix_scribe.lib.emitter import emit_config
 from nix_scribe.lib.parsers.ini import parse_ini
@@ -276,7 +277,8 @@ def test_primitive_value_conversions():
         ("hello", '"hello"'),
         (nix_raw("pkgs.vim"), "pkgs.vim"),
         ("hello\nworld\n", "''\n  hello\n  world\n''"),
-        ("hello\nworld", r'"hello\nworld"'),
+        ("hello\nworld", "''\n  hello\n  world''"),
+        ("hello\nworld'", '"hello\\nworld\'"'),
         (Asset("target.png", b"image data"), "./target.png"),
     ]
     for value, expected in cases:
@@ -351,7 +353,10 @@ def test_escaping_and_interpolation_caveats():
         renderer.render_value("line1\nline2 ${var}\n")
         == "''\n  line1\n  line2 " + '${"$"}{' + "var}\n''"
     )
-    assert renderer.render_value("line1\nline2 ${var}") == r'"line1\nline2 \${var}"'
+    assert (
+        renderer.render_value("line1\nline2 ${var}")
+        == "''\n  line1\n  line2 " + '${"$"}{' + "var}''"
+    )
 
 
 def test_comment_node_and_inline_comment_formatting_variants():
@@ -557,6 +562,9 @@ wifi.powersave = 3
         "PS1='${debian_chroot}\n",
         "line1\nline2 ${var}\n",
         "hello\nworld",
+        "line1\nline2'",
+        "line1\n  ",
+        "line1\nline2 ",
         "  indented\n  also indented\n",
         "\n  indented\n",
         "   \n",

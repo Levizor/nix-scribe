@@ -32,10 +32,12 @@ def test_systemd_boot_scanner_with_files(tmp_path):
     assert mod.sortKey == "custom-sort"
     assert mod.xbootldrMountPoint == "/boot"
 
-    fragment = mod.to_nix_fragment()
-    data = fragment["boot.loader.systemd-boot"].value
-    assert data["enable"] is True
-    assert data["consoleMode"] == "max"
-    assert data["editor"] is False
-    assert data["sortKey"] == "custom-sort"
-    assert data["xbootldrMountPoint"] == "/boot"
+    cfg = mod.to_config()
+    assert cfg.get(("boot", "loader", "systemd-boot", "enable")).value is True
+    assert cfg.get(("boot", "loader", "systemd-boot", "consoleMode")).value == "max"
+    assert cfg.get(("boot", "loader", "systemd-boot", "editor")).value is False
+    assert cfg.get(("boot", "loader", "systemd-boot", "sortKey")).value == "custom-sort"
+    assert (
+        cfg.get(("boot", "loader", "systemd-boot", "xbootldrMountPoint")).value
+        == "/boot"
+    )

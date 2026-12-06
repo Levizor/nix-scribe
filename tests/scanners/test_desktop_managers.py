@@ -1,5 +1,5 @@
+from nix_scribe.export import SystemConfiguration
 from nix_scribe.lib.context import SystemContext
-from nix_scribe.lib.nix_fragment import NixFragment
 from nix_scribe.modules.nixos.services.desktopManager.cosmic import COSMIC_PACKAGES
 from nix_scribe.modules.nixos.services.desktopManager.gnome import GNOME_PACKAGES
 from nix_scribe.modules.nixos.services.desktopManager.plasma6 import PLASMA6_PACKAGES
@@ -23,9 +23,9 @@ def test_gnome_scanner(tmp_path):
     assert mod is not None
     assert mod.enable is True
 
-    block = mod.to_nix_fragment()
-    assert isinstance(block, NixFragment)
-    assert block["services.desktopManager.gnome"]["enable"] is True
+    cfg = mod.to_config()
+    assert isinstance(cfg, SystemConfiguration)
+    assert cfg.get(("services", "desktopManager", "gnome", "enable")).value is True
     assert mod.resolve_claims() == GNOME_PACKAGES
     assert "nautilus" in mod.resolve_claims()
     assert "gnome-shell" in mod.resolve_claims()
@@ -48,9 +48,9 @@ def test_plasma6_scanner(tmp_path):
     assert mod is not None
     assert mod.enable is True
 
-    block = mod.to_nix_fragment()
-    assert isinstance(block, NixFragment)
-    assert block["services.desktopManager.plasma6"]["enable"] is True
+    cfg = mod.to_config()
+    assert isinstance(cfg, SystemConfiguration)
+    assert cfg.get(("services", "desktopManager", "plasma6", "enable")).value is True
     assert mod.resolve_claims() == PLASMA6_PACKAGES
     assert "kdePackages.dolphin" in mod.resolve_claims()
     assert "kdePackages.plasma-desktop" in mod.resolve_claims()
@@ -74,9 +74,9 @@ def test_cosmic_scanner(tmp_path):
     assert mod is not None
     assert mod.enable is True
 
-    block = mod.to_nix_fragment()
-    assert isinstance(block, NixFragment)
-    assert block["services.desktopManager.cosmic"]["enable"] is True
+    cfg = mod.to_config()
+    assert isinstance(cfg, SystemConfiguration)
+    assert cfg.get(("services", "desktopManager", "cosmic", "enable")).value is True
     assert mod.resolve_claims() == COSMIC_PACKAGES
     assert "cosmic-session" in mod.resolve_claims()
     assert "cosmic-files" in mod.resolve_claims()

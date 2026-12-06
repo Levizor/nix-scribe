@@ -73,8 +73,12 @@ def test_cli_list_modules_tree_does_not_create_log_file(tmp_path: Path, monkeypa
 
 def test_cli_no_log_file_flag(tmp_path: Path):
     out_dir = tmp_path / "nix-out"
-    with patch("nix_scribe.cli.main.NixScribe") as mock_nix_scribe:
-        mock_nix_scribe.return_value.run.return_value = None
+    with (
+        patch("nix_scribe.cli.main.NixScribe"),
+        patch("nix_scribe.cli.main.get_exporter") as mock_get_exporter,
+        patch("nix_scribe.cli.main.print_summary"),
+    ):
+        mock_get_exporter.return_value.export.return_value.write.return_value = []
         result = runner.invoke(app, ["-o", str(out_dir), "--no-log-file"])
         assert result.exit_code == 0
         assert not (out_dir / "nix-scribe.log").exists()
@@ -82,8 +86,12 @@ def test_cli_no_log_file_flag(tmp_path: Path):
 
 def test_cli_default_log_file_in_output_directory(tmp_path: Path):
     out_dir = tmp_path / "nix-out"
-    with patch("nix_scribe.cli.main.NixScribe") as mock_nix_scribe:
-        mock_nix_scribe.return_value.run.return_value = None
+    with (
+        patch("nix_scribe.cli.main.NixScribe"),
+        patch("nix_scribe.cli.main.get_exporter") as mock_get_exporter,
+        patch("nix_scribe.cli.main.print_summary"),
+    ):
+        mock_get_exporter.return_value.export.return_value.write.return_value = []
         result = runner.invoke(app, ["-o", str(out_dir)])
         assert result.exit_code == 0
         assert (out_dir / "nix-scribe.log").exists()
@@ -92,8 +100,12 @@ def test_cli_default_log_file_in_output_directory(tmp_path: Path):
 def test_cli_custom_log_file_flag(tmp_path: Path):
     out_dir = tmp_path / "nix-out"
     custom_log = tmp_path / "custom" / "run.log"
-    with patch("nix_scribe.cli.main.NixScribe") as mock_nix_scribe:
-        mock_nix_scribe.return_value.run.return_value = None
+    with (
+        patch("nix_scribe.cli.main.NixScribe"),
+        patch("nix_scribe.cli.main.get_exporter") as mock_get_exporter,
+        patch("nix_scribe.cli.main.print_summary"),
+    ):
+        mock_get_exporter.return_value.export.return_value.write.return_value = []
         result = runner.invoke(app, ["-o", str(out_dir), "--log-file", str(custom_log)])
         assert result.exit_code == 0
         assert custom_log.exists()

@@ -1,4 +1,5 @@
 import logging
+import time
 from pathlib import Path
 from typing import Annotated
 
@@ -6,8 +7,19 @@ import typer
 
 from nix_scribe.cli.arguments import args
 from nix_scribe.cli.logger import setup_logging
+from nix_scribe.cli.ui import (
+    RichScanObserver,
+    create_scan_progress,
+    print_summary,
+    prompt_for_sudo,
+)
+from nix_scribe.export import (
+    ExportOptions,
+    ModularizationLevel,
+    UnknownExporterError,
+    get_exporter,
+)
 from nix_scribe.lib.loader import ScannerLoader
-from nix_scribe.lib.modularization import ModularizationLevel
 from nix_scribe.lib.registry import (
     InvalidModuleError,
     ScannerFilter,
@@ -44,6 +56,21 @@ def main(
             help="Level of modularization of the configuration: 0 - single file, 1 - separate modules, 2 - separate components",
         ),
     ] = 0,
+    export_format: Annotated[
+        str,
+        typer.Option(
+            "-f",
+            "--format",
+            help="Configuration export format (e.g. classic)",
+        ),
+    ] = "classic",
+    flat: Annotated[
+        bool,
+        typer.Option(
+            "--flat",
+            help="Emit flat dotted option paths instead of folded attribute sets",
+        ),
+    ] = False,
     no_comment: Annotated[
         bool,
         typer.Option("--no-comment", help="Don't write comments to the output files"),
@@ -129,6 +156,8 @@ def main(
     args.root_path = root_path
     args.output_path = output_path
     args.modularization = ModularizationLevel(modularization)
+    args.format = export_format
+    args.flat = flat
     args.verbosity = verbosity
     args.mod_verbosity = verbosity if not mod_verbosity else mod_verbosity
     args.no_comment = no_comment
@@ -175,6 +204,11 @@ def main(
             print_modules_table(console, modules=valid_modules, filter_spec=filter_spec)
             raise typer.Exit(code=0)
 
+        active_modules = ScannerRegistry().filter(
+            modules=valid_modules, filter_spec=filter_spec
+        )
+        exporter = get_exporter(args.format)
+
         args.check()
 
         if not args.no_log_file and args.log_file:
@@ -185,13 +219,41 @@ def main(
         log = logging.getLogger(__name__)
         log.debug(args)
 
-        active_modules = ScannerRegistry().filter(
-            modules=valid_modules, filter_spec=filter_spec
+        overall_start = time.perf_counter()
+        scribe = NixScribe(
+            modules=active_modules,
+            root_path=args.root_path,
+            prompt_sudo=lambda: prompt_for_sudo(console),
         )
 
-        script = NixScribe(console, modules=active_modules)
-        script.run()
-    except InvalidModuleError as e:
+        with create_scan_progress(console) as progress:
+            scan_task = progress.add_task(
+                "[bold cyan]Scanning system[/]", total=len(scribe.modules)
+            )
+            observer = RichScanObserver(progress, scan_task)
+            config = scribe.scan(observer=observer)
+
+        export_options = ExportOptions(
+            include_comments=not args.no_comment,
+            flat=args.flat,
+            modularization=args.modularization,
+        )
+        log.info("Writing configuration...")
+        tree = exporter.export(config, export_options)
+        written_files = tree.write(args.output_path)
+        log.info(f"Done. Saved configuration to {args.output_path}")
+
+        print_summary(
+            console,
+            context=scribe.context,
+            configured=scribe.configured_modules,
+            skipped=scribe.skipped_modules,
+            total_duration=time.perf_counter() - overall_start,
+            output_path=args.output_path,
+            written_paths=written_files,
+            log_file=args.log_file,
+        )
+    except (InvalidModuleError, UnknownExporterError) as e:
         raise typer.BadParameter(str(e)) from e
 
 

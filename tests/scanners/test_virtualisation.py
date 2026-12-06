@@ -13,9 +13,21 @@ def test_virtualisation_scanner(tmp_path):
     assert mod.virtualisation.memorySize == 8128
     assert mod.virtualisation.diskSize == 10240
 
-    fragment = mod.to_nix_fragment()
-    data = fragment["virtualisation.vmVariant"].value["virtualisation"]
-    assert data["cores"] == 4
-    assert data["memorySize"] == 8128
-    assert data["diskSize"] == 10240
-    assert "-cpu host" in data["qemu.options"]
+    cfg = mod.to_config()
+    assert (
+        cfg.get(("virtualisation", "vmVariant", "virtualisation", "cores")).value == 4
+    )
+    assert (
+        cfg.get(("virtualisation", "vmVariant", "virtualisation", "memorySize")).value
+        == 8128
+    )
+    assert (
+        cfg.get(("virtualisation", "vmVariant", "virtualisation", "diskSize")).value
+        == 10240
+    )
+    assert (
+        "-cpu host"
+        in cfg.get(
+            ("virtualisation", "vmVariant", "virtualisation", "qemu", "options")
+        ).value
+    )

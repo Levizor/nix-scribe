@@ -36,10 +36,9 @@ def test_git_scanner_lfs(tmp_path):
     assert mod.lfs.enable is True
     assert mod.resolve_claims() == {"git", "git-lfs"}
 
-    fragment = mod.to_nix_fragment()
-    data = fragment["programs.git"].value
-    assert data["enable"] is True
-    assert data["lfs"]["enable"] is True
+    cfg = mod.to_config()
+    assert cfg.get(("programs", "git", "enable")).value is True
+    assert cfg.get(("programs", "git", "lfs", "enable")).value is True
 
 
 def test_git_scanner_config(tmp_path):

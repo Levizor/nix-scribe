@@ -1,5 +1,5 @@
+from nix_scribe.export import SystemConfiguration
 from nix_scribe.lib.context import SystemContext
-from nix_scribe.lib.nix_fragment import NixFragment
 from nix_scribe.modules.nixos.services.displayManager.cosmic_greeter import (
     CosmicGreeter,
 )
@@ -33,9 +33,12 @@ def test_cosmic_greeter_scanner(tmp_path, monkeypatch):
     assert mod.enable is True
     assert mod.resolve_claims() == {"cosmic-greeter"}
 
-    fragment = mod.to_nix_fragment()
-    assert isinstance(fragment, NixFragment)
-    assert fragment["services.displayManager.cosmic-greeter"]["enable"] is True
+    cfg = mod.to_config()
+    assert isinstance(cfg, SystemConfiguration)
+    assert (
+        cfg.get(("services", "displayManager", "cosmic-greeter", "enable")).value
+        is True
+    )
 
 
 def test_gdm_scanner_disabled(tmp_path, monkeypatch):
@@ -77,12 +80,25 @@ def test_gdm_scanner_configured(tmp_path, monkeypatch):
     }
     assert mod.resolve_claims() == {"gdm"}
 
-    fragment = mod.to_nix_fragment()
-    data = fragment["services.displayManager.gdm"]
-    assert data["enable"] is True
-    assert data["autoLogin.delay"] == 15
-    assert data["debug"] is True
-    assert data["settings"]["daemon"]["AutomaticLoginEnable"] is True
+    cfg = mod.to_config()
+    assert cfg.get(("services", "displayManager", "gdm", "enable")).value is True
+    assert (
+        cfg.get(("services", "displayManager", "gdm", "autoLogin", "delay")).value == 15
+    )
+    assert cfg.get(("services", "displayManager", "gdm", "debug")).value is True
+    assert (
+        cfg.get(
+            (
+                "services",
+                "displayManager",
+                "gdm",
+                "settings",
+                "daemon",
+                "AutomaticLoginEnable",
+            )
+        ).value
+        is True
+    )
 
 
 def test_sddm_scanner_disabled(tmp_path, monkeypatch):
@@ -127,13 +143,20 @@ def test_sddm_scanner_configured(tmp_path, monkeypatch):
         "kdePackages.sddm-unwrapped",
     }
 
-    fragment = mod.to_nix_fragment()
-    data = fragment["services.displayManager.sddm"]
-    assert data["enable"] is True
-    assert data["wayland.enable"] is True
-    assert data["autoNumlock"] is True
-    assert data["theme"] == "breeze"
-    assert data["settings"]["Theme"]["CursorTheme"] == "breeze_cursors"
+    cfg = mod.to_config()
+    assert cfg.get(("services", "displayManager", "sddm", "enable")).value is True
+    assert (
+        cfg.get(("services", "displayManager", "sddm", "wayland", "enable")).value
+        is True
+    )
+    assert cfg.get(("services", "displayManager", "sddm", "autoNumlock")).value is True
+    assert cfg.get(("services", "displayManager", "sddm", "theme")).value == "breeze"
+    assert (
+        cfg.get(
+            ("services", "displayManager", "sddm", "settings", "Theme", "CursorTheme")
+        ).value
+        == "breeze_cursors"
+    )
 
 
 def test_plasma_login_manager_scanner_disabled(tmp_path, monkeypatch):
@@ -161,7 +184,21 @@ def test_plasma_login_manager_scanner_configured(tmp_path, monkeypatch):
     assert mod.settings == {"General": {"Theme": "default"}}
     assert mod.resolve_claims() == {"kdePackages.plasma-login-manager"}
 
-    fragment = mod.to_nix_fragment()
-    data = fragment["services.displayManager.plasma-login-manager"]
-    assert data["enable"] is True
-    assert data["settings"]["General"]["Theme"] == "default"
+    cfg = mod.to_config()
+    assert (
+        cfg.get(("services", "displayManager", "plasma-login-manager", "enable")).value
+        is True
+    )
+    assert (
+        cfg.get(
+            (
+                "services",
+                "displayManager",
+                "plasma-login-manager",
+                "settings",
+                "General",
+                "Theme",
+            )
+        ).value
+        == "default"
+    )

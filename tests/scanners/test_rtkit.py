@@ -19,10 +19,12 @@ ExecStart=/usr/libexec/rtkit-daemon --our-realtime-priority=29 --max-realtime-pr
     assert mod.args == ["--our-realtime-priority=29", "--max-realtime-priority=28"]
     assert mod.resolve_claims() == {"rtkit"}
 
-    fragment = mod.to_nix_fragment()
-    data = fragment["security.rtkit"].value
-    assert data["enable"] is True
-    assert data["args"] == ["--our-realtime-priority=29", "--max-realtime-priority=28"]
+    cfg = mod.to_config()
+    assert cfg.get(("security", "rtkit", "enable")).value is True
+    assert cfg.get(("security", "rtkit", "args")).value == [
+        "--our-realtime-priority=29",
+        "--max-realtime-priority=28",
+    ]
 
 
 def test_rtkit_scanner_not_found(tmp_path):

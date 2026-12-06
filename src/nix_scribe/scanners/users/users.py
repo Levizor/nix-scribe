@@ -1,7 +1,7 @@
 from typing import Any
 
+from nix_scribe.export.expr import nix_raw
 from nix_scribe.lib.context import SystemContext
-from nix_scribe.lib.nix_writer import raw
 from nix_scribe.lib.registry import Scanner
 from nix_scribe.modules.nixos.users.users import (
     SubGidRange,
@@ -134,11 +134,11 @@ def scan(context: SystemContext) -> Users | None:
         shell_val = None
         shell_path = info.get("shell", "")
         if "bash" in shell_path:
-            shell_val = raw("pkgs.bash")
+            shell_val = nix_raw("pkgs.bash")
         elif "zsh" in shell_path:
-            shell_val = raw("pkgs.zsh")
+            shell_val = nix_raw("pkgs.zsh")
         elif "fish" in shell_path:
-            shell_val = raw("pkgs.fish")
+            shell_val = nix_raw("pkgs.fish")
 
         auth_keys: list[str] = []
         ssh_keys_path = f"{info['home']}/.ssh/authorized_keys"

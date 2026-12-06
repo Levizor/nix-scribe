@@ -54,9 +54,19 @@ def test_kernel_scanner_with_files(tmp_path):
     assert mod.extraModprobeConfig == "options kvm_intel nested=1"
     assert mod.kernelParams == ["quiet", "splash", "console=ttyS0,115200"]
 
-    fragment = mod.to_nix_fragment()
-    data = fragment["boot"].value
-    assert data["kernelModules"] == ["br_netfilter", "kvm_intel", "overlay", "tun"]
-    assert data["blacklistedKernelModules"] == ["nouveau", "pcspkr"]
-    assert data["extraModprobeConfig"] == "options kvm_intel nested=1"
-    assert data["kernelParams"] == ["quiet", "splash", "console=ttyS0,115200"]
+    cfg = mod.to_config()
+    assert cfg.get(("boot", "kernelModules")).value == [
+        "br_netfilter",
+        "kvm_intel",
+        "overlay",
+        "tun",
+    ]
+    assert cfg.get(("boot", "blacklistedKernelModules")).value == ["nouveau", "pcspkr"]
+    assert (
+        cfg.get(("boot", "extraModprobeConfig")).value == "options kvm_intel nested=1"
+    )
+    assert cfg.get(("boot", "kernelParams")).value == [
+        "quiet",
+        "splash",
+        "console=ttyS0,115200",
+    ]

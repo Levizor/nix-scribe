@@ -1,7 +1,6 @@
 import pytest
 
 from nix_scribe.lib.context import SystemContext
-from nix_scribe.lib.nix_writer import raw
 from nix_scribe.modules.nixos.networking.networkmanager import NetworkManager
 from nix_scribe.scanners.networking.networkmanager import networkmanager
 
@@ -66,13 +65,15 @@ def test_networkmanager_scanner(nm_test_root, monkeypatch):
     assert mod.settings["main"]["dhcp"] == "dhclient"
     assert mod.resolve_claims() == {"networkmanager"}
 
-    fragment = mod.to_nix_fragment()
-    data = fragment["networking.networkmanager"].value
-    assert data["enable"] is True
-    assert data["dns"] == "none"
-    assert data["wifi"]["powersave"] is False
-    assert data["wifi"]["scanRandMacAddress"] is True
-    assert data["wifi"]["backend"] == "iwd"
+    cfg = mod.to_config()
+    assert cfg.get(("networking", "networkmanager", "enable")).value is True
+    assert cfg.get(("networking", "networkmanager", "dns")).value == "none"
+    assert cfg.get(("networking", "networkmanager", "wifi", "powersave")).value is False
+    assert (
+        cfg.get(("networking", "networkmanager", "wifi", "scanRandMacAddress")).value
+        is True
+    )
+    assert cfg.get(("networking", "networkmanager", "wifi", "backend")).value == "iwd"
 
 
 def test_networkmanager_scanner_unknown_enums(tmp_path, monkeypatch):
@@ -92,4 +93,4 @@ def test_networkmanager_scanner_unknown_enums(tmp_path, monkeypatch):
     assert mod.dhcp is None
     assert mod.wifi is None
     assert mod.settings["main"]["dhcp"] == "dhclient"
-    assert mod.settings["connection"][raw('"wifi.powersave"')] == 0
+    assert mod.settings["connection"]["wifi.powersave"] == 0

@@ -19,5 +19,5 @@ def test_zsh_scanner_found(tmp_path):
     assert mod.enable is True
     assert mod.resolve_claims() == {"zsh"}
 
-    fragment = mod.to_nix_fragment()
-    assert fragment["programs.zsh"].value == {"enable": True}
+    cfg = mod.to_config()
+    assert cfg.get(("programs", "zsh", "enable")).value is True

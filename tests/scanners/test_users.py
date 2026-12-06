@@ -1,3 +1,4 @@
+from nix_scribe.export import nix_raw
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.modules.nixos.users.users import Users
 from nix_scribe.scanners.users.users import users_module
@@ -49,12 +50,11 @@ def test_users_scanner(tmp_path):
     assert alice.hashedPassword == "$6$hash"
 
     bob = mod.users["bob"]
-    assert str(bob.shell) == "pkgs.zsh"
+    assert bob.shell == nix_raw("pkgs.zsh")
     assert bob.hashedPassword is None
 
-    fragment = mod.to_nix_fragment()
-    assert "pkgs" in fragment.arguments
-    alice_conf = fragment["users.users"].value["alice"]
-    assert alice_conf["isNormalUser"] is True
-    assert alice_conf["uid"] == 1000
-    assert alice_conf["extraGroups"] == ["wheel"]
+    cfg = mod.to_config()
+    assert "pkgs" in cfg.all_arguments()
+    assert cfg.get(("users", "users", "alice", "isNormalUser")).value is True
+    assert cfg.get(("users", "users", "alice", "uid")).value == 1000
+    assert cfg.get(("users", "users", "alice", "extraGroups")).value == ["wheel"]

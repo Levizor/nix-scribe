@@ -42,19 +42,22 @@ def test_openssh_service_enabled_with_config(tmp_path):
         {"path": "/etc/ssh/ssh_host_ed25519_key", "type": "ed25519"}
     ]
 
-    fragment = mod.to_nix_fragment()
-    assert fragment is not None
-    assert fragment.name == "openssh"
+    cfg = mod.to_config()
+    assert cfg
     assert mod.resolve_claims() == {"openssh"}
-    assert fragment["services.openssh"].value == {
-        "enable": True,
-        "ports": [2222],
-        "hostKeys": [{"path": "/etc/ssh/ssh_host_ed25519_key", "type": "ed25519"}],
-        "settings": {
-            "PermitRootLogin": "prohibit-password",
-            "PasswordAuthentication": False,
-        },
-    }
+    assert cfg.get(("services", "openssh", "enable")).value is True
+    assert cfg.get(("services", "openssh", "ports")).value == [2222]
+    assert cfg.get(("services", "openssh", "hostKeys")).value == [
+        {"path": "/etc/ssh/ssh_host_ed25519_key", "type": "ed25519"}
+    ]
+    assert (
+        cfg.get(("services", "openssh", "settings", "PermitRootLogin")).value
+        == "prohibit-password"
+    )
+    assert (
+        cfg.get(("services", "openssh", "settings", "PasswordAuthentication")).value
+        is False
+    )
 
 
 def test_openssh_service_config_directory(tmp_path):

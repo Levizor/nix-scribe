@@ -2,7 +2,6 @@ import logging
 from typing import Any
 
 from nix_scribe.lib.context import SystemContext
-from nix_scribe.lib.nix_types import quote_keys_with_dots
 from nix_scribe.lib.parsers.ini import parse_bool, parse_ini
 from nix_scribe.lib.parsers.parser import ConfigReader
 from nix_scribe.lib.registry import Scanner
@@ -74,6 +73,6 @@ def scan(context: SystemContext) -> NetworkManager | None:
         mod.wifi = wifi
 
     if clean_settings := {s: opts for s, opts in settings.items() if opts}:
-        mod.settings = quote_keys_with_dots(clean_settings)
+        mod.settings = clean_settings
 
     return mod

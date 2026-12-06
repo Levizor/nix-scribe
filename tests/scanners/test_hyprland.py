@@ -19,5 +19,5 @@ def test_hyprland_scanner_found(tmp_path):
     assert mod.enable is True
     assert mod.resolve_claims() == {"hyprland"}
 
-    fragment = mod.to_nix_fragment()
-    assert fragment["programs.hyprland"].value == {"enable": True}
+    cfg = mod.to_config()
+    assert cfg.get(("programs", "hyprland", "enable")).value is True

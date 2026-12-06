@@ -32,8 +32,7 @@ def test_groups_scanner(tmp_path):
     assert mod.groups["mygroup"].gid == 1000
     assert mod.groups["mygroup"].members == ["alice"]
 
-    fragment = mod.to_nix_fragment()
-    data = fragment["users.groups"].value
-    assert data["mygroup"]["gid"] == 1000
-    assert data["mygroup"]["members"] == ["alice"]
-    assert "members" not in data["othergroup"]
+    cfg = mod.to_config()
+    assert cfg.get(("users", "groups", "mygroup", "gid")).value == 1000
+    assert cfg.get(("users", "groups", "mygroup", "members")).value == ["alice"]
+    assert ("users", "groups", "othergroup", "members") not in cfg

@@ -16,8 +16,9 @@ def test_nano_scanner_basic(tmp_path):
     assert not mod.nanorc
     assert mod.resolve_claims() == {"nano"}
 
-    fragment = mod.to_nix_fragment()
-    assert fragment["programs.nano"].value == {"enable": True}
+    cfg = mod.to_config()
+    assert cfg.get(("programs", "nano", "enable")).value is True
+    assert ("programs", "nano", "nanorc") not in cfg
 
 
 def test_nano_scanner_not_found(tmp_path):
@@ -41,11 +42,9 @@ def test_nano_scanner_with_nanorc(tmp_path):
     assert mod.enable is True
     assert mod.nanorc == "set tabsize 4"
 
-    fragment = mod.to_nix_fragment()
-    assert fragment["programs.nano"].value == {
-        "enable": True,
-        "nanorc": "set tabsize 4",
-    }
+    cfg = mod.to_config()
+    assert cfg.get(("programs", "nano", "enable")).value is True
+    assert cfg.get(("programs", "nano", "nanorc")).value == "set tabsize 4"
 
 
 def test_nano_scanner_with_commented_nanorc(tmp_path):
@@ -59,5 +58,5 @@ def test_nano_scanner_with_commented_nanorc(tmp_path):
 
     assert isinstance(mod, Nano)
     assert not mod.nanorc
-    fragment = mod.to_nix_fragment()
-    assert "nanorc" not in fragment["programs.nano"].value
+    cfg = mod.to_config()
+    assert ("programs", "nano", "nanorc") not in cfg

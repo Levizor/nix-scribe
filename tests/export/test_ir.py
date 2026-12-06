@@ -2,7 +2,7 @@ from typing import Any
 
 import pytest
 
-from nix_scribe.export.expr import nix_annotated
+from nix_scribe.export.expr import nix_annotated, nix_raw
 from nix_scribe.export.ir import (
     SystemConfiguration,
     SystemMetadata,
@@ -14,7 +14,6 @@ from nix_scribe.export.ir import (
 from nix_scribe.lib.asset import Asset
 from nix_scribe.lib.emitter import emit_config
 from nix_scribe.lib.nix_module import NixModule, option
-from nix_scribe.lib.nix_writer import raw
 from nix_scribe.modules.nixos.boot.loader.grub import Grub
 from nix_scribe.modules.nixos.networking.networkmanager import (
     NetworkManager,
@@ -85,7 +84,7 @@ def test_normalize_literal_segment():
     assert normalize_literal_segment("wifi.powersave") == "wifi.powersave"
     assert normalize_literal_segment('"wifi.powersave"') == "wifi.powersave"
     assert normalize_literal_segment('"127.0.0.1"') == "127.0.0.1"
-    assert normalize_literal_segment(raw('"wifi.powersave"')) == "wifi.powersave"
+    assert normalize_literal_segment('"wifi.powersave"') == "wifi.powersave"
 
 
 def test_system_configuration_unified_merge_and_partitioning():
@@ -187,7 +186,7 @@ def test_emit_config_networkmanager_preserves_literal_dotted_keys():
         settings={
             "connection": {
                 "wifi.powersave": "3",
-                raw('"wifi.band"'): "a",
+                '"wifi.band"': "a",
             }
         },
     )
@@ -218,7 +217,7 @@ def test_emit_config_users_inline_nested_args_and_lists():
             "alice": UserEntry(
                 isNormalUser=True,
                 uid=1000,
-                shell=raw("pkgs.zsh"),
+                shell=nix_raw("pkgs.zsh"),
                 authorized_keys=["ssh-ed25519 AAAA"],
                 subUidRanges=[SubUidRange(startUid=100000, count=65536)],
                 subGidRanges=[SubGidRange(startGid=100000, count=65536)],
@@ -231,7 +230,7 @@ def test_emit_config_users_inline_nested_args_and_lists():
     assert cfg.all_arguments() == frozenset({"pkgs"})
     assert cfg.get(("users", "users", "alice", "isNormalUser")).value is True
     assert cfg.get(("users", "users", "alice", "uid")).value == 1000
-    assert cfg.get(("users", "users", "alice", "shell")).value == raw("pkgs.zsh")
+    assert cfg.get(("users", "users", "alice", "shell")).value == nix_raw("pkgs.zsh")
     assert cfg.get(("users", "users", "alice", "shell")).arguments == frozenset(
         {"pkgs"}
     )
@@ -310,7 +309,7 @@ def test_arguments_propagate_without_sibling_misattribution():
     users_mod = Users(
         users={
             "alice": UserEntry(isNormalUser=True, uid=1000),
-            "bob": UserEntry(isNormalUser=True, uid=1001, shell=raw("pkgs.zsh")),
+            "bob": UserEntry(isNormalUser=True, uid=1001, shell=nix_raw("pkgs.zsh")),
         }
     )
     users_cfg = emit_config(users_mod, source="users.users")

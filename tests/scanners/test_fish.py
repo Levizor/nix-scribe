@@ -19,5 +19,5 @@ def test_fish_scanner_found(tmp_path):
     assert mod.enable is True
     assert mod.resolve_claims() == {"fish"}
 
-    fragment = mod.to_nix_fragment()
-    assert fragment["programs.fish"].value == {"enable": True}
+    cfg = mod.to_config()
+    assert cfg.get(("programs", "fish", "enable")).value is True

@@ -2,10 +2,13 @@ from pathlib import Path
 
 import pytest
 
+from nix_scribe.export import (
+    ClassicExporter,
+    ExportOptions,
+    ModularizationLevel,
+    SystemConfiguration,
+)
 from nix_scribe.lib.asset import Asset
-from nix_scribe.lib.modularization import ModularizationLevel
-from nix_scribe.lib.nix_fragment import NixFragment
-from nix_scribe.lib.nixfile import NixFile
 
 
 def test_asset_text():
@@ -50,12 +53,13 @@ def test_asset_equality_and_hash():
 
 
 def test_save_asset_text(tmp_path: Path):
-    root = NixFile("configuration")
+    cfg = SystemConfiguration()
     asset = Asset("packages.log", "package report data")
-    fragment = NixFragment("system-packages", assets={asset})
-    root.add_fragment(fragment)
+    cfg.add_asset(asset, source="environment.system_packages")
 
-    root.save(tmp_path, ModularizationLevel.SINGLE_FILE)
+    ClassicExporter().export(
+        cfg, ExportOptions(modularization=ModularizationLevel.SINGLE_FILE)
+    ).write(tmp_path)
 
     log_path = tmp_path / "packages.log"
     assert log_path.exists()
@@ -63,12 +67,13 @@ def test_save_asset_text(tmp_path: Path):
 
 
 def test_save_asset_bytes(tmp_path: Path):
-    root = NixFile("configuration")
+    cfg = SystemConfiguration()
     asset = Asset("data.bin", b"\xca\xfe\xba\xbe")
-    fragment = NixFragment("system-packages", assets={asset})
-    root.add_fragment(fragment)
+    cfg.add_asset(asset, source="environment.system_packages")
 
-    root.save(tmp_path, ModularizationLevel.SINGLE_FILE)
+    ClassicExporter().export(
+        cfg, ExportOptions(modularization=ModularizationLevel.SINGLE_FILE)
+    ).write(tmp_path)
 
     bin_path = tmp_path / "data.bin"
     assert bin_path.exists()
