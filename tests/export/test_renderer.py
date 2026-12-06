@@ -637,6 +637,16 @@ def test_lambda_node_rendering():
     )
     assert (
         renderer.render_value(
+            LambdaNode(
+                params=("flake-parts",),
+                body=nix_raw("flake-parts"),
+                at_name="inputs",
+            )
+        )
+        == "inputs@{ flake-parts, ... }: flake-parts"
+    )
+    assert (
+        renderer.render_value(
             nix_call(
                 "map",
                 LambdaNode(params=("x",), body=nix_raw("x"), attrset_pattern=False),
@@ -652,6 +662,10 @@ def test_lambda_node_rendering():
         )
     with pytest.raises(ValueError, match="exactly one parameter"):
         renderer.render_value(LambdaNode(params=(), body=1, attrset_pattern=False))
+    with pytest.raises(ValueError, match="at_name is only supported"):
+        renderer.render_value(
+            LambdaNode(params=("x",), body=1, attrset_pattern=False, at_name="inputs")
+        )
 
     nix_instantiate = shutil.which("nix-instantiate")
     if nix_instantiate:

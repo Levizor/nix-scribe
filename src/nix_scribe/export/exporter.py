@@ -56,6 +56,9 @@ class ExporterRegistry:
     def register(self, exporter: ConfigExporter) -> None:
         self._exporters[exporter.name] = exporter
 
+    def unregister(self, name: str) -> None:
+        self._exporters.pop(name, None)
+
     def get(self, name: str) -> ConfigExporter:
         if name not in self._exporters:
             available = ", ".join(sorted(self._exporters)) or "<none>"
@@ -77,9 +80,15 @@ class ExporterRegistry:
 EXPORTER_REGISTRY = ExporterRegistry()
 
 
-def register_exporter(exporter: ConfigExporter) -> None:
+def register_exporter(exporter: ConfigExporter) -> ConfigExporter:
     """Registers an exporter on the default global ExporterRegistry."""
     EXPORTER_REGISTRY.register(exporter)
+    return exporter
+
+
+def unregister_exporter(name: str) -> None:
+    """Removes an exporter by format name from the default global registry."""
+    EXPORTER_REGISTRY.unregister(name)
 
 
 def get_exporter(name: str) -> ConfigExporter:

@@ -17,6 +17,7 @@ from nix_scribe.export.exporter import (
     get_exporter,
     list_exporters,
     register_exporter,
+    unregister_exporter,
 )
 from nix_scribe.export.expr import (
     AnnotatedExpr,
@@ -33,6 +34,7 @@ from nix_scribe.export.expr import (
 )
 from nix_scribe.export.file_tree import FileTree
 from nix_scribe.export.flake import FlakeExporter
+from nix_scribe.export.flake_parts import FlakePartsExporter
 from nix_scribe.export.folder import NixAttrFolder
 from nix_scribe.export.ir import (
     AssetRecord,
@@ -54,6 +56,7 @@ from nix_scribe.export.renderer import (
 
 register_exporter(ClassicExporter())
 register_exporter(FlakeExporter())
+register_exporter(FlakePartsExporter())
 
 __all__ = [
     "EXPORTER_REGISTRY",
@@ -72,6 +75,7 @@ __all__ = [
     "ExporterRegistry",
     "FileTree",
     "FlakeExporter",
+    "FlakePartsExporter",
     "InlineComment",
     "LambdaNode",
     "ModularizationLevel",
@@ -99,4 +103,5 @@ __all__ = [
     "normalize_literal_segment",
     "parse_option_path",
     "register_exporter",
+    "unregister_exporter",
 ]

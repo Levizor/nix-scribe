@@ -61,7 +61,7 @@ def main(
         typer.Option(
             "-f",
             "--format",
-            help="Configuration export format (e.g. classic, flake)",
+            help="Configuration export format (e.g. classic, flake, flake-parts)",
         ),
     ] = "classic",
     flat: Annotated[

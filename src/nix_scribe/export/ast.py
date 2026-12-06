@@ -40,9 +40,10 @@ class BindingNode(NixNode):
 
 @dataclass(frozen=True)
 class LambdaNode(NixNode):
-    """A Nix function expression (`{ a, b, ... }: <body>` or `x: <body>`)."""
+    """A Nix function expression (`{ a, b, ... }: <body>`, `inputs@{ ... }: <body>`, or `x: <body>`)."""
 
     params: tuple[str, ...]
     body: Any
     ellipsis: bool = True
     attrset_pattern: bool = True
+    at_name: str | None = None
