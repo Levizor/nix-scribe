@@ -36,3 +36,13 @@ class BindingNode(NixNode):
     path: OptionPath
     value: Any
     comment: str | None = None
+
+
+@dataclass(frozen=True)
+class LambdaNode(NixNode):
+    """A Nix function expression (`{ a, b, ... }: <body>` or `x: <body>`)."""
+
+    params: tuple[str, ...]
+    body: Any
+    ellipsis: bool = True
+    attrset_pattern: bool = True

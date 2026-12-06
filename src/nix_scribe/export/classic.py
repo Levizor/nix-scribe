@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Iterable
 from pathlib import Path
 
 from nix_scribe.export.exporter import ExportOptions, ModularizationLevel
@@ -41,6 +42,9 @@ class ClassicExporter:
     name = "classic"
     description = "Classic NixOS configuration.nix layout"
 
+    def __init__(self, *, reserved_root_stems: Iterable[str] = ()) -> None:
+        self._reserved_root_stems = frozenset(reserved_root_stems)
+
     def export(
         self,
         config: SystemConfiguration,
@@ -81,7 +85,7 @@ class ClassicExporter:
     ) -> FileTree:
         tree = FileTree()
         imports: list[str] = []
-        used_stems: set[str] = {"configuration"}
+        used_stems: set[str] = {"configuration", *self._reserved_root_stems}
 
         for category, cat_cfg in config.by_category().items():
             if cat_cfg.options:

@@ -10,6 +10,7 @@ from nix_scribe.export.ast import (
     BindingNode,
     CommentNode,
     EmptyLineNode,
+    LambdaNode,
     NixNode,
 )
 from nix_scribe.export.exporter import ExportOptions
@@ -148,7 +149,7 @@ def _is_simple_nix_atom(code: str) -> bool:
 
 def _needs_atom_parens(value: Any) -> bool:
     """Returns True if value must be parenthesized when used as a Nix call argument or list item."""
-    if isinstance(value, (CallExpr, WithExpr)):
+    if isinstance(value, (CallExpr, WithExpr, LambdaNode)):
         return True
     if isinstance(value, RawExpr):
         return not _is_simple_nix_atom(value.code)
@@ -444,6 +445,22 @@ class NixRenderer:
 
         if isinstance(value, AttrSetNode):
             self._write_attrset(buf, value, level)
+            return
+
+        if isinstance(value, LambdaNode):
+            if value.attrset_pattern:
+                parts = list(value.params)
+                if value.ellipsis:
+                    parts.append("...")
+                header = f"{{ {', '.join(parts)} }}: " if parts else "{}: "
+            else:
+                if len(value.params) != 1:
+                    raise ValueError(
+                        "Simple Nix lambdas require exactly one parameter."
+                    )
+                header = f"{value.params[0]}: "
+            buf.write(header)
+            self._write_value(buf, value.body, level)
             return
 
         if isinstance(value, str):
