@@ -452,8 +452,14 @@ class NixRenderer:
                 parts = list(value.params)
                 if value.ellipsis:
                     parts.append("...")
-                header = f"{{ {', '.join(parts)} }}: " if parts else "{}: "
+                pattern = f"{{ {', '.join(parts)} }}" if parts else "{}"
+                prefix = f"{value.at_name}@" if value.at_name else ""
+                header = f"{prefix}{pattern}: "
             else:
+                if value.at_name:
+                    raise ValueError(
+                        "at_name is only supported for attrset-pattern Nix lambdas."
+                    )
                 if len(value.params) != 1:
                     raise ValueError(
                         "Simple Nix lambdas require exactly one parameter."
