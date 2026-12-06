@@ -6,10 +6,9 @@ from typing import TYPE_CHECKING, Any, ClassVar, cast, dataclass_transform, get_
 
 from nix_scribe.export.expr import AnnotatedExpr, collect_expr_assets
 from nix_scribe.lib.asset import Asset
-from nix_scribe.lib.nix_fragment import NixValue
 
 if TYPE_CHECKING:
-    from nix_scribe.lib.nix_fragment import NixFragment
+    from nix_scribe.export.ir import SystemConfiguration
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,8 +90,6 @@ def is_configured(f: Field[Any], instance: NixModule) -> bool:
 
 
 def _unwrap_annotated(val: Any) -> Any:
-    if isinstance(val, NixValue):
-        return val.value
     if isinstance(val, AnnotatedExpr) and not val.inline:
         return val.value
     return val
@@ -236,23 +233,23 @@ class NixModule:
         return collected
 
     def to_dict(self) -> dict[str, Any]:
-        """Serializes active module options into a plain dictionary without NixValue wrappers."""
+        """Serializes active module options into a plain dictionary."""
         from nix_scribe.lib.emitter import emit_dict
 
         return emit_dict(cast(Any, self))
 
-    def to_nix_fragment(
+    def to_config(
         self,
-        name: str = "",
+        source: str = "",
         description: str = "",
         prefix: str | None = None,
-    ) -> NixFragment:
-        """Compiles this NixModule into a NixFragment for layout rendering."""
-        from nix_scribe.lib.emitter import emit_nix_fragment
+    ) -> SystemConfiguration:
+        """Compiles this NixModule into a single-module SystemConfiguration."""
+        from nix_scribe.lib.emitter import emit_config
 
-        return emit_nix_fragment(
+        return emit_config(
             cast(Any, self),
-            name=name,
+            source=source,
             description=description,
             prefix=prefix,
         )

@@ -35,11 +35,13 @@ def test_pam_scanner_with_files(tmp_path):
     assert mod.services["sudo"].google_authenticator_enable is None
     assert mod.services["sudo"].duo_security_enable is None
 
-    fragment = mod.to_nix_fragment()
-    data = fragment["security.pam"].value
-    assert data["sshAgentAuth.enable"] is True
-    assert data["mount.enable"] is True
-    assert data["services"] == {"sudo": {"kwallet.enable": True}}
+    cfg = mod.to_config()
+    assert cfg.get(("security", "pam", "sshAgentAuth", "enable")).value is True
+    assert cfg.get(("security", "pam", "mount", "enable")).value is True
+    assert (
+        cfg.get(("security", "pam", "services", "sudo", "kwallet", "enable")).value
+        is True
+    )
 
 
 def test_pam_scanner_default_files_emit_no_false_options(tmp_path):
@@ -54,4 +56,4 @@ def test_pam_scanner_default_files_emit_no_false_options(tmp_path):
     assert isinstance(mod, Pam)
     assert mod.services == {}
     assert mod.to_dict() == {}
-    assert not mod.to_nix_fragment()
+    assert not mod.to_config()

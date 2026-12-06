@@ -23,8 +23,9 @@ def test_vim_scanner_basic(tmp_path):
     assert not mod.defaultEditor
     assert mod.resolve_claims() == {"vim"}
 
-    fragment = mod.to_nix_fragment()
-    assert fragment["programs.vim"].value == {"enable": True}
+    cfg = mod.to_config()
+    assert cfg.get(("programs", "vim", "enable")).value is True
+    assert ("programs", "vim", "defaultEditor") not in cfg
 
 
 def test_vim_scanner_default_editor_symlink(tmp_path):
@@ -41,11 +42,9 @@ def test_vim_scanner_default_editor_symlink(tmp_path):
         assert isinstance(mod, Vim)
         assert mod.defaultEditor is True
 
-        fragment = mod.to_nix_fragment()
-        assert fragment["programs.vim"].value == {
-            "enable": True,
-            "defaultEditor": True,
-        }
+        cfg = mod.to_config()
+        assert cfg.get(("programs", "vim", "enable")).value is True
+        assert cfg.get(("programs", "vim", "defaultEditor")).value is True
 
 
 def test_vim_scanner_default_editor_profile(tmp_path):

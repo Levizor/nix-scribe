@@ -5,6 +5,18 @@ from nix_scribe.export.ast import (
     EmptyLineNode,
     NixNode,
 )
+from nix_scribe.export.classic import ClassicExporter
+from nix_scribe.export.exporter import (
+    EXPORTER_REGISTRY,
+    ConfigExporter,
+    ExporterRegistry,
+    ExportOptions,
+    ModularizationLevel,
+    UnknownExporterError,
+    get_exporter,
+    list_exporters,
+    register_exporter,
+)
 from nix_scribe.export.expr import (
     AnnotatedExpr,
     CallExpr,
@@ -34,24 +46,30 @@ from nix_scribe.export.ir import (
 )
 from nix_scribe.export.renderer import (
     AssetPathResolver,
-    ExportOptions,
     NixRenderer,
     escape_nix_string,
 )
 
+register_exporter(ClassicExporter())
+
 __all__ = [
+    "EXPORTER_REGISTRY",
     "AnnotatedExpr",
     "AssetPathResolver",
     "AssetRecord",
     "AttrSetNode",
     "BindingNode",
     "CallExpr",
+    "ClassicExporter",
     "CommentNode",
+    "ConfigExporter",
     "Conflict",
     "EmptyLineNode",
     "ExportOptions",
+    "ExporterRegistry",
     "FileTree",
     "InlineComment",
+    "ModularizationLevel",
     "NixAttrFolder",
     "NixExpr",
     "NixNode",
@@ -61,15 +79,19 @@ __all__ = [
     "RawExpr",
     "SystemConfiguration",
     "SystemMetadata",
+    "UnknownExporterError",
     "WithExpr",
     "collect_expr_assets",
     "escape_nix_string",
     "format_option_path",
     "format_segment",
+    "get_exporter",
+    "list_exporters",
     "nix_annotated",
     "nix_call",
     "nix_raw",
     "nix_with_expr",
     "normalize_literal_segment",
     "parse_option_path",
+    "register_exporter",
 ]

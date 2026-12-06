@@ -30,8 +30,7 @@ def test_bash_scanner_with_files(tmp_path):
     assert "echo hello" in mod.interactiveShellInit
     assert mod.resolve_claims() == {"bash"}
 
-    fragment = mod.to_nix_fragment()
-    data = fragment["programs.bash"].value
-    assert data["enable"] is True
-    assert data["shellAliases"] == {"ll": "ls -la"}
-    assert data["promptInit"] == ""
+    cfg = mod.to_config()
+    assert cfg.get(("programs", "bash", "enable")).value is True
+    assert cfg.get(("programs", "bash", "shellAliases", "ll")).value == "ls -la"
+    assert cfg.get(("programs", "bash", "promptInit")).value == ""

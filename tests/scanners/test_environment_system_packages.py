@@ -1,9 +1,7 @@
 import pytest
 
+from nix_scribe.export import ExportOptions, NixRenderer, SystemConfiguration
 from nix_scribe.lib.context import SystemContext
-from nix_scribe.lib.nix_fragment import NixFragment
-from nix_scribe.lib.nix_writer import NixWriter
-from nix_scribe.lib.nixfile import NixFile
 from nix_scribe.lib.packages import (
     DiscoveredPackage,
     InstallReason,
@@ -73,17 +71,16 @@ def test_system_packages_scanner_unclaimed_and_unmapped(tmp_path):
 
     mod = system_packages.scan(context)
     assert mod is not None
-    fragment = mod.to_nix_fragment(name="system_packages")
-    nix_file = NixFile("configuration")
-    nix_file.add_fragment(fragment)
-    output = nix_file.gettext()
+    cfg = mod.to_config(source="environment.system_packages")
+    output = NixRenderer().render_configuration(cfg)
 
     assert "docker" not in output
     assert "bat" in output
     assert "ripgrep" in output
 
-    asset = next(iter(fragment.assets))
-    assert "custom-tool # from aur:custom-tool" in asset.content
+    assets = cfg.all_assets()
+    assert len(assets) == 1
+    assert "custom-tool # from aur:custom-tool" in assets[0].content
 
 
 def test_system_packages_formatting(tmp_path):
@@ -106,22 +103,17 @@ def test_system_packages_formatting(tmp_path):
 
     mod = system_packages.scan(context)
     assert mod is not None
-    fragment = mod.to_nix_fragment(name="system_packages")
-    assert isinstance(fragment, NixFragment)
-    assert fragment.name == "system_packages"
-    assert "environment" in fragment.options
+    cfg = mod.to_config(source="environment.system_packages")
+    assert isinstance(cfg, SystemConfiguration)
+    assert ("environment", "systemPackages") in cfg
 
-    assert len(fragment.assets) == 1
-    asset = next(iter(fragment.assets))
-    assert asset.target_filename == "packages.log"
-    assert "custom-cli # from debian:custom-cli" in asset.content
-    assert "bat # from debian:batcat" in asset.content
+    assets = cfg.all_assets()
+    assert len(assets) == 1
+    assert assets[0].target_filename == "packages.log"
+    assert "custom-cli # from debian:custom-cli" in assets[0].content
+    assert "bat # from debian:batcat" in assets[0].content
 
-    nix_file = NixFile("configuration")
-    nix_file.add_fragment(fragment)
-    writer = NixWriter()
-    nix_file.render(writer)
-    output = writer.gettext()
+    output = NixRenderer().render_configuration(cfg)
 
     assert "environment.systemPackages = with pkgs; [" in output
     assert (
@@ -141,14 +133,14 @@ def test_system_packages_unmapped_only(tmp_path):
 
     mod = system_packages.scan(context)
     assert mod is not None
-    fragment = mod.to_nix_fragment(name="system_packages")
-    assert isinstance(fragment, NixFragment)
-    assert "environment" not in fragment.options
+    cfg = mod.to_config(source="environment.system_packages")
+    assert isinstance(cfg, SystemConfiguration)
+    assert ("environment", "systemPackages") not in cfg
 
-    assert len(fragment.assets) == 1
-    asset = next(iter(fragment.assets))
-    assert asset.target_filename == "packages.log"
-    assert "orphan-tool # from aur:orphan-tool" in asset.content
+    assets = cfg.all_assets()
+    assert len(assets) == 1
+    assert assets[0].target_filename == "packages.log"
+    assert "orphan-tool # from aur:orphan-tool" in assets[0].content
 
 
 def test_system_packages_divided_by_comments(tmp_path):
@@ -170,13 +162,8 @@ def test_system_packages_divided_by_comments(tmp_path):
 
     mod = system_packages.scan(context)
     assert mod is not None
-    fragment = mod.to_nix_fragment(name="system_packages")
-
-    nix_file = NixFile("configuration")
-    nix_file.add_fragment(fragment)
-    writer = NixWriter()
-    nix_file.render(writer)
-    output = writer.gettext()
+    cfg = mod.to_config(source="environment.system_packages")
+    output = NixRenderer().render_configuration(cfg)
 
     assert "# User-installed packages" in output
     assert "ripgrep # from arch:ripgrep" in output
@@ -208,12 +195,12 @@ def test_system_packages_unmapped_details_formatting(tmp_path):
 
     mod = system_packages.scan(context)
     assert mod is not None
-    fragment = mod.to_nix_fragment(name="system_packages")
+    cfg = mod.to_config(source="environment.system_packages")
 
-    assert len(fragment.assets) == 1
-    asset = next(iter(fragment.assets))
-    assert "custom1 # from ppa:test:custom1" in asset.content
-    assert "custom2 # from debian:custom2" in asset.content
+    assets = cfg.all_assets()
+    assert len(assets) == 1
+    assert "custom1 # from ppa:test:custom1" in assets[0].content
+    assert "custom2 # from debian:custom2" in assets[0].content
 
 
 def test_system_packages_full_report_generation(tmp_path):
@@ -255,10 +242,9 @@ def test_system_packages_full_report_generation(tmp_path):
 
     mod = system_packages.scan(context)
     assert mod is not None
-    fragment = mod.to_nix_fragment(name="system_packages")
+    cfg = mod.to_config(source="environment.system_packages")
 
-    asset = next(iter(fragment.assets))
-    report = asset.content
+    report = cfg.all_assets()[0].content
 
     assert "User-installed packages:" in report
     assert "curl # from ubuntu:curl" in report
@@ -272,8 +258,7 @@ def test_system_packages_full_report_generation(tmp_path):
     assert "mytool # from ubuntu:mytool" in report
 
 
-def test_system_packages_no_comment(tmp_path, monkeypatch):
-    monkeypatch.setattr("nix_scribe.lib.nix_writer.args.no_comment", True)
+def test_system_packages_no_comment(tmp_path):
     rg = ResolvedPackage(
         name="ripgrep",
         original=DiscoveredPackage(
@@ -291,13 +276,11 @@ def test_system_packages_no_comment(tmp_path, monkeypatch):
 
     mod = system_packages.scan(context)
     assert mod is not None
-    fragment = mod.to_nix_fragment(name="system_packages")
+    cfg = mod.to_config(source="environment.system_packages")
 
-    nix_file = NixFile("configuration")
-    nix_file.add_fragment(fragment)
-    writer = NixWriter()
-    nix_file.render(writer)
-    output = writer.gettext()
+    output = NixRenderer(ExportOptions(include_comments=False)).render_configuration(
+        cfg
+    )
 
     assert "ripgrep" in output
     assert "# from" not in output

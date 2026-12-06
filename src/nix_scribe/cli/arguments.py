@@ -6,7 +6,7 @@ import typer
 from rich.console import Console
 from rich.prompt import Confirm
 
-from nix_scribe.lib.modularization import ModularizationLevel
+from nix_scribe.export import ModularizationLevel
 
 
 @dataclass
@@ -14,6 +14,8 @@ class CLIArguments:
     root_path: Path = Path("/")
     output_path: Path = Path("nix-config")
     modularization: ModularizationLevel = ModularizationLevel.SINGLE_FILE
+    format: str = "classic"
+    flat: bool = False
     confirm: bool = False
     verbosity: int = 1
     mod_verbosity: int = 1

@@ -1,8 +1,8 @@
 from typing import Any
 
+from nix_scribe.export import NixRenderer, SystemConfiguration, nix_annotated, nix_raw
 from nix_scribe.lib.asset import Asset
-from nix_scribe.lib.emitter import emit_nix_fragment
-from nix_scribe.lib.nix_fragment import NixFragment, NixValue
+from nix_scribe.lib.emitter import emit_config
 from nix_scribe.lib.nix_module import (
     NixModule,
     OptionMetadata,
@@ -10,8 +10,6 @@ from nix_scribe.lib.nix_module import (
     is_configured,
     option,
 )
-from nix_scribe.lib.nix_writer import raw
-from nix_scribe.lib.nixfile import NixFile
 
 
 class GitLfs(NixModule, claims={"git-lfs"}):
@@ -123,18 +121,18 @@ def test_nix_module_omitted_option_omits_claims_and_arguments():
 
     # When option is unconfigured / omitted
     mod_omitted = FeatureModule(enable=True)
-    frag_omitted = mod_omitted.to_nix_fragment()
+    cfg_omitted = mod_omitted.to_config()
 
-    assert "extra_tool" not in frag_omitted.options
-    assert frag_omitted.arguments == set()
+    assert ("programs", "feature", "extra_tool") not in cfg_omitted
+    assert cfg_omitted.all_arguments() == frozenset()
     assert mod_omitted.resolve_claims() == set()
 
     # When option is configured / active
     mod_active = FeatureModule(enable=True, extra_tool=True)
-    frag_active = mod_active.to_nix_fragment()
+    cfg_active = mod_active.to_config()
 
-    assert "extra_tool" in frag_active["programs.feature"].value
-    assert frag_active.arguments == {"pkgs"}
+    assert cfg_active.get(("programs", "feature", "extra_tool")).value is True
+    assert cfg_active.all_arguments() == frozenset({"pkgs"})
     assert mod_active.resolve_claims() == {"extra-tool"}
 
     # When option is explicitly configured to False (active, not omitted)
@@ -156,14 +154,14 @@ def test_nix_module_assets_and_arguments():
 
     assert grub.resolve_assets() == {splash}
 
-    fragment = grub.to_nix_fragment(
-        name="grub",
+    cfg = grub.to_config(
+        source="boot.loader.grub",
         description="GRUB boot loader configuration.",
     )
-    assert isinstance(fragment, NixFragment)
-    assert fragment.name == "grub"
-    assert fragment.arguments == {"pkgs"}
-    assert fragment["boot.loader.grub"].value["splashImage"] == splash
+    assert isinstance(cfg, SystemConfiguration)
+    assert cfg.sources == {"boot.loader.grub": "GRUB boot loader configuration."}
+    assert cfg.all_arguments() == frozenset({"pkgs"})
+    assert cfg.get(("boot", "loader", "grub", "splashImage")).value == splash
 
 
 def test_nix_module_inline_map_and_root_options():
@@ -176,47 +174,47 @@ def test_nix_module_inline_map_and_root_options():
                 home="/home/alice",
                 group="alice",
                 extraGroups=["wheel"],
-                shell=raw("pkgs.bash"),
+                shell=nix_raw("pkgs.bash"),
             )
         },
         bash_enable=True,
     )
 
-    fragment = mod.to_nix_fragment(
-        name="users",
+    cfg = mod.to_config(
+        source="users.users",
         description="User accounts",
     )
-    assert fragment.arguments == {"pkgs"}
+    assert cfg.all_arguments() == frozenset({"pkgs"})
 
-    assert "users.users" in fragment.options
-    assert "programs.bash.enable" in fragment.options
-    assert "programs.zsh.enable" not in fragment.options
-    assert fragment["users.users"]["alice"]["uid"] == 1000
-    assert fragment["users.users"]["alice"]["isNormalUser"] is True
-    assert fragment["programs.bash.enable"].value is True
+    assert ("users", "users", "alice", "uid") in cfg
+    assert ("programs", "bash", "enable") in cfg
+    assert ("programs", "zsh", "enable") not in cfg
+    assert cfg.get(("users", "users", "alice", "uid")).value == 1000
+    assert cfg.get(("users", "users", "alice", "isNormalUser")).value is True
+    assert cfg.get(("programs", "bash", "enable")).value is True
 
 
-def test_nix_module_comments_and_nixfile_rendering():
+def test_nix_module_comments_and_renderer():
     sudo = Sudo(
         enable=True,
-        wheelNeedsPassword=NixValue(False, "Detected in /etc/sudoers.d/wheel"),
+        wheelNeedsPassword=nix_annotated(
+            False, "Detected in /etc/sudoers.d/wheel", inline=False
+        ),
     )
-    fragment = sudo.to_nix_fragment(
-        name="sudo",
+    cfg = sudo.to_config(
+        source="security.sudo",
         description="Sudo Configuration",
     )
 
-    nix_file = NixFile("security")
-    nix_file.add_fragment(fragment)
-    rendered = nix_file.gettext()
+    rendered = NixRenderer().render_configuration(cfg)
 
     assert "# --- sudo: Sudo Configuration ---" in rendered
-    assert "security.sudo.enable = true;" in rendered
+    assert "enable = true;" in rendered
     assert (
         "# Allow wheel members to run sudo without password | Detected in /etc/sudoers.d/wheel"
         in rendered
     )
-    assert "security.sudo.wheelNeedsPassword = false;" in rendered
+    assert "wheelNeedsPassword = false;" in rendered
 
 
 def test_mutable_default_isolation():
@@ -241,8 +239,8 @@ def test_nix_module_subclass_inheritance():
 
     svc = ExtendedService(enable=True, port=9090)
     assert svc.resolve_claims() == {"base-daemon", "extra-tool"}
-    frag = svc.to_nix_fragment(name="svc")
-    assert frag.arguments == {"pkgs", "lib"}
+    cfg = svc.to_config(source="services.svc")
+    assert cfg.all_arguments() == frozenset({"pkgs", "lib"})
 
 
 def test_nix_module_nested_submodule_root_options():
@@ -259,12 +257,12 @@ def test_nix_module_nested_submodule_root_options():
         key: Key | None = None
 
     auth = Auth(enable=True, key=Key(key_id="k1", root_flag=True))
-    frag = auth.to_nix_fragment()
+    cfg = auth.to_config()
 
-    assert frag.arguments == {"pkgs"}
-    assert "security.globalFlag" in frag
-    assert frag["security.globalFlag"].value is True
-    assert frag["services.auth"].value["key"]["key_id"] == "k1"
+    assert cfg.all_arguments() == frozenset({"pkgs"})
+    assert ("security", "globalFlag") in cfg
+    assert cfg.get(("security", "globalFlag")).value is True
+    assert cfg.get(("services", "auth", "key", "key_id")).value == "k1"
 
 
 def test_nix_module_sets_and_tuples_serialization():
@@ -299,17 +297,6 @@ def test_nix_module_int_and_bool_type_safety():
     }
 
 
-def test_nix_fragment_container_dunders():
-    frag = NixFragment(name="test", options={"a": NixValue(1), "b": NixValue(2)})
-    assert bool(frag) is True
-    assert "a" in frag
-    assert "c" not in frag
-    assert list(frag) == ["a", "b"]
-
-    empty = NixFragment(name="empty")
-    assert bool(empty) is False
-
-
 def test_nix_module_option_metadata_and_helper():
     class Example(NixModule):
         flag: bool = option(
@@ -328,7 +315,7 @@ def test_nix_module_option_metadata_and_helper():
     assert meta.arguments == {"pkgs"}
 
 
-def test_nix_module_docstring_fallback_for_fragment():
+def test_nix_module_docstring_fallback_for_config():
     class DocstringService(NixModule, prefix="services.doc"):
         """Service description from docstring.
 
@@ -338,16 +325,14 @@ def test_nix_module_docstring_fallback_for_fragment():
         enable: bool = option()
 
     svc = DocstringService(enable=True)
-    frag = emit_nix_fragment(svc)
-    assert frag.name == "doc"
-    assert frag.description == "Service description from docstring."
-    assert "services.doc" in frag
+    cfg = emit_config(svc)
+    assert cfg.sources == {"services.doc": "Service description from docstring."}
+    assert ("services", "doc", "enable") in cfg
 
-    custom_frag = emit_nix_fragment(
-        svc, name="custom-doc", description="Explicit override"
+    custom_cfg = emit_config(
+        svc, source="services.custom-doc", description="Explicit override"
     )
-    assert custom_frag.name == "custom-doc"
-    assert custom_frag.description == "Explicit override"
+    assert custom_cfg.sources == {"services.custom-doc": "Explicit override"}
 
 
 def test_nix_module_fields_property():

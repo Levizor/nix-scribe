@@ -45,14 +45,16 @@ def test_grub_scanner_efi(tmp_path):
     assert mod.splashImage.content == b"\x89PNG\r\n\x1a\n"
     assert mod.resolve_claims() == {"grub2"}
 
-    fragment = mod.to_nix_fragment()
-    data = fragment["boot.loader.grub"].value
-    assert data["enable"] is True
-    assert data["efiSupport"] is True
-    assert data["useOSProber"] is True
-    assert data["enableCryptodisk"] is True
-    assert str(data["splashImage"]) == "./boot-loader-grub-background.png"
-    assert mod.splashImage in fragment.assets
+    cfg = mod.to_config()
+    assert cfg.get(("boot", "loader", "grub", "enable")).value is True
+    assert cfg.get(("boot", "loader", "grub", "efiSupport")).value is True
+    assert cfg.get(("boot", "loader", "grub", "useOSProber")).value is True
+    assert cfg.get(("boot", "loader", "grub", "enableCryptodisk")).value is True
+    assert (
+        str(cfg.get(("boot", "loader", "grub", "splashImage")).value)
+        == "./boot-loader-grub-background.png"
+    )
+    assert mod.splashImage in cfg.all_assets()
 
 
 def test_grub_scanner_bios(tmp_path, monkeypatch):

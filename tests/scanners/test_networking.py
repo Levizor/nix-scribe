@@ -63,13 +63,15 @@ def test_networking_scanner(tmp_path, monkeypatch):
     assert mod.resolve_claims() == {"dhcpcd"}
     assert mod.timeServers == ["0.nixos.pool.ntp.org", "1.nixos.pool.ntp.org"]
 
-    fragment = mod.to_nix_fragment()
-    data = fragment["networking"].value
-    assert data["hostName"] == "my-hostname"
-    assert "enableIPv6" not in data
-    assert data["hosts"]['"192.168.1.50"'] == ["server.internal", "server"]
-    assert data["nameservers"] == ["1.1.1.1", "8.8.8.8"]
-    assert data["useDHCP"] is True
+    cfg = mod.to_config()
+    assert cfg.get(("networking", "hostName")).value == "my-hostname"
+    assert ("networking", "enableIPv6") not in cfg
+    assert cfg.get(("networking", "hosts", "192.168.1.50")).value == [
+        "server.internal",
+        "server",
+    ]
+    assert cfg.get(("networking", "nameservers")).value == ["1.1.1.1", "8.8.8.8"]
+    assert cfg.get(("networking", "useDHCP")).value is True
 
 
 def test_networking_scanner_disable_ipv6_sysctl(tmp_path, monkeypatch):
@@ -85,8 +87,8 @@ def test_networking_scanner_disable_ipv6_sysctl(tmp_path, monkeypatch):
     assert isinstance(mod, Networking)
     assert mod.enableIPv6 is False
 
-    fragment = mod.to_nix_fragment()
-    assert fragment["networking"].value["enableIPv6"] is False
+    cfg = mod.to_config()
+    assert cfg.get(("networking", "enableIPv6")).value is False
 
 
 def test_networking_scanner_dynamic_resolv(tmp_path, monkeypatch):

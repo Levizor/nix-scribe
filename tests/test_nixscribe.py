@@ -1,32 +1,43 @@
+import logging
+from io import StringIO
+from unittest.mock import MagicMock
+
 from rich.console import Console
 
+from nix_scribe.cli.ui import build_artifacts_tree, build_modules_tree, print_summary
+from nix_scribe.export import (
+    ClassicExporter,
+    NixRenderer,
+    SystemConfiguration,
+)
+from nix_scribe.lib.asset import Asset
+from nix_scribe.lib.context import ElevationRequest
+from nix_scribe.lib.nix_module import NixModule, option
+from nix_scribe.lib.packages import (
+    DiscoveredPackage,
+    InstallReason,
+    PackageState,
+    ResolvedPackage,
+)
 from nix_scribe.lib.registry import Scanner
+from nix_scribe.modules.nixos.programs.git import Git
 from nix_scribe.nixscribe import NixScribe
+from nix_scribe.scanners.environment.system_packages import system_packages
 
 
 def test_nixscribe_injection():
-    console = Console(quiet=True)
     dummy_module = Scanner("test.dummy")
     modules = {"test.dummy": dummy_module}
 
-    script = NixScribe(console=console, modules=modules)
+    script = NixScribe(modules=modules)
 
     assert script.modules == modules
     assert "test.dummy" in script.results
     assert script.results["test.dummy"] is None
-    assert script.fragments["test.dummy"] is None
+    assert script.config is None
 
 
 def test_nixscribe_scan_module_claims_packages():
-    from nix_scribe.lib.nix_module import NixModule, option
-    from nix_scribe.lib.packages import (
-        DiscoveredPackage,
-        InstallReason,
-        PackageState,
-        ResolvedPackage,
-    )
-
-    console = Console(quiet=True)
     git_pkg = ResolvedPackage(
         "git", DiscoveredPackage("git", "debian", InstallReason.EXPLICIT)
     )
@@ -43,30 +54,20 @@ def test_nixscribe_scan_module_claims_packages():
     def scan(context) -> GitContract:
         return GitContract(enable=True)
 
-    script = NixScribe(console=console, modules={"programs.git": mod})
+    script = NixScribe(modules={"programs.git": mod})
     script.context.packages = PackageState(packages=[git_pkg, curl_pkg])
 
     assert script.context.packages.unclaimed == [git_pkg, curl_pkg]
 
-    script._scan_module(mod)
+    cfg = script.scan()
 
-    assert script.fragments["programs.git"] is not None
+    assert cfg.get(("programs", "git", "enable")).value is True
     assert script.context.packages.is_claimed("git")
     assert script.context.packages.claimed_by("git") == "programs.git"
     assert script.context.packages.unclaimed == [curl_pkg]
 
 
 def test_nixscribe_system_packages_claims_integration():
-    from nix_scribe.lib.packages import (
-        DiscoveredPackage,
-        InstallReason,
-        PackageState,
-        ResolvedPackage,
-    )
-    from nix_scribe.modules.nixos.programs.git import Git
-    from nix_scribe.scanners.environment.system_packages import system_packages
-
-    console = Console(quiet=True)
     git_pkg = ResolvedPackage(
         "git", DiscoveredPackage("git", "debian", InstallReason.EXPLICIT)
     )
@@ -81,7 +82,6 @@ def test_nixscribe_system_packages_claims_integration():
         return Git(enable=True)
 
     script = NixScribe(
-        console=console,
         modules={
             "programs.git": git_mod,
             "environment.system_packages": system_packages,
@@ -89,43 +89,25 @@ def test_nixscribe_system_packages_claims_integration():
     )
     script.context.packages = PackageState(packages=[git_pkg, curl_pkg])
 
-    # Scan phase
-    for scanner in script.modules.values():
-        script._scan_module(scanner)
+    cfg = script.scan()
 
-    sys_frag = script.fragments["environment.system_packages"]
-    assert sys_frag is not None
-    rendered_options = sys_frag.options
-    assert "environment" in rendered_options
-    # Only curl should be in environment.systemPackages because git was claimed during scan
+    assert ("environment", "systemPackages") in cfg
     assert script.context.packages.is_claimed("git")
     assert not script.context.packages.is_claimed("curl")
 
-    from nix_scribe.lib.nix_writer import NixWriter
-    from nix_scribe.lib.nixfile import NixFile
-
-    nix_file = NixFile("configuration")
-    nix_file.add_fragment(sys_frag)
-    writer = NixWriter()
-    nix_file.render(writer)
-    output = writer.gettext()
+    sys_cfg = cfg.subtree(("environment",))
+    output = NixRenderer().render_configuration(sys_cfg)
 
     assert "curl" in output
     assert "git" not in output
 
-    asset = next(iter(sys_frag.assets))
-    assert "Claimed packages:" in asset.content
-    assert "git # from debian:git (claimed by programs.git)" in asset.content
+    assets = cfg.all_assets()
+    assert len(assets) == 1
+    assert "Claimed packages:" in assets[0].content
+    assert "git # from debian:git (claimed by programs.git)" in assets[0].content
 
 
-def test_nixscribe_run_progress_and_debug_logging(tmp_path, caplog):
-    import logging
-
-    from nix_scribe.cli.arguments import args
-    from nix_scribe.lib.nix_module import NixModule, option
-
-    args.output_path = tmp_path / "nix-config"
-
+def test_nixscribe_scan_progress_and_debug_logging(tmp_path, caplog):
     class DummyContract(NixModule, prefix="programs.dummy"):
         enable: bool = option()
 
@@ -135,92 +117,74 @@ def test_nixscribe_run_progress_and_debug_logging(tmp_path, caplog):
     def scan(context) -> DummyContract:
         return DummyContract(enable=True)
 
-    console = Console(quiet=True)
-    script = NixScribe(console=console, modules={"test.dummy": dummy_mod})
+    script = NixScribe(
+        modules={"test.dummy": dummy_mod},
+        root_path=tmp_path,
+    )
 
     with caplog.at_level(logging.DEBUG):
-        script.run()
+        cfg = script.scan()
 
-    # Per-module messages are logged at DEBUG level
+    assert isinstance(cfg, SystemConfiguration)
     assert "Scanned test.dummy" in caplog.text
-
-    # Milestone messages are logged at INFO level
     assert "Starting nix-scribe system scan..." in caplog.text
     assert "Finished system scan in" in caplog.text
-    assert "Writing configuration..." in caplog.text
-    assert (tmp_path / "nix-config" / "configuration.nix").exists()
+    assert cfg.get(("programs", "dummy", "enable")).value is True
 
 
 def test_nixscribe_scan_module_elevation_pause():
-    from unittest.mock import MagicMock
-
-    from nix_scribe.lib.context import ElevationRequest
-
     dummy_mod = Scanner("test.restricted")
 
     @dummy_mod.scanner()
     def scan(context):
         raise ElevationRequest("/etc/shadow", "Requires root")
 
-    console = Console(quiet=True)
-    script = NixScribe(console=console, modules={"test.restricted": dummy_mod})
+    prompt_mock = MagicMock(return_value=False)
+    observer = MagicMock()
+    script = NixScribe(
+        modules={"test.restricted": dummy_mod},
+        prompt_sudo=prompt_mock,
+    )
 
-    mock_progress = MagicMock()
-    script._prompt_for_sudo = MagicMock(return_value=False)
+    script.scan(observer=observer)
 
-    script._scan_module(dummy_mod, progress=mock_progress)
-
-    # Progress bar was stopped for prompt and resumed
-    mock_progress.stop.assert_called_once()
-    mock_progress.start.assert_called_once()
+    observer.on_pause.assert_called_once()
+    observer.on_resume.assert_called_once()
+    prompt_mock.assert_called_once()
     assert script.results["test.restricted"] is None
 
 
-def test_nixscribe_print_summary(tmp_path):
-    from io import StringIO
-
-    from nix_scribe.cli.arguments import args
-    from nix_scribe.lib.nix_fragment import NixFragment, NixValue
-    from nix_scribe.lib.packages import (
-        DiscoveredPackage,
-        InstallReason,
-        PackageState,
-        ResolvedPackage,
-    )
-
-    args.output_path = tmp_path / "nix-config"
-    args.log_file = tmp_path / "nix-config" / "nix-scribe.log"
-    args.log_file.parent.mkdir(parents=True, exist_ok=True)
-    args.log_file.write_text("log content", encoding="utf-8")
-    (args.output_path / "pre_existing_stale.txt").write_text(
+def test_ui_print_summary(tmp_path):
+    output_path = tmp_path / "nix-config"
+    log_file = output_path / "nix-scribe.log"
+    log_file.parent.mkdir(parents=True, exist_ok=True)
+    log_file.write_text("log content", encoding="utf-8")
+    (output_path / "pre_existing_stale.txt").write_text(
         "stale artifact", encoding="utf-8"
     )
-
-    mod1 = Scanner("test.configured")
-    mod2 = Scanner("test.skipped")
 
     string_io = StringIO()
     console = Console(file=string_io, force_terminal=False, color_system=None)
 
     script = NixScribe(
-        console=console,
-        modules={"test.configured": mod1, "test.skipped": mod2},
+        modules={},
+        root_path=tmp_path,
     )
-
     pkg = ResolvedPackage(
         "curl", DiscoveredPackage("curl", "arch", InstallReason.EXPLICIT)
     )
     script.context.packages = PackageState(packages=[pkg])
     script.context.packages.claim("curl", by="test.configured")
 
-    script.fragments["test.configured"] = NixFragment(
-        name="configured", options={"configured.enable": NixValue(True)}
-    )
-    script.fragments["test.skipped"] = None
-
-    script._print_summary(
+    print_summary(
+        console,
+        context=script.context,
+        configured=["test.configured"],
+        skipped=["test.skipped"],
         total_duration=1.23,
-        written_paths=[args.output_path / "configuration.nix"],
+        output_path=output_path,
+        written_paths=[output_path / "configuration.nix"],
+        log_file=log_file,
     )
 
     output = string_io.getvalue()
@@ -239,13 +203,10 @@ def test_nixscribe_print_summary(tmp_path):
     assert "pre_existing_stale.txt" not in output
 
 
-def test_nixscribe_build_modules_tree():
-    console = Console(quiet=True)
-    script = NixScribe(console=console, modules={})
+def test_ui_build_modules_tree():
+    assert build_modules_tree([]) == "[yellow]0 configured[/yellow]"
 
-    assert script._build_modules_tree([]) == "[yellow]0 configured[/yellow]"
-
-    tree = script._build_modules_tree(
+    tree = build_modules_tree(
         [
             "boot.kernel",
             "boot.loader.systemd-boot",
@@ -254,16 +215,13 @@ def test_nixscribe_build_modules_tree():
         ]
     )
     assert "4 configured" in tree.label
-    assert len(tree.children) == 3  # boot, networking, users
+    assert len(tree.children) == 3
 
 
-def test_nixscribe_build_artifacts_tree():
-    console = Console(quiet=True)
-    script = NixScribe(console=console, modules={})
+def test_ui_build_artifacts_tree():
+    assert build_artifacts_tree([]) == "[dim]None[/dim]"
 
-    assert script._build_artifacts_tree([]) == "[dim]None[/dim]"
-
-    tree = script._build_artifacts_tree(
+    tree = build_artifacts_tree(
         [
             "configuration.nix",
             "networking/default.nix",
@@ -272,25 +230,10 @@ def test_nixscribe_build_artifacts_tree():
         ]
     )
     assert "4 files generated" in tree.label
-    assert len(tree.children) == 3  # configuration.nix, networking, users
+    assert len(tree.children) == 3
 
 
 def test_nixscribe_single_stage_nix_module(tmp_path):
-    from nix_scribe.cli.arguments import args
-    from nix_scribe.lib.asset import Asset
-    from nix_scribe.lib.nix_fragment import NixFragment
-    from nix_scribe.lib.nix_module import NixModule, option
-    from nix_scribe.lib.packages import (
-        DiscoveredPackage,
-        InstallReason,
-        PackageState,
-        ResolvedPackage,
-    )
-    from nix_scribe.lib.registry import Scanner
-    from nix_scribe.scanners.environment.system_packages import system_packages
-
-    args.output_path = tmp_path / "nix-out"
-
     class GitModule(NixModule, prefix="programs.git", claims={"git"}):
         enable: bool = option()
         lfs_enable: bool = option(path="lfs.enable", claims={"git-lfs"})
@@ -313,41 +256,31 @@ def test_nixscribe_single_stage_nix_module(tmp_path):
         "curl", DiscoveredPackage("curl", "debian", InstallReason.EXPLICIT)
     )
 
-    console = Console(quiet=True)
+    out_dir = tmp_path / "nix-out"
     script = NixScribe(
-        console=console,
         modules={
             "programs.git": git_scanner,
             "environment.system_packages": system_packages,
         },
+        root_path=tmp_path,
     )
     script.context.packages = PackageState(packages=[git_pkg, lfs_pkg, curl_pkg])
 
-    script.run()
+    cfg = script.scan()
+    ClassicExporter().export(cfg).write(out_dir)
 
     git_mod = script.results["programs.git"]
-    git_frag = script.fragments["programs.git"]
     assert isinstance(git_mod, GitModule)
-    assert isinstance(git_frag, NixFragment)
-    assert git_frag.description == "Git configuration"
-    assert len(git_frag.assets) == 1
+    assert cfg.sources["programs.git"] == "Git configuration"
+    assert any(a.target_filename == "git-info.txt" for a in cfg.all_assets())
+    assert (out_dir / "git-info.txt").exists()
 
-    # Claims registered immediately during scan
     assert script.context.packages.is_claimed("git")
     assert script.context.packages.is_claimed("git-lfs")
     assert not script.context.packages.is_claimed("curl")
 
 
 def test_nixscribe_empty_module_discarded_by_engine():
-    from nix_scribe.lib.nix_module import NixModule, option
-    from nix_scribe.lib.packages import (
-        DiscoveredPackage,
-        InstallReason,
-        PackageState,
-        ResolvedPackage,
-    )
-
-    console = Console(quiet=True)
     git_pkg = ResolvedPackage(
         "git", DiscoveredPackage("git", "debian", InstallReason.EXPLICIT)
     )
@@ -360,15 +293,37 @@ def test_nixscribe_empty_module_discarded_by_engine():
 
     @empty_mod.scanner()
     def scan(context) -> EmptyContract:
-        # Scanner returns contract instance without populating options
         return EmptyContract()
 
-    script = NixScribe(console=console, modules={"programs.empty": empty_mod})
+    script = NixScribe(modules={"programs.empty": empty_mod})
     script.context.packages = PackageState(packages=[git_pkg])
 
-    script._scan_module(empty_mod)
+    cfg = script.scan()
 
-    # Empty module should be cleanly discarded and not claim packages
     assert script.results["programs.empty"] is None
-    assert script.fragments["programs.empty"] is None
+    assert not cfg
     assert not script.context.packages.is_claimed("git")
+
+
+def test_nixscribe_scan_is_deterministic_and_captures_metadata(tmp_path):
+    (tmp_path / "etc").mkdir()
+    (tmp_path / "etc" / "hostname").write_text("workstation\n")
+
+    class SampleMod(NixModule, prefix="services.sample"):
+        enable: bool = option()
+        port: int = option()
+
+    scanner = Scanner("services.sample", description="Sample service")
+
+    @scanner.scanner()
+    def scan(context) -> SampleMod:
+        return SampleMod(enable=True, port=8080)
+
+    first = NixScribe(modules={"services.sample": scanner}, root_path=tmp_path).scan()
+    second = NixScribe(modules={"services.sample": scanner}, root_path=tmp_path).scan()
+
+    assert first.metadata.hostname == "workstation"
+    assert second.options == first.options
+    assert second.sources == first.sources
+    assert second.assets == first.assets
+    assert second.metadata == first.metadata

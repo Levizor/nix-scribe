@@ -1,10 +1,15 @@
 import logging
 from typing import Any
 
+from nix_scribe.export.expr import (
+    AnnotatedExpr,
+    InlineComment,
+    nix_annotated,
+    nix_raw,
+    nix_with_expr,
+)
 from nix_scribe.lib.asset import Asset
 from nix_scribe.lib.context import SystemContext
-from nix_scribe.lib.nix_fragment import NixValue
-from nix_scribe.lib.nix_writer import combination, comment, nix_with, raw
 from nix_scribe.lib.packages.models import (
     DiscoveredPackage,
     PackageState,
@@ -21,14 +26,25 @@ system_packages = Scanner(
 )
 
 
-def _format_package_item(
-    pkg: ResolvedPackage | DiscoveredPackage,
-) -> combination:
-    """Formats a package into an expressive Nix package item with provenance comments."""
+def _package_provenance(pkg: ResolvedPackage | DiscoveredPackage) -> str:
     orig_name = getattr(pkg, "original_name", pkg.name)
     repo = pkg.repository or ""
-    provenance = f"{repo}:{orig_name}" if repo else orig_name
-    return combination([raw(pkg.name), comment(f" from {provenance}")])
+    return f"{repo}:{orig_name}" if repo else orig_name
+
+
+def _format_package_report_line(pkg: ResolvedPackage | DiscoveredPackage) -> str:
+    return f"{pkg.name} # from {_package_provenance(pkg)}"
+
+
+def _format_package_item(
+    pkg: ResolvedPackage | DiscoveredPackage,
+) -> AnnotatedExpr:
+    """Formats a package into a Nix expression with inline provenance comment."""
+    return nix_annotated(
+        nix_raw(pkg.name),
+        f"from {_package_provenance(pkg)}",
+        inline=True,
+    )
 
 
 def _build_packages_report(
@@ -40,22 +56,28 @@ def _build_packages_report(
     state: PackageState | None = None,
 ) -> str:
     def format_claimed(p: ResolvedPackage) -> str:
-        base = _format_package_item(p)
+        base = _format_package_report_line(p)
         if state:
             by = state.claimed_by(p.name)
             if by:
                 return f"{base} (claimed by {by})"
-        return str(base)
+        return base
 
     sections = [
-        ("User-installed packages:", [_format_package_item(p) for p in explicit]),
+        (
+            "User-installed packages:",
+            [_format_package_report_line(p) for p in explicit],
+        ),
         (
             "Pre-installed distribution utilities:",
-            [_format_package_item(p) for p in preinstalled],
+            [_format_package_report_line(p) for p in preinstalled],
         ),
         ("Claimed packages:", [format_claimed(p) for p in claimed]),
-        ("Excluded dependencies:", [_format_package_item(p) for p in dependencies]),
-        ("Unmapped packages:", [_format_package_item(p) for p in unmapped]),
+        (
+            "Excluded dependencies:",
+            [_format_package_report_line(p) for p in dependencies],
+        ),
+        ("Unmapped packages:", [_format_package_report_line(p) for p in unmapped]),
     ]
     report = ["# Package Mapping Report"]
     for title, items in sections:
@@ -105,27 +127,28 @@ def scan(context: SystemContext) -> SystemPackages | None:
 
     if explicit:
         if preinstalled:
-            items.append(comment("User-installed packages"))
+            items.append(InlineComment("User-installed packages"))
         for pkg in explicit:
             items.append(_format_package_item(pkg))
 
     if preinstalled:
         prefix = "\n" if explicit else ""
         items.append(
-            comment(
+            InlineComment(
                 f"{prefix}Pre-installed distribution utilities (commented out by default)"
             )
         )
         for pkg in preinstalled:
-            items.append(comment(str(_format_package_item(pkg))))
+            items.append(InlineComment(_format_package_report_line(pkg)))
 
     mod = SystemPackages()
     mod.add_asset(Asset("packages.log", report))
 
     if items:
-        mod.systemPackages = NixValue(
-            nix_with("pkgs", items),
-            comment="See packages.log for the full package mapping report and unmapped packages.",
+        mod.systemPackages = nix_annotated(
+            nix_with_expr("pkgs", items),
+            "See packages.log for the full package mapping report and unmapped packages.",
+            inline=False,
         )
 
     return mod

@@ -23,13 +23,10 @@ def test_ssh_client_enabled_with_config(tmp_path):
     assert "HashKnownHosts yes" in mod.extraConfig
     assert mod.resolve_claims() == {"openssh"}
 
-    fragment = mod.to_nix_fragment(name="ssh")
-    assert fragment.name == "ssh"
-    assert fragment["programs.ssh"].value == {
-        "forwardX11": True,
-        "startAgent": True,
-        "extraConfig": "HashKnownHosts yes",
-    }
+    cfg = mod.to_config(source="programs.ssh")
+    assert cfg.get(("programs", "ssh", "forwardX11")).value is True
+    assert cfg.get(("programs", "ssh", "startAgent")).value is True
+    assert cfg.get(("programs", "ssh", "extraConfig")).value == "HashKnownHosts yes"
 
 
 def test_ssh_client_enabled_with_config_dir(tmp_path):
@@ -44,10 +41,8 @@ def test_ssh_client_enabled_with_config_dir(tmp_path):
     assert mod.startAgent is True
     assert mod.resolve_claims() == {"openssh"}
 
-    fragment = mod.to_nix_fragment(name="ssh")
-    assert fragment["programs.ssh"].value == {
-        "startAgent": True,
-    }
+    cfg = mod.to_config(source="programs.ssh")
+    assert cfg.get(("programs", "ssh", "startAgent")).value is True
 
 
 def test_ssh_client_enabled_via_binary(tmp_path):
