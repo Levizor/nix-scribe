@@ -18,12 +18,17 @@
       nixScribeGen = pkgs.writeShellScriptBin "nix-scribe-gen" ''
         exec ${virtualenv}/bin/python -m nix_scribe.tools.generate_module "$@"
       '';
+      nixScribeProbe = pkgs.writeShellScriptBin "nix-scribe-probe" ''
+        exec ${virtualenv}/bin/python -m nix_scribe.tools.probe "$@"
+      '';
     in
     {
       devShells.default = pkgs.mkShell {
         packages = with pkgs; [
           virtualenv
           nixScribeGen
+          nixScribeProbe
+          zstd
           uv
           act
           nixfmt-rfc-style
