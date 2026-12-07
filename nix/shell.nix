@@ -21,6 +21,9 @@
       nixScribeProbe = pkgs.writeShellScriptBin "nix-scribe-probe" ''
         exec ${virtualenv}/bin/python -m nix_scribe.tools.probe "$@"
       '';
+      nixScribeEval = pkgs.writeShellScriptBin "nix-scribe-eval" ''
+        exec ${virtualenv}/bin/python -m nix_scribe.tools.eval "$@"
+      '';
     in
     {
       devShells.default = pkgs.mkShell {
@@ -28,6 +31,7 @@
           virtualenv
           nixScribeGen
           nixScribeProbe
+          nixScribeEval
           zstd
           uv
           act
@@ -39,6 +43,7 @@
           UV_NO_SYNC = "1";
           UV_PYTHON = pythonSet.python.interpreter;
           UV_PYTHON_DOWNLOADS = "never";
+          NIX_SCRIBE_NIXPKGS_PATH = "${inputs.nixpkgs}";
         };
 
         shellHook = ''

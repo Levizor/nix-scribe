@@ -1,5 +1,4 @@
 import shutil
-import subprocess
 from pathlib import Path
 
 import pytest
@@ -11,7 +10,6 @@ from nix_scribe.export import (
     ConfigExporter,
     ExporterRegistry,
     ExportOptions,
-    FileTree,
     ModularizationLevel,
     SystemConfiguration,
     UnknownExporterError,
@@ -21,6 +19,7 @@ from nix_scribe.export import (
 from nix_scribe.lib.asset import Asset
 from nix_scribe.lib.loader import ScannerLoader
 from nix_scribe.nixscribe import NixScribe
+from nix_scribe.tools.eval import verify_file_tree
 
 GENERIC_SYSTEM_ROOT = Path(__file__).parent.parent / "systems" / "generic"
 
@@ -66,26 +65,6 @@ def _sample_configuration() -> SystemConfiguration:
     return cfg
 
 
-def _assert_all_nix_files_parse(tree: FileTree) -> None:
-    nix_instantiate = shutil.which("nix-instantiate")
-    if not nix_instantiate:
-        return
-    for rel_path, content in tree.items():
-        if rel_path.suffix != ".nix":
-            continue
-        assert isinstance(content, str)
-        proc = subprocess.run(
-            [nix_instantiate, "--parse", "-"],
-            input=content,
-            text=True,
-            capture_output=True,
-            check=False,
-        )
-        assert proc.returncode == 0, (
-            f"Invalid Nix in {rel_path}:\n{content}\n{proc.stderr}"
-        )
-
-
 def test_exporter_registry_and_protocol():
     classic = get_exporter("classic")
     assert isinstance(classic, ClassicExporter)
@@ -123,8 +102,6 @@ def test_classic_exporter_single_file(tmp_path: Path):
     assert tree["grub-bg.png"] == b"\x89PNG"
     assert tree["packages.log"] == "# Package Mapping Report\n"
 
-    _assert_all_nix_files_parse(tree)
-
     written = tree.write(tmp_path)
     assert (tmp_path / "configuration.nix") in written
     assert (tmp_path / "grub-bg.png").read_bytes() == b"\x89PNG"
@@ -161,8 +138,6 @@ def test_classic_exporter_high_level_preserves_asset_only_categories():
     assert "# networking configuration" in net_nix
     assert "wifi.powersave = false;" in net_nix
 
-    _assert_all_nix_files_parse(tree)
-
 
 def test_classic_exporter_component_level():
     cfg = _sample_configuration()
@@ -196,8 +171,6 @@ def test_classic_exporter_component_level():
     assert tree["boot/grub-bg.png"] == b"\x89PNG"
     assert tree["environment/packages.log"] == "# Package Mapping Report\n"
 
-    _assert_all_nix_files_parse(tree)
-
 
 def test_classic_exporter_flat_and_no_comments_and_idempotence():
     cfg = _sample_configuration()
@@ -216,8 +189,6 @@ def test_classic_exporter_flat_and_no_comments_and_idempotence():
     assert "#" not in boot_nix
     assert "boot.loader.grub.enable = true;" in boot_nix
     assert "boot.loader.grub.efiSupport = true;" in boot_nix
-
-    _assert_all_nix_files_parse(tree1)
 
 
 def test_classic_exporter_component_stem_collision():
@@ -239,7 +210,6 @@ def test_classic_exporter_component_stem_collision():
     assert Path("foo/b-bar.nix") in tree
     assert "./bar.nix" in tree["foo/default.nix"]
     assert "./b-bar.nix" in tree["foo/default.nix"]
-    _assert_all_nix_files_parse(tree)
 
 
 def test_classic_exporter_reserves_default_and_configuration_stems():
@@ -262,7 +232,6 @@ def test_classic_exporter_reserves_default_and_configuration_stems():
     assert "./default.nix" not in comp_tree["default/default.nix"]
     assert "./default-2.nix" in comp_tree["default/default.nix"]
     assert "default.enable = true;" in comp_tree["default/default-2.nix"]
-    _assert_all_nix_files_parse(comp_tree)
 
     high_cfg = SystemConfiguration()
     high_cfg.set_option(
@@ -276,7 +245,6 @@ def test_classic_exporter_reserves_default_and_configuration_stems():
     assert Path("configuration-2.nix") in high_tree
     assert "./configuration-2.nix" in high_tree["configuration.nix"]
     assert "configuration.enable = true;" in high_tree["configuration-2.nix"]
-    _assert_all_nix_files_parse(high_tree)
 
 
 def test_generic_system_end_to_end_scan_and_export():
@@ -295,7 +263,18 @@ def test_generic_system_end_to_end_scan_and_export():
     for level in ModularizationLevel:
         tree = exporter.export(cfg, ExportOptions(modularization=level))
         assert Path("configuration.nix") in tree
-        _assert_all_nix_files_parse(tree)
+
+
+@pytest.mark.nix_eval
+def test_classic_exported_nix_parses_with_nix_instantiate():
+    if not shutil.which("nix-instantiate"):
+        pytest.skip("nix-instantiate not available")
+
+    cfg = _sample_configuration()
+    exporter = ClassicExporter()
+    for level in ModularizationLevel:
+        tree = exporter.export(cfg, ExportOptions(modularization=level))
+        verify_file_tree(tree, syntax_only=True)
 
 
 def test_cli_format_and_flat_options(tmp_path: Path):

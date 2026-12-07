@@ -10,7 +10,6 @@ from nix_scribe.cli.main import app
 from nix_scribe.export import (
     ConfigExporter,
     ExportOptions,
-    FileTree,
     FlakeExporter,
     ModularizationLevel,
     SystemConfiguration,
@@ -18,6 +17,7 @@ from nix_scribe.export import (
     get_exporter,
 )
 from nix_scribe.lib.asset import Asset
+from nix_scribe.tools.eval import verify_file_tree
 
 GENERIC_SYSTEM_ROOT = Path(__file__).parent.parent / "systems" / "generic"
 
@@ -54,26 +54,6 @@ def _sample_configuration(
         source="environment.system_packages",
     )
     return cfg
-
-
-def _assert_all_nix_files_parse(tree: FileTree) -> None:
-    nix_instantiate = shutil.which("nix-instantiate")
-    if not nix_instantiate:
-        return
-    for rel_path, content in tree.items():
-        if rel_path.suffix != ".nix":
-            continue
-        assert isinstance(content, str)
-        proc = subprocess.run(
-            [nix_instantiate, "--parse", "-"],
-            input=content,
-            text=True,
-            capture_output=True,
-            check=False,
-        )
-        assert proc.returncode == 0, (
-            f"Invalid Nix in {rel_path}:\n{content}\n{proc.stderr}"
-        )
 
 
 def test_flake_exporter_registered_and_protocol():
@@ -119,8 +99,6 @@ def test_flake_exporter_single_file_exact_output():
 """
     )
 
-    _assert_all_nix_files_parse(tree)
-
 
 def test_flake_exporter_metadata_fallbacks_quoting_and_channel():
     fallback_cfg = SystemConfiguration(
@@ -134,7 +112,6 @@ def test_flake_exporter_metadata_fallbacks_quoting_and_channel():
     assert 'nixpkgs.url = "github:NixOS/nixpkgs/nixos-25.05";' in flake_nix
     assert "nixosConfigurations.nixos = nixpkgs.lib.nixosSystem {" in flake_nix
     assert 'system = "x86_64-linux";' in flake_nix
-    _assert_all_nix_files_parse(fallback_tree)
 
     quoted_cfg = _sample_configuration(hostname="123.box", system="aarch64-linux")
     quoted_tree = FlakeExporter().export(quoted_cfg)
@@ -143,7 +120,6 @@ def test_flake_exporter_metadata_fallbacks_quoting_and_channel():
         in (quoted_tree["flake.nix"])
     )
     assert 'system = "aarch64-linux";' in quoted_tree["flake.nix"]
-    _assert_all_nix_files_parse(quoted_tree)
 
 
 def test_flake_exporter_modularization_flat_and_no_comments():
@@ -168,7 +144,6 @@ def test_flake_exporter_modularization_flat_and_no_comments():
     }
     assert "#" not in high_tree["flake.nix"]
     assert "boot.loader.grub.enable = true;" in high_tree["boot.nix"]
-    _assert_all_nix_files_parse(high_tree)
 
     comp_tree = exporter.export(
         cfg,
@@ -184,7 +159,6 @@ def test_flake_exporter_modularization_flat_and_no_comments():
         Path("networking/networkmanager.nix"),
         Path("environment/packages.log"),
     }
-    _assert_all_nix_files_parse(comp_tree)
 
 
 def test_flake_exporter_reserves_flake_category_stem():
@@ -200,9 +174,21 @@ def test_flake_exporter_reserves_flake_category_stem():
     assert "./flake-2.nix" in tree["configuration.nix"]
     assert "flake.custom = true;" in tree["flake-2.nix"]
     assert "nixosConfigurations.box" in tree["flake.nix"]
-    _assert_all_nix_files_parse(tree)
 
 
+@pytest.mark.nix_eval
+def test_flake_exported_nix_parses_with_nix_instantiate():
+    if not shutil.which("nix-instantiate"):
+        pytest.skip("nix-instantiate not available")
+
+    cfg = _sample_configuration(hostname="123.box", system="aarch64-linux")
+    exporter = FlakeExporter()
+    for level in ModularizationLevel:
+        tree = exporter.export(cfg, ExportOptions(modularization=level))
+        verify_file_tree(tree, syntax_only=True)
+
+
+@pytest.mark.nix_eval
 def test_flake_nix_evaluates_with_nix_instantiate(tmp_path: Path):
     nix_instantiate = shutil.which("nix-instantiate")
     if not nix_instantiate:
