@@ -4,6 +4,7 @@ import types
 from typing import Any
 
 import pytest
+import typer
 from typer.testing import CliRunner
 
 from nix_scribe.lib.introspection import inspect_contract
@@ -454,7 +455,9 @@ def test_cli_inspect_text_json_and_errors(
 
     res_bad_flag = runner.invoke(app, ["services.chrony", "--json"])
     assert res_bad_flag.exit_code != 0
-    assert "--json can only be used with --inspect" in res_bad_flag.output
+    assert "--json can only be used with --inspect" in typer.unstyle(
+        res_bad_flag.output
+    )
 
     res_missing = runner.invoke(app, ["services.nope", "--inspect"])
     assert res_missing.exit_code == 1
