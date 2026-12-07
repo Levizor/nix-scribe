@@ -87,6 +87,36 @@ def test_connect_with_fast_failover_switches_to_working_address(
     assert sock2.timeout == 45.0
 
 
+def test_fast_https_connection_closes_socket_on_tls_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    closed_flags: list[bool] = []
+
+    class DummyRawSocket:
+        def close(self) -> None:
+            closed_flags.append(True)
+
+    class FailingTLSContext:
+        def wrap_socket(self, sock: Any, server_hostname: str) -> Any:
+            raise OSError("TLS handshake failed")
+
+    monkeypatch.setattr(
+        probe_ui,
+        "_connect_with_fast_failover",
+        lambda *a, **kw: DummyRawSocket(),
+    )
+
+    conn = probe_ui._FastHTTPSConnection(
+        "example.com",
+        timeout=socket._GLOBAL_DEFAULT_TIMEOUT,  # type: ignore[arg-type]
+        context=FailingTLSContext(),  # type: ignore[arg-type]
+    )
+    with pytest.raises(OSError, match="TLS handshake failed"):
+        conn.connect()
+    assert closed_flags == [True]
+    assert conn.sock is None
+
+
 def test_rich_probe_progress_context_and_scoped_status(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

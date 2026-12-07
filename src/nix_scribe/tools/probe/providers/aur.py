@@ -7,7 +7,7 @@ import re
 import tarfile
 import urllib.parse
 
-from nix_scribe.tools.probe.archives import normalize_archive_path
+from nix_scribe.tools.probe.archives import normalize_archive_path, strip_tar_prefix
 from nix_scribe.tools.probe.models import ArchiveContents
 from nix_scribe.tools.probe.providers.base import DistroProvider, ProbeContext
 
@@ -112,7 +112,8 @@ def parse_aur_snapshot(tar_gz_bytes: bytes) -> ArchiveContents:
         for member in tf.getmembers():
             if not member.isfile():
                 continue
-            parts = member.name.strip("./").split("/", 1)
+            cleaned = strip_tar_prefix(member.name)
+            parts = cleaned.split("/", 1)
             rel_name = parts[1] if len(parts) == 2 else parts[0]
             extracted = tf.extractfile(member)
             if extracted is not None:
@@ -170,7 +171,7 @@ class AurProvider(DistroProvider):
         package: str,
         ctx: ProbeContext,
     ) -> tuple[str | None, ArchiveContents]:
-        info_url = f"{AUR_RPC_INFO_BASE}{urllib.parse.quote(package)}"
+        info_url = f"{AUR_RPC_INFO_BASE}{urllib.parse.quote(package, safe='')}"
         raw_info = ctx.fetch_bytes(info_url, f"AUR metadata for {package}")
         payload = json.loads(raw_info.decode("utf-8"))
         results = payload.get("results", [])

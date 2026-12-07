@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import sqlite3
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from typing import Any
 
 from nix_scribe.lib.nixpkgs_data import DEFAULT_CACHE_TTL_SECONDS
 from nix_scribe.tools.probe.archives import parse_rpm_archive
@@ -93,6 +95,10 @@ class FedoraProvider(DistroProvider):
     pkgmap_repo = "fedora"
     default_enabled = True
 
+    def cache_scope(self, options: dict[str, Any]) -> str | None:
+        raw_rel = options.get("fedora_release")
+        return str(raw_rel) if raw_rel else "latest"
+
     def fetch_and_parse(
         self,
         package: str,
@@ -101,7 +107,7 @@ class FedoraProvider(DistroProvider):
         raw_rel = ctx.options.get("fedora_release")
         release = str(raw_rel) if raw_rel else discover_latest_fedora_release(ctx)
         db_path = _load_fedora_primary_db(release, ctx)
-        with sqlite3.connect(db_path) as conn:
+        with contextlib.closing(sqlite3.connect(db_path)) as conn:
             cols = {
                 r[1] for r in conn.execute("PRAGMA table_info(packages)").fetchall()
             }

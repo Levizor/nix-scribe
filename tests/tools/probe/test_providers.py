@@ -66,10 +66,13 @@ def test_ubuntu_provider_universe_fallback_siblings_and_source_error(
         b"Filename: pool/main/o/openssh/openssh-server.deb\n"
     )
     ubuntu_universe_xz = lzma.compress(
-        b"Package: btop\nVersion: 1.3.0-1\nFilename: pool/universe/b/btop/btop.deb\n"
+        b"Package: btop\nVersion: 1.3.0-1\nFilename: pool/universe/b/btop/btop.deb\n\n"
+        b"Package: openssh-tests\nSource: openssh\nVersion: 1:9.6p1\n"
+        b"Filename: pool/universe/o/openssh/openssh-tests.deb\n"
     )
     server_deb = build_deb({"./etc/ssh/sshd_config": b"Port 22\n"})
     btop_deb = build_deb({"./usr/bin/btop": b"elf"})
+    tests_deb = build_deb({"./usr/bin/ssh-test": b"elf"})
 
     def fake_http(url: str) -> bytes:
         if url.endswith("main/binary-amd64/Packages.xz"):
@@ -80,6 +83,8 @@ def test_ubuntu_provider_universe_fallback_siblings_and_source_error(
             return server_deb
         if url.endswith("btop.deb"):
             return btop_deb
+        if url.endswith("openssh-tests.deb"):
+            return tests_deb
         raise AssertionError(f"Unexpected URL: {url}")
 
     provider = UbuntuProvider()
@@ -92,9 +97,12 @@ def test_ubuntu_provider_universe_fallback_siblings_and_source_error(
     _, ssh_contents = provider.fetch_and_parse("openssh-server", ctx)
     assert ssh_contents.related_packages == ["openssh-client"]
 
+    _, tests_contents = provider.fetch_and_parse("openssh-tests", ctx)
+    assert tests_contents.related_packages == ["openssh-client", "openssh-server"]
+
     with pytest.raises(LookupError, match="Ubuntu source package") as exc_info:
         provider.fetch_and_parse("openssh", ctx)
-    assert "openssh-client, openssh-server" in str(exc_info.value)
+    assert "openssh-client, openssh-server, openssh-tests" in str(exc_info.value)
 
 
 def test_fedora_provider_siblings_source_rpm_error_and_repomd_validation(
@@ -242,6 +250,17 @@ def test_parse_aur_snapshot_var_expansion_comments_and_unresolved_vars() -> None
     )
     assert "[recipe]" in rendered
     assert "PKGBUILD:" in rendered
+
+    root_dotfile_tar = gzip.compress(
+        build_tar(
+            {
+                "./.SRCINFO": b"pkgbase = flat\n\tbackup = etc/flat.conf\n",
+                "./PKGBUILD": b"pkgname=flat\n",
+            }
+        )
+    )
+    flat_contents = parse_aur_snapshot(root_dotfile_tar)
+    assert "/etc/flat.conf" in flat_contents.declared_paths
 
 
 def test_aur_provider_rpc_depends_fallback_and_not_found(tmp_path: Path) -> None:

@@ -31,6 +31,10 @@ class DistroProvider(ABC):
     default_enabled: bool = True
     fallback_provider: str | None = None
 
+    def cache_scope(self, options: dict[str, Any]) -> str | None:
+        """Optional release/channel scope included in the per-distro cache key."""
+        return None
+
     @abstractmethod
     def fetch_and_parse(
         self,

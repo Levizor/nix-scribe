@@ -46,7 +46,8 @@ def normalize_archive_path(raw: str) -> str:
     return cleaned
 
 
-def _strip_tar_prefix(name: str) -> str:
+def strip_tar_prefix(name: str) -> str:
+    """Strips leading './' and '/' prefixes without corrupting dotfile names."""
     cleaned = name
     while cleaned.startswith("./"):
         cleaned = cleaned[2:]
@@ -60,9 +61,10 @@ def _read_tar_into_contents(
     skip_root_dotfiles: bool = False,
 ) -> dict[str, bytes]:
     metadata_files: dict[str, bytes] = {}
+    hardlinks: list[tuple[str, str]] = []
     with tarfile.open(fileobj=io.BytesIO(tar_bytes), mode="r:") as tf:
         for member in tf.getmembers():
-            raw_name = _strip_tar_prefix(member.name)
+            raw_name = strip_tar_prefix(member.name)
             if (
                 skip_root_dotfiles
                 and "/" not in raw_name
@@ -81,10 +83,19 @@ def _read_tar_into_contents(
                 contents.dirs.append(path)
             elif member.issym():
                 contents.symlinks[path] = member.linkname
+            elif member.islnk():
+                hardlinks.append((path, normalize_archive_path(member.linkname)))
             elif member.isfile():
                 extracted = tf.extractfile(member)
                 if extracted is not None:
                     contents.files[path] = extracted.read()
+
+    for link_path, target_path in hardlinks:
+        if target_path in contents.files:
+            contents.files[link_path] = contents.files[target_path]
+        else:
+            contents.declared_paths.append(link_path)
+
     return metadata_files
 
 
@@ -209,6 +220,8 @@ def parse_arch_archive(
 
 
 def _parse_rpm_header(data: bytes, offset: int) -> tuple[dict[int, Any], int]:
+    if offset + 16 > len(data):
+        raise ValueError(f"Truncated RPM header at offset {offset}")
     if data[offset : offset + 8] != RPM_HEADER_MAGIC:
         raise ValueError(f"Invalid RPM header magic at offset {offset}")
     nindex, hsize = struct.unpack(">II", data[offset + 8 : offset + 16])

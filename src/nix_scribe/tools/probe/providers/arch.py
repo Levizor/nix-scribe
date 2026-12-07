@@ -51,7 +51,7 @@ class ArchProvider(DistroProvider):
         pkgrel = chosen.get("pkgrel", "")
         version = f"{pkgver}-{pkgrel}" if pkgrel else pkgver
 
-        url = f"{ARCH_MIRROR_BASE}/{repo}/os/x86_64/{urllib.parse.quote(filename)}"
+        url = f"{ARCH_MIRROR_BASE}/{repo}/os/x86_64/{urllib.parse.quote(filename, safe='')}"
         data = ctx.fetch_bytes(url, f"Arch {filename}")
         ctx.progress.set_status(f"Parsing Arch {package} archive...")
         return version or None, parse_arch_archive(data, filename)

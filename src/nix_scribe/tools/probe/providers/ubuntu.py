@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import lzma
 import os
+from typing import Any
 
 from nix_scribe.lib.nixpkgs_data import DEFAULT_CACHE_TTL_SECONDS
 from nix_scribe.tools.probe.archives import parse_deb_archive
@@ -100,6 +101,9 @@ class UbuntuProvider(DistroProvider):
     pkgmap_repo = "ubuntu"
     default_enabled = True
 
+    def cache_scope(self, options: dict[str, Any]) -> str | None:
+        return str(options.get("ubuntu_release") or DEFAULT_UBUNTU_RELEASE)
+
     def fetch_and_parse(
         self,
         package: str,
@@ -121,7 +125,7 @@ class UbuntuProvider(DistroProvider):
             contents = parse_deb_archive(data)
             source_name = entry.get("source") or package
             contents.related_packages = _find_packages_for_source(
-                [index], source_name, exclude=package
+                loaded_indices, source_name, exclude=package
             )
             return version, contents
 

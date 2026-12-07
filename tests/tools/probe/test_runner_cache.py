@@ -219,6 +219,36 @@ def test_probe_package_parallel_caching_upgrades_and_corrupt_recovery(
     assert len(calls) > 0
     assert report4.results[0].config_previews[0].content == "line1\nline2\nline3"
 
+    # Requesting fewer preview lines from a larger cache re-truncates without network
+    calls.clear()
+    report4_smaller = probe_package(
+        "chrony",
+        distros=["ubuntu"],
+        cache_dir=tmp_path,
+        include_previews=True,
+        max_preview_lines=1,
+        http_get=fake_http_get,
+    )
+    assert calls == []
+    assert report4_smaller.results[0].from_cache is True
+    assert report4_smaller.results[0].config_previews[0].content == "line1"
+    assert report4_smaller.results[0].config_previews[0].truncated is True
+
+    # Different Ubuntu release uses isolated cache scope
+    calls.clear()
+    jammy_report = probe_package(
+        "chrony",
+        distros=["ubuntu"],
+        ubuntu_release="jammy",
+        cache_dir=tmp_path,
+        include_previews=False,
+        http_get=fake_http_get,
+    )
+    assert len(calls) > 0
+    assert jammy_report.results[0].from_cache is False
+    assert probe_cache_path(tmp_path, "ubuntu", "chrony", scope="jammy").exists()
+    assert probe_cache_path(tmp_path, "ubuntu", "chrony", scope="noble").exists()
+
     # Requesting scripts invalidates cache written without scripts
     calls.clear()
     report5 = probe_package(
@@ -235,7 +265,7 @@ def test_probe_package_parallel_caching_upgrades_and_corrupt_recovery(
     assert "echo ok" in report5.results[0].install_script_preview
 
     # Corrupt cache file is safely ignored and rebuilt
-    ubuntu_cache = probe_cache_path(tmp_path, "ubuntu", "chrony")
+    ubuntu_cache = probe_cache_path(tmp_path, "ubuntu", "chrony", scope="noble")
     ubuntu_cache.write_text("{corrupt json", encoding="utf-8")
     calls.clear()
     report6 = probe_package(
@@ -247,6 +277,21 @@ def test_probe_package_parallel_caching_upgrades_and_corrupt_recovery(
     )
     assert len(calls) > 0
     assert report6.results[0].from_cache is False
+
+    # Expired TTL triggers refresh
+    import os
+
+    os.utime(ubuntu_cache, (1, 1))
+    calls.clear()
+    report6_expired = probe_package(
+        "chrony",
+        distros=["ubuntu"],
+        cache_dir=tmp_path,
+        include_previews=False,
+        http_get=fake_http_get,
+    )
+    assert len(calls) > 0
+    assert report6_expired.results[0].from_cache is False
 
     # --refresh bypasses valid cache
     calls.clear()

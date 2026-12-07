@@ -76,7 +76,9 @@ class _FastHTTPConnection(http.client.HTTPConnection):
     connect_timeout: float = DEFAULT_CONNECT_TIMEOUT
 
     def connect(self) -> None:
-        read_timeout = self.timeout if self.timeout is not None else 60.0
+        read_timeout = (
+            float(self.timeout) if isinstance(self.timeout, (int, float)) else 60.0
+        )
         self.sock = _connect_with_fast_failover(
             (self.host, self.port),
             connect_timeout=min(self.connect_timeout, read_timeout),
@@ -91,20 +93,29 @@ class _FastHTTPSConnection(http.client.HTTPSConnection):
     connect_timeout: float = DEFAULT_CONNECT_TIMEOUT
 
     def connect(self) -> None:
-        read_timeout = self.timeout if self.timeout is not None else 60.0
+        read_timeout = (
+            float(self.timeout) if isinstance(self.timeout, (int, float)) else 60.0
+        )
         raw_sock = _connect_with_fast_failover(
             (self.host, self.port),
             connect_timeout=min(self.connect_timeout, read_timeout),
             read_timeout=read_timeout,
             source_address=self.source_address,
         )
-        if self._tunnel_host:
-            self.sock = raw_sock
-            self._tunnel()
-            server_hostname = self._tunnel_host
-        else:
-            server_hostname = self.host
-        self.sock = self._context.wrap_socket(raw_sock, server_hostname=server_hostname)
+        try:
+            if self._tunnel_host:
+                self.sock = raw_sock
+                self._tunnel()
+                server_hostname = self._tunnel_host
+            else:
+                server_hostname = self.host
+            self.sock = self._context.wrap_socket(
+                raw_sock, server_hostname=server_hostname
+            )
+        except Exception:
+            raw_sock.close()
+            self.sock = None
+            raise
 
 
 class _FastHTTPHandler(urllib.request.HTTPHandler):

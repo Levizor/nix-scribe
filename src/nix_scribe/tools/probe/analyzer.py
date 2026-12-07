@@ -118,18 +118,21 @@ def analyze_archive(
     binaries_set: set[str] = set()
     systemd_units_map: dict[str, SystemdUnit] = {}
 
+    normalized_files: dict[str, bytes] = {
+        normalize_archive_path(k): v for k, v in contents.files.items()
+    }
+
     for raw_dir in contents.dirs:
         path = normalize_archive_path(raw_dir)
         if path.startswith("/etc/"):
             etc_dirs_set.add(path)
 
     all_non_dir_paths = sorted(
-        set(contents.files.keys())
-        | set(contents.symlinks.keys())
-        | set(contents.declared_paths)
+        set(normalized_files.keys())
+        | {normalize_archive_path(k) for k in contents.symlinks.keys()}
+        | {normalize_archive_path(p) for p in contents.declared_paths}
     )
-    for raw_path in all_non_dir_paths:
-        path = normalize_archive_path(raw_path)
+    for path in all_non_dir_paths:
         if path.startswith("/etc/"):
             etc_files_set.add(path)
 
@@ -142,10 +145,8 @@ def analyze_archive(
             if _is_direct_child(path, unit_prefix):
                 unit_name = path[len(unit_prefix) :]
                 aliases: list[str] = []
-                if raw_path in contents.files:
-                    unit_text = contents.files[raw_path].decode(
-                        "utf-8", errors="replace"
-                    )
+                if path in normalized_files:
+                    unit_text = normalized_files[path].decode("utf-8", errors="replace")
                     aliases = extract_systemd_aliases(unit_text)
                 existing = systemd_units_map.get(path)
                 if existing is None or (aliases and not existing.aliases):
@@ -162,7 +163,7 @@ def analyze_archive(
     config_previews: list[ConfigPreview] = []
     if include_previews:
         for etc_path in etc_files:
-            raw_bytes = contents.files.get(etc_path)
+            raw_bytes = normalized_files.get(etc_path)
             if raw_bytes is None:
                 continue
             preview = build_bounded_text_preview(

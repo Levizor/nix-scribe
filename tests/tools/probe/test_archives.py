@@ -261,6 +261,38 @@ def test_malformed_archives_raise_clear_errors() -> None:
     with pytest.raises(ValueError, match="Invalid RPM header magic"):
         parse_rpm_archive(RPM_LEAD_MAGIC + b"\x00" * 120)
 
+    with pytest.raises(ValueError, match="Truncated RPM header"):
+        parse_rpm_archive(
+            RPM_LEAD_MAGIC + b"\x00" * 92 + b"\x8e\xad\xe8\x01\x00\x00\x00\x00"
+        )
+
+
+def test_tar_hardlinks_and_unnormalized_file_keys() -> None:
+    deb = build_deb(
+        {
+            "./usr/bin/git": b"elf",
+            "./usr/bin/git-receive-pack": ("hardlink", "./usr/bin/git"),
+            "./etc/demo.conf": b"a=1\n",
+            "./etc/demo-alias.conf": ("hardlink", "./etc/demo.conf"),
+        }
+    )
+    res = analyze_archive(parse_deb_archive(deb), distro="ubuntu", package="git")
+    assert res.binaries == ["/usr/bin/git", "/usr/bin/git-receive-pack"]
+    assert res.etc_files == ["/etc/demo-alias.conf", "/etc/demo.conf"]
+    assert [p.path for p in res.config_previews] == [
+        "/etc/demo-alias.conf",
+        "/etc/demo.conf",
+    ]
+
+    unnorm = analyze_archive(
+        ArchiveContents(files={"etc/foo.conf": b"k=v\n"}),
+        distro="custom",
+        package="foo",
+    )
+    assert unnorm.etc_files == ["/etc/foo.conf"]
+    assert len(unnorm.config_previews) == 1
+    assert unnorm.config_previews[0].content == "k=v"
+
 
 def test_analyzer_byte_truncation_scripts_and_legacy_paths() -> None:
     contents = ArchiveContents(

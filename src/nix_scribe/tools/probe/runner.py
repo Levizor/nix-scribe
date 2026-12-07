@@ -108,8 +108,14 @@ def probe_distro_package(
     provider: DistroProvider = registry.get(distro)
     resolved_cache = cache_dir if cache_dir is not None else get_probe_cache_dir()
     active_progress = progress if progress is not None else ProbeProgress()
+    options = dict(provider_options or {})
 
-    cache_path = probe_cache_path(resolved_cache, provider.name, package)
+    cache_path = probe_cache_path(
+        resolved_cache,
+        provider.name,
+        package,
+        scope=provider.cache_scope(options),
+    )
     cached = load_cached_distro_result(
         cache_path,
         resolution_source=resolution_source,
@@ -125,7 +131,7 @@ def probe_distro_package(
     ctx = ProbeContext(
         cache_dir=resolved_cache,
         force_refresh=force_refresh,
-        options=dict(provider_options or {}),
+        options=options,
         http_get=http_get,
         progress=active_progress,
     )
@@ -140,7 +146,12 @@ def probe_distro_package(
             if provider.fallback_provider is None:
                 raise
             fallback = registry.get(provider.fallback_provider)
-            fb_cache_path = probe_cache_path(resolved_cache, fallback.name, package)
+            fb_cache_path = probe_cache_path(
+                resolved_cache,
+                fallback.name,
+                package,
+                scope=fallback.cache_scope(options),
+            )
             fb_cached = load_cached_distro_result(
                 fb_cache_path,
                 resolution_source=f"{resolution_source}:{fallback.name}",

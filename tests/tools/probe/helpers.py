@@ -41,6 +41,11 @@ def build_tar(entries: dict[str, bytes | None | tuple[str, str]]) -> bytes:
                 info.linkname = val[1]
                 info.mode = 0o777
                 tf.addfile(info)
+            elif isinstance(val, tuple) and val[0] == "hardlink":
+                info.type = tarfile.LNKTYPE
+                info.linkname = val[1]
+                info.mode = 0o755
+                tf.addfile(info)
             else:
                 assert isinstance(val, bytes)
                 info.type = tarfile.REGTYPE

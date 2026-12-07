@@ -8,6 +8,8 @@ import threading
 import time
 from pathlib import Path
 
+from nix_scribe.lib.nixpkgs_data import DEFAULT_CACHE_TTL_SECONDS
+from nix_scribe.tools.probe.analyzer import build_bounded_text_preview
 from nix_scribe.tools.probe.models import (
     ConfigPreview,
     DistroProbeResult,
@@ -43,9 +45,35 @@ def write_atomic(path: Path, data: bytes) -> None:
     os.replace(tmp_path, path)
 
 
-def probe_cache_path(cache_dir: Path, distro: str, package: str) -> Path:
+def probe_cache_path(
+    cache_dir: Path, distro: str, package: str, *, scope: str | None = None
+) -> Path:
     safe_pkg = _SAFE_CACHE_NAME_RE.sub("_", package)
+    if scope:
+        safe_scope = _SAFE_CACHE_NAME_RE.sub("_", scope)
+        return cache_dir / distro / safe_scope / f"{safe_pkg}.json"
     return cache_dir / distro / f"{safe_pkg}.json"
+
+
+def _bound_cached_preview(
+    preview: ConfigPreview,
+    *,
+    max_preview_lines: int,
+    max_preview_bytes: int,
+) -> ConfigPreview:
+    bounded = build_bounded_text_preview(
+        preview.content.encode("utf-8"),
+        max_lines=max_preview_lines,
+        max_bytes=max_preview_bytes,
+    )
+    if bounded is None:
+        return preview
+    text, re_truncated = bounded
+    return ConfigPreview(
+        path=preview.path,
+        content=text,
+        truncated=preview.truncated or re_truncated,
+    )
 
 
 def save_cached_distro_result(
@@ -78,8 +106,9 @@ def load_cached_distro_result(
     max_preview_lines: int,
     max_preview_bytes: int,
     force_refresh: bool,
+    ttl_seconds: int = DEFAULT_CACHE_TTL_SECONDS,
 ) -> DistroProbeResult | None:
-    if force_refresh or not cache_path.exists():
+    if not is_cache_fresh(cache_path, ttl_seconds, force_refresh):
         return None
     try:
         raw = json.loads(cache_path.read_text(encoding="utf-8"))
@@ -97,7 +126,14 @@ def load_cached_distro_result(
         res_data = raw["result"]
         units = [SystemdUnit(**u) for u in res_data.get("systemd_units", [])]
         previews = (
-            [ConfigPreview(**p) for p in res_data.get("config_previews", [])]
+            [
+                _bound_cached_preview(
+                    ConfigPreview(**p),
+                    max_preview_lines=max_preview_lines,
+                    max_preview_bytes=max_preview_bytes,
+                )
+                for p in res_data.get("config_previews", [])
+            ]
             if include_previews
             else []
         )
