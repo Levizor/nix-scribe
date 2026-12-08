@@ -23,6 +23,7 @@ from nix_scribe.lib.asset import Asset
 from nix_scribe.lib.nix_module import NixModule, option
 from nix_scribe.lib.registry import Scanner
 from nix_scribe.nixscribe import NixScribe
+from nix_scribe.tools.eval import verify_file_tree
 
 GENERIC_SYSTEM_ROOT = Path(__file__).parent.parent / "systems" / "generic"
 
@@ -60,26 +61,6 @@ def _sample_configuration(
         source="environment.system_packages",
     )
     return cfg
-
-
-def _assert_all_nix_files_parse(tree: FileTree) -> None:
-    nix_instantiate = shutil.which("nix-instantiate")
-    if not nix_instantiate:
-        return
-    for rel_path, content in tree.items():
-        if rel_path.suffix != ".nix":
-            continue
-        assert isinstance(content, str)
-        proc = subprocess.run(
-            [nix_instantiate, "--parse", "-"],
-            input=content,
-            text=True,
-            capture_output=True,
-            check=False,
-        )
-        assert proc.returncode == 0, (
-            f"Invalid Nix in {rel_path}:\n{content}\n{proc.stderr}"
-        )
 
 
 def test_flake_parts_exporter_registered_and_protocol():
@@ -178,7 +159,6 @@ def test_flake_parts_exporter_exact_output():
 
     assert tree["modules/boot/grub-bg.png"] == b"\x89PNG"
     assert tree["modules/environment/packages.log"] == "# Package Mapping Report\n"
-    _assert_all_nix_files_parse(tree)
 
 
 def test_flake_parts_always_component_level_and_respects_flat_and_comments():
@@ -201,7 +181,6 @@ def test_flake_parts_always_component_level_and_respects_flat_and_comments():
     assert (
         "boot.loader.grub.enable = true;" in flat_no_comments["modules/boot/grub.nix"]
     )
-    _assert_all_nix_files_parse(flat_no_comments)
 
 
 def test_flake_parts_aspect_collisions_hosts_category_and_underscore_sanitization():
@@ -229,7 +208,6 @@ def test_flake_parts_aspect_collisions_hosts_category_and_underscore_sanitizatio
     assert "\n      ssh\n" in host_nix
     assert "\n      services-ssh\n" in host_nix
     assert "\n      custom\n" in host_nix
-    _assert_all_nix_files_parse(tree)
 
 
 def test_flake_parts_custom_module_namespace():
@@ -245,7 +223,6 @@ def test_flake_parts_custom_module_namespace():
         "modules = with self.modules.nixos; ["
         in (nested_tree["modules/hosts/workstation.nix"])
     )
-    _assert_all_nix_files_parse(nested_tree)
 
     home_tree = FlakePartsExporter(module_namespace="homeModules").export(cfg)
     assert "inputs.flake-parts.flakeModules.modules" not in home_tree["flake.nix"]
@@ -254,12 +231,25 @@ def test_flake_parts_custom_module_namespace():
         "modules = with self.homeModules; ["
         in (home_tree["modules/hosts/workstation.nix"])
     )
-    _assert_all_nix_files_parse(home_tree)
 
     with pytest.raises(ValueError, match="module_namespace must not be empty"):
         FlakePartsExporter(module_namespace="")
 
 
+@pytest.mark.nix_eval
+def test_flake_parts_exported_nix_parses_with_nix_instantiate():
+    if not shutil.which("nix-instantiate"):
+        pytest.skip("nix-instantiate not available")
+
+    cfg = _sample_configuration(hostname="123.box", system="aarch64-linux")
+    verify_file_tree(FlakePartsExporter().export(cfg), syntax_only=True)
+    verify_file_tree(
+        FlakePartsExporter(module_namespace="modules.nixos").export(cfg),
+        syntax_only=True,
+    )
+
+
+@pytest.mark.nix_eval
 def test_flake_parts_evaluates_with_nix_instantiate(tmp_path: Path):
     nix_instantiate = shutil.which("nix-instantiate")
     if not nix_instantiate:

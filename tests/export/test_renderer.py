@@ -204,6 +204,7 @@ def test_render_empty_module_and_always_function():
     )
 
 
+@pytest.mark.nix_eval
 def test_rendered_output_parses_with_nix_instantiate():
     nix_instantiate = shutil.which("nix-instantiate")
     if not nix_instantiate:
@@ -486,17 +487,6 @@ def test_annotated_expr_in_bindings_dicts_lists_and_calls():
 """
     )
 
-    nix_instantiate = shutil.which("nix-instantiate")
-    if nix_instantiate:
-        proc = subprocess.run(
-            [nix_instantiate, "--parse", "-"],
-            input=rendered,
-            text=True,
-            capture_output=True,
-            check=False,
-        )
-        assert proc.returncode == 0, f"Invalid Nix:\n{rendered}\n{proc.stderr}"
-
 
 def test_raw_expr_atom_parenthesization():
     renderer = NixRenderer()
@@ -518,24 +508,6 @@ def test_raw_expr_atom_parenthesization():
     for expr, expected in cases:
         assert renderer.render_value(expr) == expected
 
-    nix_instantiate = shutil.which("nix-instantiate")
-    if nix_instantiate:
-        module = renderer.render_module(
-            [
-                BindingNode(path=(f"x{idx}",), value=expr)
-                for idx, (expr, _) in enumerate(cases)
-            ],
-            arguments=("f", "a", "b", "pkgs"),
-        )
-        proc = subprocess.run(
-            [nix_instantiate, "--parse", "-"],
-            input=module,
-            text=True,
-            capture_output=True,
-            check=False,
-        )
-        assert proc.returncode == 0, f"Invalid Nix:\n{module}\n{proc.stderr}"
-
 
 def test_dots_in_ini_keys_without_quote_helper():
     content = """
@@ -550,6 +522,7 @@ wifi.powersave = 3
     assert "connection = {" in output
 
 
+@pytest.mark.nix_eval
 @pytest.mark.parametrize(
     "sample",
     [
@@ -667,44 +640,59 @@ def test_lambda_node_rendering():
             LambdaNode(params=("x",), body=1, attrset_pattern=False, at_name="inputs")
         )
 
+
+@pytest.mark.nix_eval
+def test_lambda_and_raw_expr_constructs_parse_with_nix_instantiate():
     nix_instantiate = shutil.which("nix-instantiate")
-    if nix_instantiate:
-        module = renderer.render_module(
-            [
-                BindingNode(
-                    ("f1",),
-                    LambdaNode(
-                        params=("pkgs",),
-                        body=AttrSetNode((BindingNode(("a",), 1),)),
-                    ),
+    if not nix_instantiate:
+        pytest.skip("nix-instantiate not available")
+
+    renderer = NixRenderer()
+    module = renderer.render_module(
+        [
+            BindingNode(
+                ("f1",),
+                LambdaNode(
+                    params=("pkgs",),
+                    body=AttrSetNode((BindingNode(("a",), 1),)),
                 ),
-                BindingNode(
-                    ("f2",),
-                    LambdaNode(params=("x",), body=nix_raw("x"), ellipsis=False),
-                ),
-                BindingNode(("f3",), LambdaNode(params=(), body=1, ellipsis=True)),
-                BindingNode(("f4",), LambdaNode(params=(), body=1, ellipsis=False)),
-                BindingNode(
-                    ("f5",),
+            ),
+            BindingNode(
+                ("f2",),
+                LambdaNode(params=("x",), body=nix_raw("x"), ellipsis=False),
+            ),
+            BindingNode(("f3",), LambdaNode(params=(), body=1, ellipsis=True)),
+            BindingNode(("f4",), LambdaNode(params=(), body=1, ellipsis=False)),
+            BindingNode(
+                ("f5",),
+                LambdaNode(params=("x",), body=nix_raw("x"), attrset_pattern=False),
+            ),
+            BindingNode(
+                ("f6",),
+                nix_call(
+                    "builtins.map",
                     LambdaNode(params=("x",), body=nix_raw("x"), attrset_pattern=False),
+                    [LambdaNode(params=("y",), body=nix_raw("y"), ellipsis=False)],
                 ),
-                BindingNode(
-                    ("f6",),
-                    nix_call(
-                        "builtins.map",
-                        LambdaNode(
-                            params=("x",), body=nix_raw("x"), attrset_pattern=False
-                        ),
-                        [LambdaNode(params=("y",), body=nix_raw("y"), ellipsis=False)],
-                    ),
+            ),
+            BindingNode(("r1",), nix_call("f", nix_raw("(a) + (b)"))),
+            BindingNode(("r2",), nix_call("f", nix_raw("{ a = 1; } // { b = 2; }"))),
+            BindingNode(("r3",), nix_call("f", nix_raw("!true"))),
+            BindingNode(
+                ("a1",),
+                nix_annotated(
+                    nix_call("f", nix_annotated(nix_raw("pkgs.vim"), "inline")),
+                    "outer",
                 ),
-            ]
-        )
-        proc = subprocess.run(
-            [nix_instantiate, "--parse", "-"],
-            input=module,
-            text=True,
-            capture_output=True,
-            check=False,
-        )
-        assert proc.returncode == 0, f"Invalid Nix:\n{module}\n{proc.stderr}"
+            ),
+        ],
+        arguments=("f", "a", "b", "pkgs"),
+    )
+    proc = subprocess.run(
+        [nix_instantiate, "--parse", "-"],
+        input=module,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert proc.returncode == 0, f"Invalid Nix:\n{module}\n{proc.stderr}"

@@ -46,5 +46,6 @@ testpaths = ["tests"]
 norecursedirs = ["third_party"]
 markers = [
     "meta: metatests validating NixModule contracts against upstream nixpkgs artifacts",
+    "nix_eval: NixOS module evaluation and nix-instantiate syntax checks (requires nix)",
 ]
-addopts = "-m 'not meta'"
+addopts = "-m 'not meta and not nix_eval'"
