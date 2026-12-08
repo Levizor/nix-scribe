@@ -1,17 +1,28 @@
 from __future__ import annotations
 
-import json
 import os
 import shutil
 import subprocess
 from collections.abc import Sequence
 from pathlib import Path
 
+from nix_scribe.export import escape_nix_string
 from nix_scribe.export.ir import OptionPath, parse_option_path
 
 NIXPKGS_ENV_VAR = "NIX_SCRIBE_NIXPKGS_PATH"
 DEFAULT_SYSTEM = "x86_64-linux"
-DEFAULT_STATE_VERSION = "24.11"
+
+# Minimal lib.mkDefault stubs required for pure eval-config.nix evaluation:
+# - fileSystems."/": satisfies NixOS root-filesystem assertion.
+# - boot.loader.grub.device: satisfies bootable-system assertion when testing
+#   modules that do not configure a bootloader.
+# - system.stateVersion: suppresses "system.stateVersion is not set" warnings.
+_NIXOS_EVAL_STUB_TEMPLATE = """\
+({{ lib, ... }}: {{
+        fileSystems."/" = lib.mkDefault {{ device = "/dev/null"; fsType = "ext4"; }};
+        boot.loader.grub.device = lib.mkDefault "nodev";
+        system.stateVersion = lib.mkDefault {state_version_expr};
+      }})"""
 
 
 def find_nix_instantiate() -> str:
@@ -58,12 +69,6 @@ def resolve_nixpkgs_path(explicit: str | Path | None = None) -> Path:
     )
 
 
-def _nix_str(value: str) -> str:
-    """Escapes a Python string as a valid Nix string literal."""
-    encoded = json.dumps(value)
-    return encoded.replace("${", "\\${")
-
-
 def normalize_option_paths(
     option_paths: Sequence[OptionPath | str] | None,
 ) -> list[OptionPath]:
@@ -87,16 +92,44 @@ def build_eval_expression(
     option_paths: Sequence[OptionPath] = (),
     system: str = DEFAULT_SYSTEM,
     check_toplevel: bool = True,
-    state_version: str = DEFAULT_STATE_VERSION,
+    state_version: str | None = None,
 ) -> str:
-    """Builds a pure Nix expression that evaluates a NixOS module without building."""
-    eval_config_nix = _nix_str(str(nixpkgs_path / "nixos" / "lib" / "eval-config.nix"))
-    target_mod = _nix_str(str(module_path.resolve()))
-    sys_str = _nix_str(system)
-    state_str = _nix_str(state_version)
+    """Builds a pure Nix expression that evaluates a NixOS module without building.
+
+    The generated expression evaluates `<nixpkgs>/nixos/lib/eval-config.nix` with
+    `_NIXOS_EVAL_STUB_TEMPLATE` (using `lib.mkDefault` so user-defined values take
+    precedence) and the target module:
+
+    - Checks `eval.config.assertions` and throws a formatted message if any fail.
+    - Uses a bounded `forceVal` helper instead of `builtins.deepSeq`, because NixOS
+      option values can contain derivations (`pkgs.*`, `environment.etc.*.source`)
+      and recursive attrsets (`pkgs`, `passthru`) where `deepSeq` causes excessive
+      or infinite evaluation.
+    - `forceVal` recursively forces primitives, lists, and plain attrsets up to
+      depth 6 to trigger NixOS typechecking, validates `builtins.pathExists` on
+      path literals so missing assets fail even when `check_toplevel=False`, and
+      stops at `lib.isDerivation v` by forcing only `v.name` (verifying package
+      attributes resolve without building derivations).
+    - Forces each path in `option_paths` via `forcePath`, and optionally forces
+      `eval.config.system.build.toplevel.drvPath` when `check_toplevel=True`.
+    """
+    eval_config_nix = escape_nix_string(
+        str(nixpkgs_path / "nixos" / "lib" / "eval-config.nix")
+    )
+    target_mod = escape_nix_string(str(module_path.resolve()))
+    sys_str = escape_nix_string(system)
+    state_version_expr = (
+        escape_nix_string(state_version)
+        if state_version is not None
+        else "lib.trivial.release"
+    )
+    stub_module = _NIXOS_EVAL_STUB_TEMPLATE.format(
+        state_version_expr=state_version_expr
+    )
 
     nix_path_lists = [
-        "[ " + " ".join(_nix_str(seg) for seg in path) + " ]" for path in option_paths
+        "[ " + " ".join(escape_nix_string(seg) for seg in path) + " ]"
+        for path in option_paths
     ]
     paths_literal = "[ " + " ".join(nix_path_lists) + " ]"
     toplevel_expr = (
@@ -110,11 +143,7 @@ let
   eval = import {eval_config_nix} {{
     system = {sys_str};
     modules = [
-      ({{ lib, ... }}: {{
-        fileSystems."/" = lib.mkDefault {{ device = "/dev/null"; fsType = "ext4"; }};
-        boot.loader.grub.device = lib.mkDefault "nodev";
-        system.stateVersion = lib.mkDefault {state_str};
-      }})
+      {stub_module}
       (import {target_mod})
     ];
   }};
@@ -126,8 +155,10 @@ let
       || builtins.isInt v
       || builtins.isFloat v
       || builtins.isString v
-      || builtins.isPath v
       || builtins.isFunction v then true
+    else if builtins.isPath v then
+      if builtins.pathExists v then true
+      else throw ("Referenced path does not exist: " + toString v)
     else if builtins.isList v then
       builtins.all (forceVal (depth - 1)) v
     else if builtins.isAttrs v then

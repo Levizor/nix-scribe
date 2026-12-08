@@ -19,7 +19,7 @@ from nix_scribe.tools.eval import (
 )
 
 
-@pytest.fixture
+@pytest.fixture(scope="session")
 def assert_nix_evaluates() -> Callable[..., NixEvalResult]:
     """Pytest fixture verifying NixModule, SystemConfiguration, FileTree, or Path against NixOS."""
     try:

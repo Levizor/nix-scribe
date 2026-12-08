@@ -20,8 +20,6 @@ from nix_scribe.tools.eval.nix_expr import (
     resolve_nixpkgs_path,
 )
 from nix_scribe.tools.eval.verifier import (
-    HARDWARE_CONFIG_NAME,
-    _prepare_eval_directory,
     check_nix_syntax,
     verify_file_tree,
     verify_nix_file,
@@ -89,7 +87,7 @@ def test_normalize_option_paths_and_build_eval_expression(tmp_path: Path) -> Non
         ("networking", "hosts", "127.0.0.1"),
     ]
 
-    mod_file = tmp_path / "mod.nix"
+    mod_file = tmp_path / "mód-café.nix"
     mod_file.write_text("{ ... }: {}\n", encoding="utf-8")
     np_dir = _make_fake_nixpkgs(tmp_path / "nixpkgs")
 
@@ -101,43 +99,57 @@ def test_normalize_option_paths_and_build_eval_expression(tmp_path: Path) -> Non
         check_toplevel=True,
     )
     assert 'system = "aarch64-linux";' in expr
+    assert "mód-café.nix" in expr
+    assert "\\u" not in expr
     assert '[ "networking" "hosts" "127.0.0.1" ]' in expr
     assert "eval.config.system.build.toplevel.drvPath" in expr
     assert 'boot.loader.grub.device = lib.mkDefault "nodev";' in expr
+    assert "system.stateVersion = lib.mkDefault lib.trivial.release;" in expr
+    assert "builtins.pathExists v" in expr
 
-    expr_no_top = build_eval_expression(
+    expr_custom_state = build_eval_expression(
         mod_file,
         nixpkgs_path=np_dir,
         option_paths=paths,
         check_toplevel=False,
+        state_version="25.05",
     )
-    assert "system.build.toplevel.drvPath" not in expr_no_top
+    assert "system.build.toplevel.drvPath" not in expr_custom_state
+    assert 'system.stateVersion = lib.mkDefault "25.05";' in expr_custom_state
 
 
-def test_prepare_eval_directory_hardware_stub(tmp_path: Path) -> None:
-    src = tmp_path / "src"
+def test_verify_nix_file_directory_entry_resolution(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    np_dir = _make_fake_nixpkgs(tmp_path / "nixpkgs")
+    src = tmp_path / "exported"
     src.mkdir()
-    (src / "configuration.nix").write_text(
-        "{ ... }: { imports = [ ./hardware-configuration.nix ]; }\n",
-        encoding="utf-8",
+    entry_file = src / "configuration.nix"
+    entry_file.write_text("{ ... }: {}\n", encoding="utf-8")
+
+    monkeypatch.setattr(
+        verifier,
+        "run_nix_instantiate_parse",
+        lambda _paths: subprocess.CompletedProcess(
+            args=["nix-instantiate"], returncode=0, stdout="", stderr=""
+        ),
     )
+    captured_exprs: list[str] = []
 
-    work = tmp_path / "work"
-    work.mkdir()
-    entry = _prepare_eval_directory(src, work, "configuration.nix")
-    assert entry.exists()
-    assert (entry.parent / HARDWARE_CONFIG_NAME).exists()
-    assert not (src / HARDWARE_CONFIG_NAME).exists()
+    def fake_eval(expr: str) -> subprocess.CompletedProcess[str]:
+        captured_exprs.append(expr)
+        return subprocess.CompletedProcess(
+            args=["nix-instantiate"], returncode=0, stdout="true\n", stderr=""
+        )
 
-    # Existing hardware-configuration.nix is preserved
-    (src / HARDWARE_CONFIG_NAME).write_text('{ ... }: { networking.hostName = "x"; }\n')
-    work2 = tmp_path / "work2"
-    work2.mkdir()
-    entry2 = _prepare_eval_directory(src, work2, "configuration.nix")
-    assert 'hostName = "x"' in (entry2.parent / HARDWARE_CONFIG_NAME).read_text()
+    monkeypatch.setattr(verifier, "run_nix_instantiate_eval", fake_eval)
+
+    res = verify_nix_file(src, nixpkgs=np_dir)
+    assert res.ok is True
+    assert str(entry_file.resolve()) in captured_exprs[-1]
 
     with pytest.raises(NixEvalError, match="Entry module 'missing.nix' not found"):
-        _prepare_eval_directory(src, tmp_path / "work3", "missing.nix")
+        verify_nix_file(src, entry="missing.nix", nixpkgs=np_dir)
 
 
 def test_verify_nix_file_and_module_mocked(

@@ -62,7 +62,6 @@ def test_builtin_contracts_evaluate_against_nixos(
     grub = Grub()
     grub.enable = True
     grub.efiSupport = True
-    grub.device = "nodev"
     assert assert_nix_evaluates(grub).ok
 
     sd_boot = SystemdBoot()
@@ -161,6 +160,12 @@ def test_eval_catches_invalid_types_enums_missing_pkgs_syntax_and_assets(
         assert_nix_evaluates(
             missing_asset,
             option_paths=['environment.etc."demo.conf".source'],
+        )
+    with pytest.raises(NixEvalError, match="Referenced path does not exist"):
+        assert_nix_evaluates(
+            missing_asset,
+            option_paths=['environment.etc."demo.conf".source'],
+            check_toplevel=False,
         )
 
     zsh_user = Users()

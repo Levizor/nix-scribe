@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import shutil
 import tempfile
 import time
 from collections.abc import Sequence
@@ -25,9 +24,6 @@ from nix_scribe.tools.eval.nix_expr import (
     run_nix_instantiate_eval,
     run_nix_instantiate_parse,
 )
-
-HARDWARE_CONFIG_NAME = "hardware-configuration.nix"
-HARDWARE_STUB_CONTENT = "{ ... }: {}\n"
 
 
 def check_nix_syntax(target: Path) -> list[Path]:
@@ -56,23 +52,6 @@ def check_nix_syntax(target: Path) -> list[Path]:
     return nix_files
 
 
-def _prepare_eval_directory(source_dir: Path, work_dir: Path, entry: str) -> Path:
-    dest = work_dir / "config"
-    shutil.copytree(source_dir, dest)
-    entry_path = dest / entry
-    if not entry_path.exists():
-        raise NixEvalError(
-            f"Entry module '{entry}' not found in {source_dir}",
-            target=str(source_dir),
-        )
-    hw_path = dest / HARDWARE_CONFIG_NAME
-    if not hw_path.exists():
-        entry_text = entry_path.read_text(encoding="utf-8", errors="replace")
-        if HARDWARE_CONFIG_NAME in entry_text:
-            hw_path.write_text(HARDWARE_STUB_CONTENT, encoding="utf-8")
-    return entry_path
-
-
 def verify_nix_file(
     target: Path,
     *,
@@ -96,23 +75,27 @@ def verify_nix_file(
             elapsed_seconds=time.perf_counter() - start,
         )
 
+    if target.is_dir():
+        module_path = (target / entry).resolve()
+        if not module_path.exists():
+            raise NixEvalError(
+                f"Entry module '{entry}' not found in {target}",
+                target=str(target),
+            )
+    else:
+        module_path = target.resolve()
+
     nixpkgs_path = resolve_nixpkgs_path(nixpkgs)
     normalized_paths = normalize_option_paths(option_paths)
 
-    with tempfile.TemporaryDirectory(prefix="nix-scribe-eval-") as tmp:
-        if target.is_dir():
-            module_path = _prepare_eval_directory(target, Path(tmp), entry)
-        else:
-            module_path = target.resolve()
-
-        expr = build_eval_expression(
-            module_path,
-            nixpkgs_path=nixpkgs_path,
-            option_paths=normalized_paths,
-            system=system,
-            check_toplevel=check_toplevel,
-        )
-        proc = run_nix_instantiate_eval(expr)
+    expr = build_eval_expression(
+        module_path,
+        nixpkgs_path=nixpkgs_path,
+        option_paths=normalized_paths,
+        system=system,
+        check_toplevel=check_toplevel,
+    )
+    proc = run_nix_instantiate_eval(expr)
 
     elapsed = time.perf_counter() - start
     if proc.returncode != 0:
