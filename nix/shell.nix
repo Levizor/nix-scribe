@@ -16,7 +16,7 @@
       editablePythonSet = pythonSet.overrideScope editableOverlay;
       virtualenv = editablePythonSet.mkVirtualEnv "nix-scribe-dev-env" workspace.deps.all;
       nixScribeGen = pkgs.writeShellScriptBin "nix-scribe-gen" ''
-        exec ${virtualenv}/bin/python -m nix_scribe.tools.generate_module "$@"
+        exec ${virtualenv}/bin/python -m nix_scribe.tools.gen "$@"
       '';
       nixScribeProbe = pkgs.writeShellScriptBin "nix-scribe-probe" ''
         exec ${virtualenv}/bin/python -m nix_scribe.tools.probe "$@"
