@@ -1,0 +1,109 @@
+---
+name: nix-module-scanner
+description: Guide and patterns for implementing nix-scribe NixModule contracts and single-stage filesystem Scanners using nix-scribe-gen, nix-scribe-probe, and upstream documentation verification.
+---
+
+# NixModule & Scanner Architecture Guide
+
+Every `nix-scribe` component pairs a declarative `NixModule` contract in `src/nix_scribe/modules/nixos/` with a single-stage pure-filesystem `Scanner` in `src/nix_scribe/scanners/`.
+
+## Ground-Truth Verification First
+
+Never guess config paths, systemd unit names, default values, or option semantics from memory:
+
+1. **Inspect NixOS options & upstream declarations**:
+   ```bash
+   direnv exec . nix-scribe-gen <prefix> --inspect
+   ```
+   Read the upstream NixOS module file listed under `Declarations` (at `$NIX_SCRIBE_NIXPKGS_PATH/<declaration>`) to see how NixOS generates config files, defaults, assertions, and systemd units.
+2. **Inspect real distro packages** *(for package-backed modules)*:
+   ```bash
+   direnv exec . nix-scribe-probe <nixpkgs-pkg>
+   ```
+   Check `/etc/**` paths, drop-in `.d/` dirs, systemd unit names + `Alias=` lines, binaries, bounded config previews, and `postinst`/`ucf`/`%ghost` hints across Ubuntu, Fedora, and Arch (with `--ubuntu`/`--fedora`/`--arch`/`--aur` overrides when needed).
+3. **Verify semantics with web search / official docs**:
+   Whenever config syntax, default values, distro differences, or system-level behavior (especially for non-package system modules like `time`, `i18n`, `console`, `networking.firewall`, `systemd`) are not 100% clear from local inspection, proactively use web search to check official upstream docs, man pages, Arch Wiki, or NixOS documentation before writing code.
+
+## Declarative `NixModule` Contract
+
+Scaffold from `options.json` first, then prune to only the options the scanner actually maps:
+
+```bash
+direnv exec . nix-scribe-gen <prefix> -o src/nix_scribe/modules/nixos/<category>/<name>.py
+```
+
+```python
+from typing import Any
+
+from nix_scribe.lib.nix_module import NixModule, option
+
+
+class MyService(
+    NixModule,
+    prefix="services.myService",
+    claims={"my-service"},
+):
+    """My Service NixOS configuration."""
+
+    enable: bool = option()
+    port: int = option()
+    settings: dict[str, Any] = option()
+    extraPackage: Any = option(arguments={"pkgs"})
+```
+
+### Contract Rules
+- **Prune ruthlessly**: Keep only options the scanner populates (plus `enable`). Delete unused scaffolded fields and NixOS-only options (`package`, `user`, `group` unless actually scanned).
+- **Natural Python types only**: Use `bool`, `int`, `str`, `list[str]`, `dict[str, Any]`. Never use `| None` in option annotations — all options are presence-driven and default implicitly until set.
+- **Package claims**: Declare claimed nixpkgs package names via `claims={"<pkg>"}` on the class, conditionally on an option (`option(..., claims={"<pkg>"})`), or dynamically via `mod.claim("<pkg>")` so claimed packages are not duplicated in `environment.systemPackages`.
+- **Module arguments**: Declare `arguments={"pkgs"}` (or `{"lib"}`, `{"config"}`) on any option that emits a `nix_raw(...)` / `nix_call(...)` referencing those NixOS module arguments.
+- **Companion assets**: Emit raw files via `Asset("filename", content)` (or `nix_call("builtins.readFile", Asset(...))`). Do not hand-write relative file paths.
+
+## Single-Stage `Scanner`
+
+Place scanners in `src/nix_scribe/scanners/<category>/<name>.py`:
+
+```python
+import logging
+
+from nix_scribe.lib.context import SystemContext
+from nix_scribe.lib.parsers.kv import parse_kv
+from nix_scribe.lib.parsers.parser import ConfigReader
+from nix_scribe.lib.registry import Scanner, ScannerPhase
+from nix_scribe.modules.nixos.services.my_service import MyService
+
+logger = logging.getLogger(__name__)
+
+my_service = Scanner("services.my_service", phase=ScannerPhase.NORMAL)
+
+CONFIG_PATHS = ["/etc/my_service/config.conf", "/etc/my_service/conf.d"]
+UNIT_NAMES = ["my-service.service", "myserviced.service"]
+
+
+@my_service.scanner()
+def scan(context: SystemContext) -> MyService | None:
+    enabled = any(context.systemctl.is_enabled(u) for u in UNIT_NAMES)
+    has_config = any(context.path_exists(p) for p in CONFIG_PATHS)
+    if not enabled and not has_config:
+        return None
+
+    reader = ConfigReader(context, parse_kv)
+    config = reader.read_merge_configs_from_paths_list(CONFIG_PATHS)
+
+    mod = MyService(enable=True)
+    if "port" in config:
+        mod.port = int(config["port"])
+    return mod
+```
+
+### Scanner Rules
+- **100% pure filesystem**: Inspect target state strictly through `SystemContext` (`path_exists`, `read_file`, `read_file_bytes`, `list_directory`, `find_executable_path`, `systemctl.is_enabled`). Never execute host binaries (`systemctl`, `mount`, `stat`).
+- **Path constants at module top**: Define all scanned paths and unit names as top-level constants.
+- **Reuse parsers and `ConfigReader`**:
+  - `KEY=VALUE`: `parse_kv`
+  - `KEY VALUE`: `parse_space_kv`
+  - INI: `parse_ini`
+  - PAM: `parse_pam`
+  - Sudoers: `parse_sudoers`
+  - Reusable new parsers belong in `src/nix_scribe/lib/parsers/<name>.py` with unit tests in `tests/lib/test_<name>_parser.py`.
+- **Execution phases**: Use `ScannerPhase.EARLY` (10), `ScannerPhase.NORMAL` (50, default), or `ScannerPhase.LATE` (100, aggregators like `environment.system_packages`).
+- **Do not emit NixOS defaults unnecessarily**: Only set options that reflect actual detected target state, and never invent NixOS-specific attributes for unrelated host settings.
