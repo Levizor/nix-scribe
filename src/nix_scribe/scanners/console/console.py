@@ -21,7 +21,33 @@ INITRAMFS_CONF_PATHS = ["/etc/initramfs-tools/initramfs.conf"]
 EARLY_SETUP_HOOKS = frozenset({"keymap", "consolefont", "sd-vconsole"})
 FONT_SUFFIXES = (".psfu.gz", ".psf.gz", ".psfu", ".psf")
 XKB_TO_KBD_KEYMAP = {
+    "be": "be-latin1",
+    "bg": "bg_bds-utf8",
+    "br": "br-abnt2",
+    "ch": "sg-latin1",
+    "ee": "et",
     "gb": "uk",
+    "hr": "croat",
+    "is": "is-latin1",
+    "jp": "jp106",
+    "kz": "kazakh",
+    "latam": "la-latin1",
+    "pt": "pt-latin1",
+    "rs": "sr-cy",
+    "se": "sv-latin1",
+    "si": "slovene",
+    "sk": "sk-qwertz",
+    "tj": "tj_alt-UTF8",
+    "tr": "trq",
+}
+XKB_VARIANT_TO_KBD_KEYMAP = {
+    ("bg", "phonetic"): "bg_pho-utf8",
+    ("ch", "fr"): "fr_CH",
+    ("rs", "latin"): "sr-latin",
+    ("sk", "qwerty"): "sk-qwerty",
+    ("tr", "f"): "trf",
+    ("us", "colemak"): "colemak",
+    ("us", "dvorak"): "dvorak",
 }
 
 
@@ -58,6 +84,14 @@ def _detect_keymap(
     if raw_xkb_layout is not None:
         primary = str(raw_xkb_layout).split(",", 1)[0].strip()
         if primary:
+            raw_xkb_variant = keyboard.get("XKBVARIANT")
+            variant = (
+                str(raw_xkb_variant).split(",", 1)[0].strip()
+                if raw_xkb_variant is not None
+                else ""
+            )
+            if variant and (primary, variant) in XKB_VARIANT_TO_KBD_KEYMAP:
+                return XKB_VARIANT_TO_KBD_KEYMAP[(primary, variant)]
             return XKB_TO_KBD_KEYMAP.get(primary, primary)
 
     return None

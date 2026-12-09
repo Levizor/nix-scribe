@@ -95,15 +95,40 @@ def test_console_scanner_debian_keyboard_and_console_setup(tmp_path: Path) -> No
     assert mod.earlySetup is None
 
 
-def test_console_scanner_debian_keyboard_gb_maps_to_uk(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("xkb_layout", "xkb_variant", "expected"),
+    [
+        ("gb,us", "", "uk"),
+        ("se", "", "sv-latin1"),
+        ("jp", "", "jp106"),
+        ("ch", "", "sg-latin1"),
+        ("ch", "fr", "fr_CH"),
+        ("latam", "", "la-latin1"),
+        ("be", "", "be-latin1"),
+        ("br", "", "br-abnt2"),
+        ("pt", "", "pt-latin1"),
+        ("rs", "latin", "sr-latin"),
+        ("sk", "qwerty", "sk-qwerty"),
+        ("us", "dvorak", "dvorak"),
+    ],
+)
+def test_console_scanner_debian_keyboard_xkb_mappings(
+    tmp_path: Path,
+    xkb_layout: str,
+    xkb_variant: str,
+    expected: str,
+) -> None:
     default_dir = tmp_path / "etc" / "default"
     default_dir.mkdir(parents=True)
-    (default_dir / "keyboard").write_text('XKBLAYOUT="gb,us"\n', encoding="utf-8")
+    (default_dir / "keyboard").write_text(
+        f'XKBLAYOUT="{xkb_layout}"\nXKBVARIANT="{xkb_variant}"\n',
+        encoding="utf-8",
+    )
 
     mod = console.scan(SystemContext(tmp_path))
 
     assert mod is not None
-    assert mod.keyMap == "uk"
+    assert mod.keyMap == expected
 
 
 def test_console_scanner_vconsole_overrides_debian_files(tmp_path: Path) -> None:
