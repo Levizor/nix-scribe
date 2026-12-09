@@ -34,8 +34,8 @@ Follow [nix-module-scanner](../nix-module-scanner/SKILL.md) for templates and ru
    nix-scribe-gen <prefix> -o src/nix_scribe/modules/nixos/<category>/<name>.py
    ```
 2. Trim the contract to the scanner-populated options (slim-contract convention), add verified `claims={...}` (from upstream declaration + `pkgmap` cross-check + `pytest -m meta`), and declare `arguments={...}` on any raw Nix expressions.
-3. Add a reusable parser in `src/nix_scribe/lib/parsers/<name>.py` (+ `tests/lib/test_<name>_parser.py`) if a new config format is needed.
-4. Implement the pure-filesystem `Scanner` in `src/nix_scribe/scanners/<category>/<name>.py` using `SystemContext` and `ConfigReader`, returning `None` when unconfigured.
+3. Add a format-pure, scanner-agnostic parser in `src/nix_scribe/lib/parsers/<name>.py` (+ `tests/lib/test_<name>_parser.py`) if a new config format is needed (return format-native values, not NixOS-mapped booleans).
+4. Implement the pure-filesystem `Scanner` in `src/nix_scribe/scanners/<category>/<name>.py` (creating `src/nix_scribe/scanners/<category>/__init__.py` for any new category) using `SystemContext` and `ConfigReader`, returning `None` when unconfigured.
 
 ## Step 3: Write Unit and NixOS Evaluation Tests
 

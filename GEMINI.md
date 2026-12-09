@@ -16,7 +16,7 @@ This document defines the core patterns and standards for `nix-scribe`. Adhere t
 - **System Context Privileges**: `SystemContext._run_command` is private and reserved strictly for internal privileged file fallback (`sudo cat`, `sudo test`). Modules must never execute shell commands.
 - **Path Constants**: Define directory and configuration file path lists as constants at the top of the module file (e.g., `MODULES_PATHS = ["/etc/modules", "/etc/modules-load.d"]`) rather than hardcoding path strings inside scanner functions.
 - **ConfigReader Abstraction**: Use `ConfigReader` and its `read_merge_configs_from_paths_list` method with dedicated parser functions instead of manually writing loops to scan and merge directory files.
-- **Parser Location**: Place reusable parse functions in `src/nix_scribe/lib/parsers/<name>.py` with accompanying unit tests in `tests/lib/test_<name>_parser.py`, keeping scanner files focused strictly on host inspection and `NixModule` population.
+- **Parser Purity & Location**: Place reusable parse functions in `src/nix_scribe/lib/parsers/<name>.py` with accompanying unit tests in `tests/lib/test_<name>_parser.py`. Parsers must stay format-pure and scanner-agnostic: return structured data representing the file's own schema (strings, literals, dicts, dataclasses) rather than NixOS-specific option semantics or booleans. Keep NixOS option translation inside the scanner.
 - **Deep Merging**: `ConfigReader` handles dictionary merging internally via `always_merger`. Modules must never import `deepmerge` or perform manual merges.
 - **Directory Detection**: Use `os.path.isdir()` in `ConfigReader` to maintain compatibility with `unittest.mock` and ensure reliable directory detection in real systems.
 
@@ -25,6 +25,7 @@ This document defines the core patterns and standards for `nix-scribe`. Adhere t
   - Inspect options and upstream nixpkgs declarations via `nix-scribe-gen <prefix> --inspect` (and read `$NIX_SCRIBE_NIXPKGS_PATH/<declaration>` when needed).
   - Inspect cross-distro `/etc/**` paths, default config previews, systemd units, and install-script hints via `nix-scribe-probe <pkg>`.
   - Proactively use web search / official upstream documentation (man pages, Arch Wiki, Debian/Ubuntu/Fedora docs, NixOS manual) to verify real-world config syntax, defaults, and distro differences.
+  - Do not inspect the developer's live host `/etc` or run ad-hoc `python -c` shell one-liners to verify assumptions; validate via `nix-scribe-gen`, `nix-scribe-probe`, `nix-scribe-eval`, upstream docs, and `pytest` tests instead.
   - Fallback `nix eval` queries for dynamic option sets:
     `nix eval --json --impure --expr 'let eval = import <nixpkgs/nixos/lib/eval-config.nix> { modules = []; }; in builtins.attrNames (eval.options.<path>.type.getSubOptions [])'`
 - **Option Mapping Rules**:
