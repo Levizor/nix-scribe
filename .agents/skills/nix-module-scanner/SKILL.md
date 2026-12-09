@@ -9,16 +9,16 @@ Every `nix-scribe` component pairs a declarative `NixModule` contract in `src/ni
 
 ## Ground-Truth Verification First
 
-Never guess config paths, systemd unit names, default values, or option semantics from memory:
+Never guess config paths, systemd unit names, default values, or option semantics from memory *(run these directly inside the project devShell; prefix with `direnv exec .` only if outside a loaded devShell)*:
 
 1. **Inspect NixOS options & upstream declarations**:
    ```bash
-   direnv exec . nix-scribe-gen <prefix> --inspect
+   nix-scribe-gen <prefix> --inspect
    ```
    Read the upstream NixOS module file listed under `Declarations` (at `$NIX_SCRIBE_NIXPKGS_PATH/<declaration>`) to see how NixOS generates config files, defaults, assertions, and systemd units.
 2. **Inspect real distro packages** *(for package-backed modules)*:
    ```bash
-   direnv exec . nix-scribe-probe <nixpkgs-pkg>
+   nix-scribe-probe <nixpkgs-pkg>
    ```
    Check `/etc/**` paths, drop-in `.d/` dirs, systemd unit names + `Alias=` lines, binaries, bounded config previews, and `postinst`/`ucf`/`%ghost` hints across Ubuntu, Fedora, and Arch (with `--ubuntu`/`--fedora`/`--arch`/`--aur` overrides when needed).
 3. **Verify semantics with web search / official docs**:
@@ -29,7 +29,7 @@ Never guess config paths, systemd unit names, default values, or option semantic
 Scaffold from `options.json` first, then prune to only the options the scanner actually maps:
 
 ```bash
-direnv exec . nix-scribe-gen <prefix> -o src/nix_scribe/modules/nixos/<category>/<name>.py
+nix-scribe-gen <prefix> -o src/nix_scribe/modules/nixos/<category>/<name>.py
 ```
 
 ```python
@@ -52,9 +52,13 @@ class MyService(
 ```
 
 ### Contract Rules
-- **Prune ruthlessly**: Keep only options the scanner populates (plus `enable`). Delete unused scaffolded fields and NixOS-only options (`package`, `user`, `group` unless actually scanned).
+- **Slim, scanner-scoped contracts (current convention)**: Keep only the options the scanner actually populates (plus `enable`), pruning unused scaffolded fields and NixOS-only plumbing (`package`, `user`, `group` unless scanned). This keeps contracts small and readable, gives a 1-to-1 view of what `nix-scribe` maps, and avoids `pytest -m meta` breakage when upstream nixpkgs removes unused options. Additional options can always be added later as scanner coverage grows.
 - **Natural Python types only**: Use `bool`, `int`, `str`, `list[str]`, `dict[str, Any]`. Never use `| None` in option annotations — all options are presence-driven and default implicitly until set.
-- **Package claims**: Declare claimed nixpkgs package names via `claims={"<pkg>"}` on the class, conditionally on an option (`option(..., claims={"<pkg>"})`), or dynamically via `mod.claim("<pkg>")` so claimed packages are not duplicated in `environment.systemPackages`.
+- **Package claims**: Declare claimed nixpkgs package names via `claims={"<pkg>"}` on the class, conditionally on an option (`option(..., claims={"<pkg>"})`), or dynamically via `mod.claim("<pkg>")` so claimed packages are not duplicated in `environment.systemPackages`. Determine exact claim names from multiple sources (never guess or rely on a single heuristic):
+  1. **Upstream NixOS module source (primary)**: Check `<prefix>.package` in `nix-scribe-gen <prefix> --inspect` and inspect `environment.systemPackages` / `cfg.package` in `$NIX_SCRIBE_NIXPKGS_PATH/<declaration>` to see which nixpkgs package(s) the NixOS module actually installs (e.g. `services.printing` -> `cups`, `hardware.bluetooth` -> `bluez`).
+  2. **`pkgmap` CLI (cross-check against host resolution)**: Run `pkgmap resolve <distro-pkg> --from <ubuntu|fedora|arch> --to nixpkgs --fallback` (available on `PATH` in the devShell) to check what nixpkgs name `nix-scribe`'s package resolver emits for the host package(s). Treat `pkgmap` as a supplementary hint — it can occasionally miss or mis-map split packages.
+  3. **Nixpkgs search / web search**: When ambiguous, check `nix search nixpkgs <term>` or official nixpkgs/NixOS docs.
+  4. **Empirical validation**: Run `NIX_SCRIBE_META_MODULES=<contract.py> pytest -m meta -v` to confirm every claimed package exists in upstream nixpkgs `packages.json`.
 - **Module arguments**: Declare `arguments={"pkgs"}` (or `{"lib"}`, `{"config"}`) on any option that emits a `nix_raw(...)` / `nix_call(...)` referencing those NixOS module arguments.
 - **Companion assets**: Emit raw files via `Asset("filename", content)` (or `nix_call("builtins.readFile", Asset(...))`). Do not hand-write relative file paths.
 

@@ -21,9 +21,9 @@ This document defines the core patterns and standards for `nix-scribe`. Adhere t
 - **Directory Detection**: Use `os.path.isdir()` in `ConfigReader` to maintain compatibility with `unittest.mock` and ensure reliable directory detection in real systems.
 
 ## NixOS Options Discovery & Mapping
-- **Ground-Truth Verification**: Never guess NixOS option names, config file paths, systemd unit names, or default semantics from memory:
-  - Inspect options and upstream nixpkgs declarations via `direnv exec . nix-scribe-gen <prefix> --inspect` (and read `$NIX_SCRIBE_NIXPKGS_PATH/<declaration>` when needed).
-  - Inspect cross-distro `/etc/**` paths, default config previews, systemd units, and install-script hints via `direnv exec . nix-scribe-probe <pkg>`.
+- **Ground-Truth Verification**: Never guess NixOS option names, config file paths, systemd unit names, or default semantics from memory *(run tools directly inside the loaded devShell; prefix with `direnv exec .` only if running outside it)*:
+  - Inspect options and upstream nixpkgs declarations via `nix-scribe-gen <prefix> --inspect` (and read `$NIX_SCRIBE_NIXPKGS_PATH/<declaration>` when needed).
+  - Inspect cross-distro `/etc/**` paths, default config previews, systemd units, and install-script hints via `nix-scribe-probe <pkg>`.
   - Proactively use web search / official upstream documentation (man pages, Arch Wiki, Debian/Ubuntu/Fedora docs, NixOS manual) to verify real-world config syntax, defaults, and distro differences.
   - Fallback `nix eval` queries for dynamic option sets:
     `nix eval --json --impure --expr 'let eval = import <nixpkgs/nixos/lib/eval-config.nix> { modules = []; }; in builtins.attrNames (eval.options.<path>.type.getSubOptions [])'`
@@ -34,23 +34,21 @@ This document defines the core patterns and standards for `nix-scribe`. Adhere t
 
 ## Testing Standards
 - **Filesystem-backed Tests**: Use `pytest`'s `tmp_path` fixture for all module and parser tests.
-    - Do **not** use complex, nested `unittest.mock` calls to simulate the filesystem.
-    - Manually create the required directory structure and files within `tmp_path`.
+    - Do **not** mock filesystem functions or `SystemContext` methods (`path_exists`, `read_file`, `systemctl.is_enabled`, `find_executable_path`) — all of them are filesystem-backed.
+    - Manually create the required directory structure, config files, binaries (`usr/bin/<name>`), and systemd unit files/symlinks (`usr/lib/systemd/system/<unit>` + `etc/systemd/system/*.wants/<unit>`) within `tmp_path`.
     - Pass `tmp_path` to `SystemContext(root=tmp_path)`.
-- **Mocking Strategy**: Only mock non-filesystem interactions such as:
-    - `systemctl` status (`context.systemctl.is_enabled`).
-    - Binary discovery (`context.find_executable_path`).
+- **Mocking Strategy**: Only mock true external boundaries outside the target filesystem (e.g., network requests, `subprocess` calls in dev tools, or `pkgmap` in offline unit tests).
 - **Verification Gates**:
-    - Fast unit tests: `direnv exec . pytest` (excludes `meta` and `nix_eval` by default).
-    - Contract metatest: `NIX_SCRIBE_META_MODULES=<contract.py> direnv exec . pytest -m meta -v`.
-    - Real NixOS evaluation: `direnv exec . pytest -m nix_eval -v` (or `direnv exec . nix-scribe-eval <path>`).
+    - Fast unit tests: `pytest` (excludes `meta` and `nix_eval` by default).
+    - Contract metatest: `NIX_SCRIBE_META_MODULES=<contract.py> pytest -m meta -v`.
+    - Real NixOS evaluation: `pytest -m nix_eval -v` (or `nix-scribe-eval <path>`).
 - **Integration Tests**: Use the existing `tests/systems/generic` root for full-system integration verification.
 
 ## Git & Workflow
 - **Commit Messages**: Prefer concise, lowercase messages (e.g., `fix: ...`, `feat: ...`, `docs: ...`, `style: ...`, `refactor: ...`). Focus on the "what" and "why".
 - **Isolated Feature Branches & PRs**: Create separate git branches and PRs for each distinct feature or refactoring. Do not mix unrelated documentation or refactoring into module feature branches.
 - **Granular File Edits**: ALWAYS use targeted line edit tools (`replace_file_content`) to edit existing files and preserve diff views. NEVER use full-file overwrite tools (`write_to_file`) on existing files.
-- **Tooling**: Always use `ruff check --fix` and `ruff format` before finalizing changes. Use `direnv exec . pytest` to ensure all tests pass in the correct environment.
+- **Tooling**: Always use `ruff check --fix` and `ruff format` before finalizing changes. Run `pytest` inside the devShell to ensure all tests pass.
 - **Proactiveness**: If a bug is found in core libraries (like `ConfigReader`) during module development, fix it at the source rather than working around it in the module.
 
 ## Directory Structure

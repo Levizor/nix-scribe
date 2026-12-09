@@ -13,13 +13,13 @@ When mapping system settings to NixOS options, always verify exact option names,
 
 ```bash
 # Inspect option types, defaults, examples, descriptions, and upstream declarations
-direnv exec . nix-scribe-gen <prefix> --inspect
+nix-scribe-gen <prefix> --inspect
 
 # Machine-readable JSON output
-direnv exec . nix-scribe-gen <prefix> --inspect --json
+nix-scribe-gen <prefix> --inspect --json
 
 # Scaffold a declarative NixModule contract directly from options.json
-direnv exec . nix-scribe-gen <prefix> -o src/nix_scribe/modules/nixos/<category>/<name>.py
+nix-scribe-gen <prefix> -o src/nix_scribe/modules/nixos/<category>/<name>.py
 ```
 
 ### Read Upstream NixOS Module Source

@@ -9,8 +9,10 @@ All `nix-scribe` scanner tests must be filesystem-backed using `pytest`'s `tmp_p
 
 ## Testing Rules & Standards
 1. **Use `tmp_path` Fixture**: Always build realistic mock directory layouts inside `tmp_path` (informed by `nix-scribe-probe` and official upstream docs).
-2. **No Filesystem Mocking**: Do **not** mock filesystem functions (`os.path.exists`, `open`, `Path.read_text`).
-3. **Allowed Mocks**: Only mock non-filesystem interactions (e.g. `context.systemctl.is_enabled`, `context.find_executable_path`).
+2. **Avoid Mocking `SystemContext`**: Everything on `SystemContext` — including `path_exists`, `read_file`, `list_directory`, `systemctl.is_enabled`, and `find_executable_path` — is filesystem-backed. Create the real files and symlinks inside `tmp_path` instead of mocking them:
+   - Enabled systemd unit: create `tmp_path / "usr/lib/systemd/system/<unit>.service"` and symlink `tmp_path / "etc/systemd/system/multi-user.target.wants/<unit>.service"` -> `/usr/lib/systemd/system/<unit>.service`.
+   - Installed binary: create `tmp_path / "usr/bin/<bin>"` (or `/usr/sbin/<bin>`).
+3. **Only Mock External Boundaries**: Reserve mocks strictly for non-filesystem external boundaries (e.g. network calls or `pkgmap` in dev-tool tests).
 4. **Fast Default Suite**: Default `pytest` skips `meta` and `nix_eval` and must stay fast (~1–2s, zero Nix subprocesses).
 
 ## Unit & NixOS Eval Test Template (`tests/scanners/test_my_service.py`)
@@ -71,26 +73,26 @@ def test_my_service_evaluates_against_nixos(
 
 ## Verification Gates
 
-Run all four gates before finalizing module or scanner changes:
+Run all four gates before finalizing module or scanner changes *(run directly inside the loaded devShell; prefix with `direnv exec .` only if outside it)*:
 
 ```bash
-# 1. Lint & format
-direnv exec . ruff check --fix
-direnv exec . ruff format
-direnv exec . ruff check
-direnv exec . ruff format --check
+# Lint & format
+ruff check --fix
+ruff format
+ruff check
+ruff format --check
 
-# 2. Fast unit test suite
-direnv exec . pytest
+# Fast unit test suite
+pytest
 
-# 3. Nixpkgs contract metatest (option paths & package claims vs options.json / packages.json)
-NIX_SCRIBE_META_MODULES=src/nix_scribe/modules/nixos/<category>/<name>.py direnv exec . pytest -m meta -v
+# Nixpkgs contract metatest (option paths & package claims vs options.json / packages.json)
+NIX_SCRIBE_META_MODULES=src/nix_scribe/modules/nixos/<category>/<name>.py pytest -m meta -v
 
-# 4. Real NixOS module evaluation (types, enums, assets, assertions via eval-config.nix)
-direnv exec . pytest tests/scanners/test_<name>.py -m nix_eval -v
+# Real NixOS module evaluation (types, enums, assets, assertions via eval-config.nix)
+pytest tests/scanners/test_<name>.py -m nix_eval -v
 ```
 
 You can also evaluate any exported directory or standalone `.nix` file directly from the CLI:
 ```bash
-direnv exec . nix-scribe-eval path/to/exported-config
+nix-scribe-eval path/to/exported-config
 ```
