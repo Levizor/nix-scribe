@@ -1,12 +1,15 @@
 import posixpath
+from typing import Literal
 
 LOCALTIME_DIR = "/etc"
 ZONEINFO_MARKER = "/zoneinfo/"
 NON_TIMEZONE_DIRS = frozenset({"posix", "right"})
 
+AdjtimeMode = Literal["LOCAL", "UTC"]
+
 
 def is_valid_timezone(value: str) -> bool:
-    """Returns True if value is a valid NixOS/IANA timezone identifier."""
+    """Returns True if value is a valid IANA timezone identifier."""
     if not value or any(ch.isspace() for ch in value):
         return False
     parts = value.split("/")
@@ -43,15 +46,15 @@ def parse_timezone_file(content: str) -> str | None:
     return None
 
 
-def parse_adjtime(content: str) -> bool | None:
-    """Parses /etc/adjtime and returns True for LOCAL, False for UTC, or None if indeterminate."""
+def parse_adjtime(content: str) -> AdjtimeMode | None:
+    """Parses /etc/adjtime and returns the hardware clock mode ('LOCAL' or 'UTC'), or None."""
     lines = content.splitlines()
     if len(lines) < 3:
         return None
 
     mode = lines[2].strip()
     if mode == "LOCAL":
-        return True
+        return "LOCAL"
     if mode == "UTC":
-        return False
+        return "UTC"
     return None

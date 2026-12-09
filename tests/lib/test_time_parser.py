@@ -88,14 +88,14 @@ def test_parse_timezone_file(content: str, expected: str | None) -> None:
 @pytest.mark.parametrize(
     ("content", "expected"),
     [
-        ("0.000000 1700000000 0.000000\n1700000000\nLOCAL\n", True),
-        ("0.0 0 0.0\r\n0\r\nLOCAL \r\n", True),
-        ("0.000000 1700000000 0.000000\n1700000000\nUTC\n", False),
-        ("0.0 0 0.0\n0\nUTC", False),
+        ("0.000000 1700000000 0.000000\n1700000000\nLOCAL\n", "LOCAL"),
+        ("0.0 0 0.0\r\n0\r\nLOCAL \r\n", "LOCAL"),
+        ("0.000000 1700000000 0.000000\n1700000000\nUTC\n", "UTC"),
+        ("0.0 0 0.0\n0\nUTC", "UTC"),
         ("0.0 0 0.0\n0\n", None),
         ("0.0 0 0.0\n0\nUNKNOWN\n", None),
         ("", None),
     ],
 )
-def test_parse_adjtime(content: str, expected: bool | None) -> None:
-    assert parse_adjtime(content) is expected
+def test_parse_adjtime(content: str, expected: str | None) -> None:
+    assert parse_adjtime(content) == expected

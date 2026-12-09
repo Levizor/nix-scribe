@@ -54,7 +54,7 @@ def _detect_hardware_clock_in_local_time(context: SystemContext) -> bool:
         logger.warning("Failed to read %s: %s", ADJTIME_PATH, e)
         return False
 
-    return parse_adjtime(content) is True
+    return parse_adjtime(content) == "LOCAL"
 
 
 @time.scanner()
