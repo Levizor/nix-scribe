@@ -23,6 +23,8 @@ Never guess config paths, systemd unit names, default values, or option semantic
    Check `/etc/**` paths, drop-in `.d/` dirs, systemd unit names + `Alias=` lines, binaries, bounded config previews, and `postinst`/`ucf`/`%ghost` hints across Ubuntu, Fedora, and Arch (with `--ubuntu`/`--fedora`/`--arch`/`--aur` overrides when needed).
 3. **Verify semantics with web search / official docs**:
    Whenever config syntax, default values, distro differences, or system-level behavior (especially for non-package system modules like `time`, `i18n`, `console`, `networking.firewall`, `systemd`) are not 100% clear from local inspection, proactively use web search to check official upstream docs, man pages, Arch Wiki, or NixOS documentation before writing code.
+4. **Do not probe the developer's live host or run ad-hoc `python -c` one-liners**:
+   The developer's host is typically NixOS, not a target Ubuntu/Fedora/Arch machine. Never inspect host `/etc/**` or run throwaway `python -c` validation scripts; rely on `nix-scribe-gen`, `nix-scribe-probe`, upstream docs, and repeatable `pytest` tests.
 
 ## Declarative `NixModule` Contract
 
@@ -65,6 +67,8 @@ class MyService(
 ## Single-Stage `Scanner`
 
 Place scanners in `src/nix_scribe/scanners/<category>/<name>.py`:
+- **Top-level prefixes** (e.g. `time`, `i18n`, `console`, `fonts`, `zramSwap`) use a matching category directory and filename: `src/nix_scribe/modules/nixos/<name>/<name>.py` and `src/nix_scribe/scanners/<name>/<name>.py` (with `Scanner("<name>")`).
+- **Package `__init__.py` required**: Any new directory under `src/nix_scribe/scanners/` must include an empty `__init__.py` so `ScannerLoader` (`pkgutil.walk_packages`) discovers the scanner.
 
 ```python
 import logging
@@ -109,5 +113,6 @@ def scan(context: SystemContext) -> MyService | None:
   - PAM: `parse_pam`
   - Sudoers: `parse_sudoers`
   - Reusable new parsers belong in `src/nix_scribe/lib/parsers/<name>.py` with unit tests in `tests/lib/test_<name>_parser.py`.
+- **Format-pure parsers**: Parsers must represent the file format's own schema (e.g. `"LOCAL"` / `"UTC"`, structured dicts, dataclasses) and must never encode NixOS option semantics or scanner-specific booleans (e.g. don't return `True`/`False` for `"LOCAL"`/`"UTC"` in `parse_adjtime`). Translate parsed values to NixOS options inside the scanner.
 - **Execution phases**: Use `ScannerPhase.EARLY` (10), `ScannerPhase.NORMAL` (50, default), or `ScannerPhase.LATE` (100, aggregators like `environment.system_packages`).
 - **Do not emit NixOS defaults unnecessarily**: Only set options that reflect actual detected target state, and never invent NixOS-specific attributes for unrelated host settings.
