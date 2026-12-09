@@ -60,7 +60,7 @@ class ConfigReader:
         Reads a configuration file or all files within a directory and parses them.
         Returns a merged dictionary of the parsed configurations.
         """
-        rpath = self.context.root_path(path)
+        rpath = self.context.resolve_path(path)
         if not os.path.isdir(rpath):
             return normalize_config(self.parse(self.context.read_file(path)))
 

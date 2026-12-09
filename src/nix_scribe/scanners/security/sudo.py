@@ -71,7 +71,7 @@ def scan(context: SystemContext) -> Sudo | None:
     sudo_bin = None
     for bpath in ["/usr/bin/sudo", "/bin/sudo", "/usr/sbin/sudo"]:
         if context.path_exists(bpath):
-            sudo_bin = context.root_path(bpath)
+            sudo_bin = context.resolve_path(bpath)
             break
 
     if sudo_bin:

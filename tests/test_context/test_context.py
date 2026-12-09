@@ -1,9 +1,12 @@
+import errno
 import subprocess
 from pathlib import Path
 
 import pytest
 
 from nix_scribe.lib.context import ElevationRequest, SystemContext
+from nix_scribe.lib.parsers.kv import parse_kv
+from nix_scribe.lib.parsers.parser import ConfigReader
 
 GENERIC_SYSTEM_ROOT = Path(__file__).parent.parent / "systems/generic"
 
@@ -280,3 +283,139 @@ def test_open_sqlite(tmp_path):
         cursor = read_conn.cursor()
         cursor.execute("SELECT name FROM users")
         assert cursor.fetchall() == [("alice",)]
+
+
+def test_root_path_clamps_parent_traversal(tmp_path):
+    ctx = SystemContext(tmp_path)
+    assert ctx.root_path("/../../etc/passwd") == tmp_path / "etc/passwd"
+    assert ctx.root_path("/") == tmp_path
+
+
+def test_absolute_symlink_confined_to_root(tmp_path):
+    usr_lib = tmp_path / "usr/lib"
+    usr_lib.mkdir(parents=True)
+    (usr_lib / "os-release").write_text('ID=ubuntu\nPRETTY_NAME="Ubuntu Test"\n')
+
+    etc = tmp_path / "etc"
+    etc.mkdir(parents=True)
+    (etc / "os-release").symlink_to("/usr/lib/os-release")
+
+    ctx = SystemContext(tmp_path)
+    assert ctx.path_exists("/etc/os-release") is True
+    assert ctx.is_symlink("/etc/os-release") is True
+    assert ctx.readlink("/etc/os-release") == "/usr/lib/os-release"
+    assert "ID=ubuntu" in ctx.read_file("/etc/os-release")
+    assert b"ID=ubuntu" in ctx.read_file_bytes("/etc/os-release")
+    assert ctx.os_info["ID"] == "ubuntu"
+
+
+def test_dangling_absolute_symlink_does_not_escape_to_host(tmp_path):
+    etc = tmp_path / "etc"
+    etc.mkdir(parents=True)
+    # Points to a path that exists on the Linux host, but NOT inside tmp_path.
+    (etc / "host-escape").symlink_to("/etc/passwd")
+
+    ctx = SystemContext(tmp_path)
+    assert ctx.is_symlink("/etc/host-escape") is True
+    assert ctx.readlink("/etc/host-escape") == "/etc/passwd"
+    assert ctx.path_exists("/etc/host-escape") is False
+    with pytest.raises(FileNotFoundError):
+        ctx.read_file("/etc/host-escape")
+
+
+def test_relative_symlink_parent_traversal_clamped_to_root(tmp_path):
+    etc = tmp_path / "etc"
+    etc.mkdir(parents=True)
+    (etc / "escape").symlink_to("../../../../../etc/passwd")
+
+    ctx = SystemContext(tmp_path)
+    assert ctx.path_exists("/etc/escape") is False
+
+    (etc / "passwd").write_text("guest-passwd\n")
+    assert ctx.path_exists("/etc/escape") is True
+    assert ctx.read_file("/etc/escape") == "guest-passwd\n"
+
+
+def test_intermediate_symlinked_directory_usrmerge(tmp_path):
+    usr_bin = tmp_path / "usr/bin"
+    usr_bin.mkdir(parents=True)
+    (usr_bin / "bash").write_text("guest-bash")
+    (usr_bin / "sh").symlink_to("/usr/bin/bash")
+    (tmp_path / "bin").symlink_to("/usr/bin")
+
+    usr_lib_systemd = tmp_path / "usr/lib/systemd/system"
+    usr_lib_systemd.mkdir(parents=True)
+    (usr_lib_systemd / "demo.service").write_text("[Unit]\n")
+    (tmp_path / "lib").symlink_to("/usr/lib")
+
+    ctx = SystemContext(tmp_path)
+    assert ctx.path_exists("/bin/sh") is True
+    assert ctx.is_symlink("/bin/sh") is True
+    assert ctx.readlink("/bin/sh") == "/usr/bin/bash"
+    assert ctx.read_file("/bin/sh") == "guest-bash"
+    assert ctx.list_directory("/lib/systemd/system") == ["demo.service"]
+
+
+def test_chained_absolute_symlinks_executable_alternatives(tmp_path):
+    usr_bin = tmp_path / "usr/bin"
+    etc_alt = tmp_path / "etc/alternatives"
+    usr_bin.mkdir(parents=True)
+    etc_alt.mkdir(parents=True)
+
+    (usr_bin / "vim.basic").write_text("vim-binary")
+    (etc_alt / "vim").symlink_to("/usr/bin/vim.basic")
+    (usr_bin / "vim").symlink_to("/etc/alternatives/vim")
+
+    ctx = SystemContext(tmp_path)
+    found = ctx.find_executable_path("vim")
+    assert found is not None
+    assert found.endswith("/usr/bin/vim")
+    assert ctx.read_file("/usr/bin/vim") == "vim-binary"
+
+
+def test_config_reader_follows_symlinked_directory_inside_root(tmp_path):
+    share_dir = tmp_path / "usr/share/app.d"
+    share_dir.mkdir(parents=True)
+    (share_dir / "10-base.conf").write_text("PORT=8080\n")
+
+    etc = tmp_path / "etc"
+    etc.mkdir(parents=True)
+    (etc / "app.d").symlink_to("/usr/share/app.d")
+
+    ctx = SystemContext(tmp_path)
+    reader = ConfigReader(ctx, parse_kv)
+    assert reader.read_config("/etc/app.d") == {"PORT": 8080}
+
+
+def test_symlink_loop_handled_safely(tmp_path):
+    (tmp_path / "a").symlink_to("/b")
+    (tmp_path / "b").symlink_to("/a")
+
+    ctx = SystemContext(tmp_path)
+    assert ctx.is_symlink("/a") is True
+    assert ctx.path_exists("/a") is False
+    assert ctx.list_directory("/a") == []
+    with pytest.raises(OSError) as exc_info:
+        ctx.read_file("/a")
+    assert exc_info.value.errno == errno.ELOOP
+
+
+def test_open_sqlite_through_absolute_symlink_dir(tmp_path):
+    import sqlite3
+
+    sysimage_rpm = tmp_path / "usr/lib/sysimage/rpm"
+    sysimage_rpm.mkdir(parents=True)
+    db_file = sysimage_rpm / "rpmdb.sqlite"
+    conn = sqlite3.connect(db_file)
+    conn.execute("CREATE TABLE pkgs (name TEXT)")
+    conn.execute("INSERT INTO pkgs VALUES ('chrony')")
+    conn.commit()
+    conn.close()
+
+    var_lib = tmp_path / "var/lib"
+    var_lib.mkdir(parents=True)
+    (var_lib / "rpm").symlink_to("/usr/lib/sysimage/rpm")
+
+    ctx = SystemContext(tmp_path)
+    with ctx.open_sqlite("/var/lib/rpm/rpmdb.sqlite") as read_conn:
+        assert read_conn.execute("SELECT name FROM pkgs").fetchall() == [("chrony",)]
