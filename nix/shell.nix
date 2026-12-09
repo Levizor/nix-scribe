@@ -24,6 +24,9 @@
       nixScribeEval = pkgs.writeShellScriptBin "nix-scribe-eval" ''
         exec ${virtualenv}/bin/python -m nix_scribe.tools.eval "$@"
       '';
+      nixScribeRank = pkgs.writeShellScriptBin "nix-scribe-rank" ''
+        exec ${virtualenv}/bin/python -m nix_scribe.tools.rank "$@"
+      '';
     in
     {
       devShells.default = pkgs.mkShell {
@@ -32,6 +35,7 @@
           nixScribeGen
           nixScribeProbe
           nixScribeEval
+          nixScribeRank
           zstd
           uv
           act
