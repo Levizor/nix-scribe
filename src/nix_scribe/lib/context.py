@@ -1,11 +1,15 @@
 from __future__ import annotations
 
+import errno
 import logging
 import os
 import platform
+import posixpath
 import shutil
 import sqlite3
+import stat
 import subprocess
+from collections import deque
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -31,6 +35,8 @@ COMMON_TARGET_BINARIES_PATHS = [
     "/sbin",
     "/usr/local/bin",
 ]
+
+MAX_SYMLINK_DEPTH = 40
 
 
 class ElevationRequest(Exception):
@@ -147,10 +153,65 @@ class SystemContext:
 
     def root_path(self, path: str) -> Path:
         """
-        Return a path relative to the input root.
-        Required to use on paths when running custom commands.
+        Return a path lexically anchored inside self.root without escaping above it.
         """
-        return Path(os.path.normpath(f"{self.root}/{path}"))
+        rel = posixpath.normpath("/" + path).lstrip("/")
+        return self.root / rel if rel else self.root
+
+    def resolve_path(self, path: str, *, follow_final: bool = True) -> Path:
+        """Resolves a guest path inside self.root, confining all symlinks to self.root."""
+        if self.root == Path("/"):
+            return self.root_path(path)
+
+        normalized = posixpath.normpath("/" + path)
+        remaining = deque(part for part in normalized.split("/") if part)
+        resolved_parts: list[str] = []
+        symlinks_followed = 0
+
+        while remaining:
+            part = remaining.popleft()
+            if part in ("", "."):
+                continue
+            if part == "..":
+                if resolved_parts:
+                    resolved_parts.pop()
+                continue
+
+            is_last = not remaining
+            candidate_parts = [*resolved_parts, part]
+            if is_last and not follow_final:
+                resolved_parts = candidate_parts
+                break
+
+            candidate_path = self.root.joinpath(*candidate_parts)
+            try:
+                st = os.lstat(candidate_path)
+            except (FileNotFoundError, NotADirectoryError, PermissionError):
+                resolved_parts = [*candidate_parts, *remaining]
+                break
+
+            if stat.S_ISLNK(st.st_mode):
+                symlinks_followed += 1
+                if symlinks_followed > MAX_SYMLINK_DEPTH:
+                    raise OSError(
+                        errno.ELOOP,
+                        "Too many levels of symbolic links",
+                        path,
+                    )
+                try:
+                    target = os.readlink(candidate_path)
+                except OSError:
+                    resolved_parts = [*candidate_parts, *remaining]
+                    break
+
+                target_parts = [p for p in target.split("/") if p]
+                if target.startswith("/"):
+                    resolved_parts = []
+                remaining.extendleft(reversed(target_parts))
+            else:
+                resolved_parts = candidate_parts
+
+        return self.root.joinpath(*resolved_parts) if resolved_parts else self.root
 
     def _privileged_test(self, rpath: Path, flag: str) -> bool:
         try:
@@ -160,8 +221,8 @@ class SystemContext:
             return False
 
     def path_exists(self, path: str | Path) -> bool:
-        rpath = self.root_path(path) if isinstance(path, str) else path
         try:
+            rpath = self.resolve_path(path) if isinstance(path, str) else path
             return self._with_elevation(
                 str(path),
                 unprivileged=lambda: rpath.stat() is not None,
@@ -169,10 +230,18 @@ class SystemContext:
             )
         except (FileNotFoundError, NotADirectoryError):
             return False
+        except OSError as e:
+            if e.errno == errno.ELOOP:
+                return False
+            raise
 
     def is_symlink(self, path: str | Path) -> bool:
-        rpath = self.root_path(path) if isinstance(path, str) else path
         try:
+            rpath = (
+                self.resolve_path(path, follow_final=False)
+                if isinstance(path, str)
+                else path
+            )
             return self._with_elevation(
                 str(path),
                 unprivileged=lambda: rpath.is_symlink(),
@@ -180,15 +249,19 @@ class SystemContext:
             )
         except (FileNotFoundError, NotADirectoryError):
             return False
+        except OSError as e:
+            if e.errno == errno.ELOOP:
+                return False
+            raise
 
     def find_executable_path(self, name: str) -> Optional[str]:
         if self.root == Path("/"):
             return shutil.which(name)
 
         for bin_dir in COMMON_TARGET_BINARIES_PATHS:
-            path = self.root_path(bin_dir + "/" + name)
-
-            if path.exists():
+            guest_path = f"{bin_dir}/{name}"
+            if self.path_exists(guest_path):
+                path = self.root_path(guest_path)
                 logger.debug(f"Found executable: {path}")
                 return str(path)
         logger.debug(f"Could not find an executable with the name: {name}")
@@ -237,7 +310,7 @@ class SystemContext:
         return self.use_sudo
 
     def read_file(self, path: str) -> str:
-        rpath = self.root_path(path)
+        rpath = self.resolve_path(path)
         return self._with_elevation(
             path,
             unprivileged=lambda: rpath.read_text(encoding="utf-8"),
@@ -247,7 +320,7 @@ class SystemContext:
         )
 
     def read_file_bytes(self, path: str) -> bytes:
-        rpath = self.root_path(path)
+        rpath = self.resolve_path(path)
         return self._with_elevation(
             path,
             unprivileged=lambda: rpath.read_bytes(),
@@ -255,8 +328,8 @@ class SystemContext:
         )
 
     def list_directory(self, path: str, full_paths: bool = False) -> list[str]:
-        rpath = self.root_path(path)
         try:
+            rpath = self.resolve_path(path)
             entries = self._with_elevation(
                 path,
                 unprivileged=lambda: sorted(os.listdir(rpath)),
@@ -268,6 +341,10 @@ class SystemContext:
             )
         except (FileNotFoundError, NotADirectoryError, RuntimeError):
             return []
+        except OSError as e:
+            if e.errno == errno.ELOOP:
+                return []
+            raise
 
         if full_paths:
             return [os.path.join(path, entry) for entry in entries]
@@ -282,8 +359,8 @@ class SystemContext:
         return result
 
     def _raw_readlink(self, path: str) -> str | None:
-        rpath = self.root_path(path)
         try:
+            rpath = self.resolve_path(path, follow_final=False)
             return self._with_elevation(
                 path,
                 unprivileged=lambda: os.readlink(rpath),
@@ -330,7 +407,7 @@ class SystemContext:
     @contextmanager
     def open_sqlite(self, path: str) -> Iterator[sqlite3.Connection]:
         """Opens a read-only SQLite database connection within the target root."""
-        rpath = self.root_path(path)
+        rpath = self.resolve_path(path)
         conn = sqlite3.connect(f"file:{rpath}?mode=ro", uri=True)
         try:
             yield conn
