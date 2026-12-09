@@ -1,0 +1,72 @@
+---
+name: add-module
+description: End-to-end checklist for implementing and verifying a single NixOS module contract and scanner in nix-scribe from a target option prefix or GitHub issue.
+---
+
+# Add Module Workflow
+
+Use this checklist when asked to implement a single `nix-scribe` module/scanner from a target NixOS option prefix (e.g. `services.chrony`, `time.timeZone`, `hardware.bluetooth`) or a `[Module]:` GitHub issue.
+
+*(Run commands directly inside the loaded project devShell; prefix with `direnv exec .` only if outside it.)*
+
+## Required Companion Skills
+
+Read these reference skills for code templates, detailed rules, and examples rather than guessing:
+- **Option & declaration lookup**: [nixos-options](../nixos-options/SKILL.md)
+- **Contract, `claims`, `Asset`, and scanner patterns**: [nix-module-scanner](../nix-module-scanner/SKILL.md)
+- **Unit (`tmp_path`), `meta`, and `nix_eval` test templates**: [module-testing](../module-testing/SKILL.md)
+
+## Step 1: Research Ground Truth (Never Guess)
+
+1. Follow [nixos-options](../nixos-options/SKILL.md): run `nix-scribe-gen <prefix> --inspect` and read the upstream NixOS declaration at `$NIX_SCRIBE_NIXPKGS_PATH/<declaration>` to verify exact option types, defaults, assertions, and generated config behavior.
+2. For package-backed modules, inspect cross-distro layouts:
+   ```bash
+   nix-scribe-probe <nixpkgs-pkg>
+   ```
+   Check `/etc/**` files and drop-in `.d/` dirs, systemd unit names + `Alias=` lines, binaries, default config previews, and `postinst`/`ucf`/`%ghost` hints (using `--ubuntu`/`--fedora`/`--arch`/`--aur` for split packages).
+3. Proactively use web search to check official upstream docs (man pages, Arch Wiki, Debian/Ubuntu/Fedora docs, NixOS manual) whenever config syntax, defaults, distro differences, or system-level behavior (e.g. `time`, `i18n`, `console`, `networking.firewall`) are not 100% clear from local tools alone.
+
+## Step 2: Implement Contract and Scanner
+
+Follow [nix-module-scanner](../nix-module-scanner/SKILL.md) for templates and rules:
+1. Scaffold the contract from `options.json`:
+   ```bash
+   nix-scribe-gen <prefix> -o src/nix_scribe/modules/nixos/<category>/<name>.py
+   ```
+2. Trim the contract to the scanner-populated options (slim-contract convention), add verified `claims={...}` (from upstream declaration + `pkgmap` cross-check + `pytest -m meta`), and declare `arguments={...}` on any raw Nix expressions.
+3. Add a reusable parser in `src/nix_scribe/lib/parsers/<name>.py` (+ `tests/lib/test_<name>_parser.py`) if a new config format is needed.
+4. Implement the pure-filesystem `Scanner` in `src/nix_scribe/scanners/<category>/<name>.py` using `SystemContext` and `ConfigReader`, returning `None` when unconfigured.
+
+## Step 3: Write Unit and NixOS Evaluation Tests
+
+Follow [module-testing](../module-testing/SKILL.md) for templates and rules:
+1. Add `tmp_path`-backed unit tests in `tests/scanners/test_<name>.py` (empty root -> `None`, realistic fixtures based on `nix-scribe-probe` / upstream docs, edge cases, `resolve_claims()`, `emit_config()`). Build real files, binaries, and systemd unit symlinks in `tmp_path` instead of mocking `SystemContext`.
+2. Add a `@pytest.mark.nix_eval` test using `assert_nix_evaluates` to verify the scanner's rendered output evaluates cleanly against real NixOS `eval-config.nix`.
+
+## Step 4: Run All Verification Gates
+
+Every gate must pass with clean empirical output before finishing:
+
+```bash
+ruff check --fix
+ruff format
+ruff check
+ruff format --check
+pytest
+NIX_SCRIBE_META_MODULES=src/nix_scribe/modules/nixos/<category>/<name>.py pytest -m meta -v
+pytest tests/scanners/test_<name>.py -m nix_eval -v
+```
+
+If testing against a local extracted root under `./test-root/`, also run:
+```bash
+nix-scribe ./test-root/<distro> -o /tmp/eval-check --confirm
+nix-scribe-eval /tmp/eval-check
+```
+
+## Step 5: Handoff Summary
+
+Report concisely:
+- Contract path, scanner path, and mapped NixOS options
+- Distro paths/units verified (from `nix-scribe-probe`, nixpkgs source, and/or upstream docs)
+- Exact verification results for `ruff`, `pytest`, `pytest -m meta`, and `pytest -m nix_eval`
+- Any deliberate omissions or NixOS edge cases found during research
