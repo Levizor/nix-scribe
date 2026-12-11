@@ -1,5 +1,5 @@
 import os
-from types import FunctionType
+from collections.abc import Callable
 from typing import Any
 
 from deepmerge import always_merger
@@ -51,27 +51,48 @@ def normalize_value(value: Any) -> bool | int | float | str | None:
 
 
 class ConfigReader:
-    def __init__(self, system_context: SystemContext, parse_function: FunctionType):
+    def __init__(
+        self,
+        system_context: SystemContext,
+        parse_function: Callable[[str], dict[str, Any]],
+        *,
+        normalize: bool = True,
+        suffix: str | None = None,
+    ):
         self.context = system_context
         self.parse = parse_function
+        self.normalize = normalize
+        self.suffix = suffix
+
+    def _finalize(self, data: dict[str, Any]) -> dict[str, Any]:
+        return normalize_config(data) if self.normalize else data
 
     def read_config(self, path: str) -> dict:
-        """
-        Reads a configuration file or all files within a directory and parses them.
-        Returns a merged dictionary of the parsed configurations.
+        """Reads a config file or merges matching files from a directory.
+
+        When ``path`` is a directory, entries are merged in lexicographical order,
+        filtered by ``suffix`` when set, and subdirectories or broken symlinks are
+        skipped. Results are passed through ``normalize_config`` unless
+        ``normalize=False``.
         """
         rpath = self.context.resolve_path(path)
         if not os.path.isdir(rpath):
-            return normalize_config(self.parse(self.context.read_file(path)))
+            return self._finalize(self.parse(self.context.read_file(path)))
 
-        dir_files = self.context.read_directory_files(path)
-        configs = [self.parse(file) for file in dir_files]
-        merged = {}
-
-        for config in configs:
+        merged: dict[str, Any] = {}
+        for filename in self.context.list_directory(path):
+            if self.suffix is not None and not filename.endswith(self.suffix):
+                continue
+            file_path = os.path.join(path, filename)
+            # list_directory includes dangling symlinks (e.g. systemd /dev/null masks).
+            if not self.context.path_exists(file_path):
+                continue
+            if os.path.isdir(self.context.resolve_path(file_path)):
+                continue
+            config = self.parse(self.context.read_file(file_path))
             always_merger.merge(merged, config)
 
-        return normalize_config(merged)
+        return self._finalize(merged)
 
     def read_merge_configs_from_paths_list(self, paths: list[str]) -> dict:
         """
