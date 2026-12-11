@@ -1,5 +1,48 @@
 # Changelog
 
+## [0.2.0](https://github.com/Levizor/nix-scribe/compare/v0.1.0...v0.2.0) (2026-12-11)
+
+
+### Features
+
+* **console:** add console module contract and scanner ([#204](https://github.com/Levizor/nix-scribe/issues/204)) ([ea4b955](https://github.com/Levizor/nix-scribe/commit/ea4b9550e30278bf50e24787c5612058f2762998))
+* **environment:** add environment.variables module contract and scanner ([#206](https://github.com/Levizor/nix-scribe/issues/206)) ([1bc036b](https://github.com/Levizor/nix-scribe/commit/1bc036bc2029b8c67c1f16a37b3d0a7e427bdb2b))
+* **export:** add FlakeExporter backend and LambdaNode AST support ([#192](https://github.com/Levizor/nix-scribe/issues/192)) ([3305d3f](https://github.com/Levizor/nix-scribe/commit/3305d3fd51b0e77807d97f703418ca955f1a2ec0))
+* **export:** add FlakePartsExporter and custom exporter library support ([#193](https://github.com/Levizor/nix-scribe/issues/193)) ([0fb831c](https://github.com/Levizor/nix-scribe/commit/0fb831c9319048f1c0ed10eff220e4d13a5fedab))
+* **export:** add Nix AST, NixAttrFolder, and pure NixRenderer ([#190](https://github.com/Levizor/nix-scribe/issues/190)) ([c32d3b7](https://github.com/Levizor/nix-scribe/commit/c32d3b7e4b2e89936cb99dc4d0a5f6444c27bd29))
+* **i18n:** add i18n module contract and scanner ([#203](https://github.com/Levizor/nix-scribe/issues/203)) ([fca1d18](https://github.com/Levizor/nix-scribe/commit/fca1d1875980d1a271107971d94568b865c6c896))
+* **logging:** add trace logging to context, systemctl, and package resolution ([#143](https://github.com/Levizor/nix-scribe/issues/143)) ([f02565d](https://github.com/Levizor/nix-scribe/commit/f02565d68f53b72c5a57c1beff38e1dfea146089))
+* **logging:** route file logging to output directory and clean plain-text log format ([#142](https://github.com/Levizor/nix-scribe/issues/142)) ([61ff996](https://github.com/Levizor/nix-scribe/commit/61ff996f091fcb987daa0a353860b073dd7fd4e2))
+* **modules:** align desktop manager package claims with upstream closures ([#131](https://github.com/Levizor/nix-scribe/issues/131)) ([#137](https://github.com/Levizor/nix-scribe/issues/137)) ([5c7678b](https://github.com/Levizor/nix-scribe/commit/5c7678b464bee904adc2b57f477454dfd95411ae))
+* **modules:** append package claims to specialized modules ([#125](https://github.com/Levizor/nix-scribe/issues/125)) ([a80d143](https://github.com/Levizor/nix-scribe/commit/a80d14306e9ec544ce96cc2f3d62b579e35fd8e8))
+* **nix:** generalize container test root setup for any distribution image ([#136](https://github.com/Levizor/nix-scribe/issues/136)) ([5b73d6d](https://github.com/Levizor/nix-scribe/commit/5b73d6d981c6e1e35ba6c7ffecfd508b7e31e3f5))
+* **packages:** delegate repository fallback to pkgmap and restore versioned dnf detection ([#132](https://github.com/Levizor/nix-scribe/issues/132)) ([#134](https://github.com/Levizor/nix-scribe/issues/134)) ([53d043e](https://github.com/Levizor/nix-scribe/commit/53d043e399bfabd02a56abb78a0b827f75be961c))
+* **packages:** implement Arch Linux PacmanManager and parser ([#93](https://github.com/Levizor/nix-scribe/issues/93)) ([#127](https://github.com/Levizor/nix-scribe/issues/127)) ([3da8816](https://github.com/Levizor/nix-scribe/commit/3da88163634637b46720c522095a9440f4efb4a7))
+* **packages:** implement Fedora DnfManager ([#128](https://github.com/Levizor/nix-scribe/issues/128)) ([#130](https://github.com/Levizor/nix-scribe/issues/130)) ([4b56720](https://github.com/Levizor/nix-scribe/commit/4b567201735ae7557b030cf5d3a5b11a4bdea423))
+* parse pacman log to distinguish preinstalled and explicit packages ([#133](https://github.com/Levizor/nix-scribe/issues/133)) ([#135](https://github.com/Levizor/nix-scribe/issues/135)) ([623a5a2](https://github.com/Levizor/nix-scribe/commit/623a5a26aaded930c0f6c180ff6315b3fd709bc5))
+* **programs:** add openssh client module ([#20](https://github.com/Levizor/nix-scribe/issues/20)) ([#89](https://github.com/Levizor/nix-scribe/issues/89)) ([d47a78a](https://github.com/Levizor/nix-scribe/commit/d47a78ae3e9ca6bc58a92943cee3972b2ef29370))
+* **time:** add time module contract and scanner ([#200](https://github.com/Levizor/nix-scribe/issues/200)) ([d5842bc](https://github.com/Levizor/nix-scribe/commit/d5842bc0a9202cab80584c03d13827f621325357))
+* **tools:** add nix-scribe-probe multi-distro package archive inspector ([#195](https://github.com/Levizor/nix-scribe/issues/195)) ([24b18d2](https://github.com/Levizor/nix-scribe/commit/24b18d282166e2f7f07c5820c50fe2320c460bfc))
+* **tools:** add NixModule codegen tool from nixpkgs options.json ([#175](https://github.com/Levizor/nix-scribe/issues/175)) ([a55af56](https://github.com/Levizor/nix-scribe/commit/a55af5663832818830439aebf669af5d0274f772))
+* **tools:** add option metadata and declaration inspection to nix-scribe-gen ([#194](https://github.com/Levizor/nix-scribe/issues/194)) ([dada79f](https://github.com/Levizor/nix-scribe/commit/dada79f2c41acd05bbd3981a0a5c44a1c4d46dc1))
+* **ui:** add Rich end-of-run summary panel and IR export artifact ([#147](https://github.com/Levizor/nix-scribe/issues/147)) ([504e818](https://github.com/Levizor/nix-scribe/commit/504e81824ea7e4917fd58f80c0dec712d279c565))
+* **ui:** redesign console UX with in-place Rich progress and dynamic status ([#145](https://github.com/Levizor/nix-scribe/issues/145)) ([7d65b27](https://github.com/Levizor/nix-scribe/commit/7d65b27de4f8677f39b9dec3f0dffcf24b4a37f3)), closes [#140](https://github.com/Levizor/nix-scribe/issues/140)
+
+
+### Bug Fixes
+
+* **arguments, logger:** handle unwritable output directory and overwrite log file ([#149](https://github.com/Levizor/nix-scribe/issues/149)) ([e3212a0](https://github.com/Levizor/nix-scribe/commit/e3212a0051a1ed577f54e9fdf7636827dfbb80bb))
+* **context:** confine symlink resolution inside target root ([#202](https://github.com/Levizor/nix-scribe/issues/202)) ([c7564e7](https://github.com/Levizor/nix-scribe/commit/c7564e716b6b1fef0df91f2c701c1903d5f92d64))
+* **modules:** align networking.enableIPv6 and remove obsolete gdm.wayland option ([#174](https://github.com/Levizor/nix-scribe/issues/174)) ([9f11ebd](https://github.com/Levizor/nix-scribe/commit/9f11ebdebd07c795b1ca63feee281c61ff31e8b1))
+* **pam:** omit unconfigured per-service PAM boolean options ([#189](https://github.com/Levizor/nix-scribe/issues/189)) ([e8d1845](https://github.com/Levizor/nix-scribe/commit/e8d18457faebe1d3b3225ef7c20e17fe610c7da3))
+* **summary:** build generated artifacts tree from actual written files ([#172](https://github.com/Levizor/nix-scribe/issues/172)) ([d002d35](https://github.com/Levizor/nix-scribe/commit/d002d35be2420c2d194ba42cef8626cb1efb32da)), closes [#169](https://github.com/Levizor/nix-scribe/issues/169)
+
+
+### Documentation
+
+* **agents:** enforce parser purity, ban host probing, document top-level layout ([#201](https://github.com/Levizor/nix-scribe/issues/201)) ([4b4db78](https://github.com/Levizor/nix-scribe/commit/4b4db7825299b5c64a546a07dff87b55b36c503b))
+* **agents:** replace scanner-mapper skill, refresh skills, and add add-module workflow ([#197](https://github.com/Levizor/nix-scribe/issues/197)) ([d040e10](https://github.com/Levizor/nix-scribe/commit/d040e104b6ff12162dc8ba80a69a6f1790739b2a))
+
 ## [0.1.0](https://github.com/Levizor/nix-scribe/compare/v0.1.0...v0.1.0) (2026-10-19)
 
 
