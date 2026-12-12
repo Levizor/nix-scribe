@@ -1,3 +1,4 @@
+import logging
 import os
 from collections.abc import Callable
 from typing import Any
@@ -5,6 +6,8 @@ from typing import Any
 from deepmerge import always_merger
 
 from nix_scribe.lib.context import SystemContext
+
+logger = logging.getLogger(__name__)
 
 
 def normalize_config(config: dict[str, Any]) -> dict[str, Any]:
@@ -67,17 +70,31 @@ class ConfigReader:
     def _finalize(self, data: dict[str, Any]) -> dict[str, Any]:
         return normalize_config(data) if self.normalize else data
 
+    def _read_and_parse(self, path: str) -> dict[str, Any] | None:
+        try:
+            content = self.context.read_file(path)
+        except (OSError, UnicodeDecodeError) as e:
+            logger.warning("Failed to read %s: %s", path, e)
+            return None
+        return self.parse(content)
+
     def read_config(self, path: str) -> dict:
         """Reads a config file or merges matching files from a directory.
 
         When ``path`` is a directory, entries are merged in lexicographical order,
-        filtered by ``suffix`` when set, and subdirectories or broken symlinks are
-        skipped. Results are passed through ``normalize_config`` unless
-        ``normalize=False``.
+        filtered by ``suffix`` when set, and subdirectories, broken symlinks, or
+        unreadable/non-UTF-8 files are skipped with a warning. Results are passed
+        through ``normalize_config`` unless ``normalize=False``.
         """
-        rpath = self.context.resolve_path(path)
+        try:
+            rpath = self.context.resolve_path(path)
+        except OSError as e:
+            logger.warning("Failed to resolve %s: %s", path, e)
+            return {}
+
         if not os.path.isdir(rpath):
-            return self._finalize(self.parse(self.context.read_file(path)))
+            parsed = self._read_and_parse(path)
+            return self._finalize(parsed) if parsed is not None else {}
 
         merged: dict[str, Any] = {}
         for filename in self.context.list_directory(path):
@@ -89,8 +106,9 @@ class ConfigReader:
                 continue
             if os.path.isdir(self.context.resolve_path(file_path)):
                 continue
-            config = self.parse(self.context.read_file(file_path))
-            always_merger.merge(merged, config)
+            config = self._read_and_parse(file_path)
+            if config is not None:
+                always_merger.merge(merged, config)
 
         return self._finalize(merged)
 
