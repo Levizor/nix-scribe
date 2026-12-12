@@ -19,6 +19,22 @@ key3 = value3
     }
 
 
+def test_parse_ini_percent_and_duplicate_keys():
+    content = """
+[Login]
+RuntimeDirectorySize=10%
+HandleLidSwitch=suspend
+HandleLidSwitch=ignore
+"""
+    result = parse_ini(content)
+    assert result == {
+        "Login": {
+            "RuntimeDirectorySize": "10%",
+            "HandleLidSwitch": "ignore",
+        }
+    }
+
+
 @pytest.mark.parametrize(
     ("val", "expected"),
     [

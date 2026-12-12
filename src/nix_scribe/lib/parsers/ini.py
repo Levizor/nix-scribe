@@ -7,7 +7,7 @@ def parse_ini(content: str, preserve_case: bool = True) -> dict[str, dict[str, s
     Parses INI configuration into a nested dictionary
     """
 
-    parser = configparser.ConfigParser()
+    parser = configparser.ConfigParser(interpolation=None, strict=False)
 
     if preserve_case:
         parser.optionxform = str
