@@ -21,8 +21,8 @@ def scan(context: SystemContext) -> Logind | None:
     reader = ConfigReader(context, parse_ini, suffix=".conf")
     try:
         config = reader.read_merge_configs_from_paths_list(LOGIND_PATHS)
-    except (OSError, UnicodeDecodeError, configparser.Error) as e:
-        logger.warning("Failed to read logind configuration: %s", e)
+    except configparser.Error as e:
+        logger.warning("Failed to parse logind configuration: %s", e)
         return None
 
     raw_login = config.get("Login")
