@@ -29,6 +29,7 @@ PKEXEC_PATHS = ["/usr/bin/pkexec", "/bin/pkexec", "/usr/sbin/pkexec"]
 
 DEFAULT_ADMIN_IDENTITIES = ["unix-group:wheel"]
 DEFAULT_EXTRA_ARGS = ["--no-debug", "--log-level=notice"]
+DEFAULT_EXPIRATION_SECONDS = 300
 
 
 def _is_masked(context: SystemContext) -> bool:
@@ -74,6 +75,8 @@ def _scan_settings(context: SystemContext) -> dict[str, Any]:
                 logger.warning(
                     "Ignoring invalid Polkitd.ExpirationSeconds value: %r", exp
                 )
+                del section_values["ExpirationSeconds"]
+            elif exp == DEFAULT_EXPIRATION_SECONDS:
                 del section_values["ExpirationSeconds"]
         if section_values:
             settings[section] = section_values

@@ -36,13 +36,12 @@ def parse_polkit_rules(content: str) -> dict[str, Any]:
             continue
 
         identities = _parse_static_string_list(match.group("items"))
-        if identities is None:
+        if not identities:
             continue
 
         remaining_parts.append(content[last_end : match.start()])
         last_end = match.end()
-        if identities:
-            admin_rules.append(identities)
+        admin_rules.append(identities)
 
     remaining_parts.append(content[last_end:])
     remaining = "".join(remaining_parts).strip()

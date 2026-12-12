@@ -217,6 +217,20 @@ def test_polkit_scanner_invalid_expiration_ignored(tmp_path: Path) -> None:
     assert mod.settings == {}
 
 
+def test_polkit_scanner_default_expiration_omitted(tmp_path: Path) -> None:
+    _install_vendor_unit(tmp_path)
+    polkit_dir = tmp_path / "etc/polkit-1"
+    polkit_dir.mkdir(parents=True)
+    (polkit_dir / "polkitd.conf").write_text(
+        "[Polkitd]\nExpirationSeconds=300\n", encoding="utf-8"
+    )
+
+    mod = polkit.scan(SystemContext(tmp_path))
+
+    assert mod is not None
+    assert mod.settings == {}
+
+
 def test_polkit_scanner_default_extra_args_omitted(tmp_path: Path) -> None:
     _install_vendor_unit(tmp_path)
     dropin_dir = tmp_path / "etc/systemd/system/polkit.service.d"

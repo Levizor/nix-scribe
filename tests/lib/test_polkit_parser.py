@@ -59,6 +59,16 @@ polkit.addAdminRule(function(action, subject) {
     assert "getAdminGroup()" in result["rules"][0]
 
 
+def test_parse_polkit_rules_empty_admin_list_preserved() -> None:
+    content = """\
+polkit.addAdminRule(function(action, subject) { return []; });
+"""
+    result = parse_polkit_rules(content)
+    assert result["admin_rules"] == []
+    assert len(result["rules"]) == 1
+    assert "return []" in result["rules"][0]
+
+
 def test_parse_polkit_rules_mixed_admin_and_custom_rules() -> None:
     content = """\
 polkit.addAdminRule(function(action, subject) {
