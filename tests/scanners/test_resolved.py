@@ -212,8 +212,13 @@ def test_resolved_scanner_dropin_precedence_and_suffix(tmp_path: Path) -> None:
         "DNS": ["9.9.9.9", "149.112.112.112"],
         "DNSSEC": False,
         "DNSOverTLS": True,
-        "FallbackDNS": [],
+        "FallbackDNS": "",
     }
+
+    cfg = emit_config(mod, source="services.resolved", prefix=mod.prefix)
+    fallback = cfg.get(("services", "resolved", "settings", "Resolve", "FallbackDNS"))
+    assert fallback is not None
+    assert fallback.value == ""
 
 
 def test_resolved_scanner_malformed_ini_still_enables(tmp_path: Path) -> None:
@@ -250,4 +255,5 @@ def test_resolved_evaluates_against_nixos(
 
     mod = resolved.scan(SystemContext(tmp_path))
     assert mod is not None
+    assert mod.settings_Resolve["FallbackDNS"] == ""
     assert assert_nix_evaluates(mod).ok

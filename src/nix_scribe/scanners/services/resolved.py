@@ -35,7 +35,8 @@ def _normalize_resolve_settings(raw: dict[str, Any]) -> dict[str, Any]:
     settings: dict[str, Any] = {}
     for key, value in raw.items():
         if key in LIST_OPTIONS:
-            settings[key] = str(value).split()
+            items = str(value).split()
+            settings[key] = items if items else ""
         elif key in BOOL_OPTIONS:
             parsed = parse_bool(value)
             settings[key] = parsed if parsed is not None else value
