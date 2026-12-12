@@ -1,0 +1,113 @@
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+
+from nix_scribe.export.renderer import NixRenderer
+from nix_scribe.lib.context import SystemContext
+from nix_scribe.lib.emitter import emit_config
+from nix_scribe.scanners.boot.sysctl import sysctl
+from nix_scribe.tools.eval import NixEvalResult
+
+MOCK_SYSCTL_CONF = """\
+# /etc/sysctl.conf
+vm.swappiness = 60
+net.ipv4.ip_forward = 1
+net.ipv6.conf.all.disable_ipv6 = 1
+net.core.rmem_max = 16777216
+"""
+
+MOCK_SYSCTL_DROPIN_10 = """\
+vm.swappiness = 10
+-net/ipv4/tcp_congestion_control = bbr
+net.ipv4.tcp_rmem = 4096 87380 6291456
+kernel.sched_rt_runtime_us = -1
+"""
+
+MOCK_SYSCTL_DROPIN_99 = """\
+net.ipv6.conf.default.disable_ipv6 = 1
+vm.dirty_ratio = 15
+"""
+
+
+def test_sysctl_scanner_empty(tmp_path: Path) -> None:
+    context = SystemContext(tmp_path)
+    assert sysctl.scan(context) is None
+
+
+def test_sysctl_scanner_only_ipv6_disable_returns_none(tmp_path: Path) -> None:
+    etc_dir = tmp_path / "etc"
+    etc_dir.mkdir(parents=True)
+    (etc_dir / "sysctl.conf").write_text(
+        "net.ipv6.conf.all.disable_ipv6 = 1\nnet.ipv6.conf.default.disable_ipv6 = 1\n",
+        encoding="utf-8",
+    )
+
+    assert sysctl.scan(SystemContext(tmp_path)) is None
+
+
+def test_sysctl_scanner_precedence_filtering_and_types(tmp_path: Path) -> None:
+    etc_dir = tmp_path / "etc"
+    sysctl_d = etc_dir / "sysctl.d"
+    sysctl_d.mkdir(parents=True)
+
+    (etc_dir / "sysctl.conf").write_text(MOCK_SYSCTL_CONF, encoding="utf-8")
+    (sysctl_d / "10-tuning.conf").write_text(MOCK_SYSCTL_DROPIN_10, encoding="utf-8")
+    (sysctl_d / "99-custom.conf").write_text(MOCK_SYSCTL_DROPIN_99, encoding="utf-8")
+    (sysctl_d / "README.txt").write_text("vm.swappiness = 99\n", encoding="utf-8")
+
+    mod = sysctl.scan(SystemContext(tmp_path))
+
+    assert mod is not None
+    assert mod.sysctl == {
+        "vm.swappiness": 10,
+        "net.ipv4.ip_forward": 1,
+        "net.core.rmem_max": 16777216,
+        "net.ipv4.tcp_congestion_control": "bbr",
+        "net.ipv4.tcp_rmem": "4096 87380 6291456",
+        "kernel.sched_rt_runtime_us": -1,
+        "vm.dirty_ratio": 15,
+    }
+    assert mod.resolve_claims() == set()
+
+    cfg = emit_config(mod, source="boot.sysctl", prefix=mod.prefix)
+    assert cfg.get(("boot", "kernel", "sysctl", "vm.swappiness")).value == 10
+    assert cfg.get(("boot", "kernel", "sysctl", "net.core.rmem_max")).value == 16777216
+    assert (
+        cfg.get(("boot", "kernel", "sysctl", "net.ipv4.tcp_congestion_control")).value
+        == "bbr"
+    )
+
+    rendered = NixRenderer().render_configuration(cfg)
+    assert '"vm.swappiness" = 10;' in rendered
+    assert '"net.ipv4.tcp_congestion_control" = "bbr";' in rendered
+
+
+def test_sysctl_scanner_keeps_float_like_values_as_strings(tmp_path: Path) -> None:
+    etc_dir = tmp_path / "etc"
+    etc_dir.mkdir(parents=True)
+    (etc_dir / "sysctl.conf").write_text("custom.version = 1.5\n", encoding="utf-8")
+
+    mod = sysctl.scan(SystemContext(tmp_path))
+
+    assert mod is not None
+    assert mod.sysctl == {"custom.version": "1.5"}
+    assert isinstance(mod.sysctl["custom.version"], str)
+
+
+@pytest.mark.nix_eval
+def test_sysctl_evaluates_against_nixos(
+    tmp_path: Path,
+    assert_nix_evaluates: Callable[..., NixEvalResult],
+) -> None:
+    etc_dir = tmp_path / "etc"
+    sysctl_d = etc_dir / "sysctl.d"
+    sysctl_d.mkdir(parents=True)
+
+    (etc_dir / "sysctl.conf").write_text(MOCK_SYSCTL_CONF, encoding="utf-8")
+    (sysctl_d / "10-tuning.conf").write_text(MOCK_SYSCTL_DROPIN_10, encoding="utf-8")
+    (sysctl_d / "99-custom.conf").write_text(MOCK_SYSCTL_DROPIN_99, encoding="utf-8")
+
+    mod = sysctl.scan(SystemContext(tmp_path))
+    assert mod is not None
+    assert assert_nix_evaluates(mod).ok
