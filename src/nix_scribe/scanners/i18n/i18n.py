@@ -64,11 +64,7 @@ def _read_locale_gen_entries(context: SystemContext) -> list[tuple[str, str]]:
 @i18n.scanner()
 def scan(context: SystemContext) -> I18n | None:
     reader = ConfigReader(context, parse_kv)
-    try:
-        locale_conf = reader.read_merge_configs_from_paths_list(LOCALE_CONF_PATHS)
-    except (OSError, UnicodeDecodeError) as e:
-        logger.warning("Failed to read locale config: %s", e)
-        locale_conf = {}
+    locale_conf = reader.read_merge_configs_from_paths_list(LOCALE_CONF_PATHS)
 
     default_locale: str | None = None
     raw_lang = locale_conf.get("LANG")

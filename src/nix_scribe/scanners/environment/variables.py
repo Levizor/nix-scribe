@@ -1,12 +1,8 @@
-import logging
-
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.environment import parse_environment
 from nix_scribe.lib.parsers.parser import ConfigReader
 from nix_scribe.lib.registry import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.environment.variables import EnvironmentVariables
-
-logger = logging.getLogger(__name__)
 
 variables = Scanner("environment.variables", phase=ScannerPhase.NORMAL)
 
@@ -103,11 +99,7 @@ def scan(context: SystemContext) -> EnvironmentVariables | None:
         normalize=False,
         suffix=".conf",
     )
-    try:
-        raw_vars = reader.read_merge_configs_from_paths_list(ENVIRONMENT_PATHS)
-    except (OSError, UnicodeDecodeError) as e:
-        logger.warning("Failed to read environment configuration: %s", e)
-        return None
+    raw_vars = reader.read_merge_configs_from_paths_list(ENVIRONMENT_PATHS)
 
     filtered = {
         key: str(val)

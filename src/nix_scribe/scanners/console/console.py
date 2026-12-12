@@ -62,12 +62,7 @@ def _normalize_font(value: str) -> str:
 
 
 def _read_kv_paths(context: SystemContext, paths: list[str]) -> dict:
-    reader = ConfigReader(context, parse_kv)
-    try:
-        return reader.read_merge_configs_from_paths_list(paths)
-    except (OSError, UnicodeDecodeError) as e:
-        logger.warning("Failed to read %s: %s", paths, e)
-        return {}
+    return ConfigReader(context, parse_kv).read_merge_configs_from_paths_list(paths)
 
 
 def _detect_keymap(
