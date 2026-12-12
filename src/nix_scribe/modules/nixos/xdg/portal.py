@@ -1,0 +1,17 @@
+from typing import Any
+
+from nix_scribe.lib.nix_module import NixModule, option
+
+
+class XdgPortal(
+    NixModule,
+    prefix="xdg.portal",
+    claims={"xdg-desktop-portal", "xdg-utils"},
+):
+    """XDG desktop portal NixOS configuration."""
+
+    enable: bool = option()
+    config: dict[str, dict[str, list[str]]] = option()
+    extraPortals: list[Any] = option(arguments={"pkgs"})
+    wlr_enable: bool = option("wlr.enable", claims={"xdg-desktop-portal-wlr"})
+    wlr_settings: dict[str, Any] = option("wlr.settings")
