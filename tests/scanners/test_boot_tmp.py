@@ -36,10 +36,21 @@ def test_boot_tmp_scanner_empty(tmp_path: Path) -> None:
     assert boot_tmp.scan(SystemContext(tmp_path)) is None
 
 
+def test_boot_tmp_vendor_tmp_mount_not_wanted_returns_none(tmp_path: Path) -> None:
+    unit_dir = tmp_path / "usr" / "lib" / "systemd" / "system"
+    unit_dir.mkdir(parents=True)
+    (unit_dir / "tmp.mount").write_text(VENDOR_TMP_MOUNT, encoding="utf-8")
+
+    assert boot_tmp.scan(SystemContext(tmp_path)) is None
+
+
 def test_boot_tmp_vendor_tmp_mount_defaults(tmp_path: Path) -> None:
     unit_dir = tmp_path / "usr" / "lib" / "systemd" / "system"
     unit_dir.mkdir(parents=True)
     (unit_dir / "tmp.mount").write_text(VENDOR_TMP_MOUNT, encoding="utf-8")
+    wants_dir = unit_dir / "local-fs.target.wants"
+    wants_dir.mkdir()
+    (wants_dir / "tmp.mount").symlink_to("../tmp.mount")
 
     mod = boot_tmp.scan(SystemContext(tmp_path))
 
@@ -59,6 +70,9 @@ def test_boot_tmp_masked_in_etc_disables_tmpfs(tmp_path: Path) -> None:
     vendor_dir = tmp_path / "usr" / "lib" / "systemd" / "system"
     vendor_dir.mkdir(parents=True)
     (vendor_dir / "tmp.mount").write_text(VENDOR_TMP_MOUNT, encoding="utf-8")
+    wants_dir = vendor_dir / "local-fs.target.wants"
+    wants_dir.mkdir()
+    (wants_dir / "tmp.mount").symlink_to("../tmp.mount")
 
     etc_dir = tmp_path / "etc" / "systemd" / "system"
     etc_dir.mkdir(parents=True)
@@ -118,6 +132,9 @@ def test_boot_tmp_fstab_disk_mount_overrides_vendor_tmp_mount(tmp_path: Path) ->
     vendor_dir = tmp_path / "usr" / "lib" / "systemd" / "system"
     vendor_dir.mkdir(parents=True)
     (vendor_dir / "tmp.mount").write_text(VENDOR_TMP_MOUNT, encoding="utf-8")
+    wants_dir = vendor_dir / "local-fs.target.wants"
+    wants_dir.mkdir()
+    (wants_dir / "tmp.mount").symlink_to("../tmp.mount")
 
     etc_dir = tmp_path / "etc"
     etc_dir.mkdir(parents=True)
@@ -142,6 +159,9 @@ def test_boot_tmp_dropin_overrides_options(tmp_path: Path) -> None:
     vendor_dir = tmp_path / "usr" / "lib" / "systemd" / "system"
     vendor_dir.mkdir(parents=True)
     (vendor_dir / "tmp.mount").write_text(VENDOR_TMP_MOUNT, encoding="utf-8")
+    wants_dir = vendor_dir / "local-fs.target.wants"
+    wants_dir.mkdir()
+    (wants_dir / "tmp.mount").symlink_to("../tmp.mount")
 
     dropin_dir = tmp_path / "etc" / "systemd" / "system" / "tmp.mount.d"
     dropin_dir.mkdir(parents=True)
@@ -160,6 +180,63 @@ def test_boot_tmp_dropin_overrides_options(tmp_path: Path) -> None:
     assert mod.useTmpfs is True
     assert mod.tmpfsSize == "8G"
     assert mod.tmpfsHugeMemoryPages == "always"
+
+
+def test_boot_tmp_dropin_basename_masking(tmp_path: Path) -> None:
+    vendor_dir = tmp_path / "usr" / "lib" / "systemd" / "system"
+    vendor_dir.mkdir(parents=True)
+    (vendor_dir / "tmp.mount").write_text(VENDOR_TMP_MOUNT, encoding="utf-8")
+    wants_dir = vendor_dir / "local-fs.target.wants"
+    wants_dir.mkdir()
+    (wants_dir / "tmp.mount").symlink_to("../tmp.mount")
+
+    vendor_dropin = vendor_dir / "tmp.mount.d"
+    vendor_dropin.mkdir()
+    (vendor_dropin / "10-size.conf").write_text(
+        "[Mount]\nOptions=mode=1777,size=2G,huge=always\n",
+        encoding="utf-8",
+    )
+
+    etc_dropin = tmp_path / "etc" / "systemd" / "system" / "tmp.mount.d"
+    etc_dropin.mkdir(parents=True)
+    (etc_dropin / "10-size.conf").symlink_to("/dev/null")
+
+    mod = boot_tmp.scan(SystemContext(tmp_path))
+
+    assert mod is not None
+    assert mod.useTmpfs is True
+    assert mod.tmpfsSize is None
+    assert mod.tmpfsHugeMemoryPages is None
+
+
+def test_boot_tmp_dropin_lexicographic_order_across_dirs(tmp_path: Path) -> None:
+    vendor_dir = tmp_path / "usr" / "lib" / "systemd" / "system"
+    vendor_dir.mkdir(parents=True)
+    (vendor_dir / "tmp.mount").write_text(VENDOR_TMP_MOUNT, encoding="utf-8")
+    wants_dir = vendor_dir / "local-fs.target.wants"
+    wants_dir.mkdir()
+    (wants_dir / "tmp.mount").symlink_to("../tmp.mount")
+
+    etc_dropin = tmp_path / "etc" / "systemd" / "system" / "tmp.mount.d"
+    etc_dropin.mkdir(parents=True)
+    (etc_dropin / "10-size.conf").write_text(
+        "[Mount]\nOptions=mode=1777,size=2G,huge=always\n",
+        encoding="utf-8",
+    )
+
+    vendor_dropin = vendor_dir / "tmp.mount.d"
+    vendor_dropin.mkdir()
+    (vendor_dropin / "20-override.conf").write_text(
+        "[Mount]\nOptions=mode=1777,size=6G\n",
+        encoding="utf-8",
+    )
+
+    mod = boot_tmp.scan(SystemContext(tmp_path))
+
+    assert mod is not None
+    assert mod.useTmpfs is True
+    assert mod.tmpfsSize == "6G"
+    assert mod.tmpfsHugeMemoryPages is None
 
 
 def test_boot_tmp_invalid_huge_mode_ignored(tmp_path: Path) -> None:
@@ -240,6 +317,9 @@ def test_boot_tmp_evaluates_against_nixos(
     etc_dir = tmp_path / "etc" / "systemd" / "system"
     etc_dir.mkdir(parents=True)
     (etc_dir / "tmp.mount").write_text(CUSTOM_ETC_TMP_MOUNT, encoding="utf-8")
+    wants_dir = etc_dir / "local-fs.target.wants"
+    wants_dir.mkdir()
+    (wants_dir / "tmp.mount").symlink_to("../tmp.mount")
 
     tmpfiles_dir = tmp_path / "etc" / "tmpfiles.d"
     tmpfiles_dir.mkdir(parents=True)
