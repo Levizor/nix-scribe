@@ -1,4 +1,3 @@
-import configparser
 import logging
 import os
 from typing import Any
@@ -260,11 +259,7 @@ def scan(context: SystemContext) -> Avahi | None:
     mod = Avahi(enable=True)
 
     ini_reader = ConfigReader(context, parse_ini, normalize=False)
-    try:
-        raw_config = ini_reader.read_merge_configs_from_paths_list(AVAHI_CONFIG_PATHS)
-    except configparser.Error as e:
-        logger.warning("Failed to parse Avahi configuration: %s", e)
-        raw_config = {}
+    raw_config = ini_reader.read_merge_configs_from_paths_list(AVAHI_CONFIG_PATHS)
 
     if raw_config:
         settings, wide_area = _parse_avahi_settings(raw_config)
