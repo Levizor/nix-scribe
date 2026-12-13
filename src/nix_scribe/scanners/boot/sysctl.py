@@ -37,6 +37,9 @@ def scan(context: SystemContext) -> Sysctl | None:
 
     settings: dict[str, int | str] = {}
     for key, value in raw_config.items():
+        # Skip truthy IPv6 disable keys: the networking scanner maps them to
+        # networking.enableIPv6 = false, which already sets these sysctl keys
+        # in NixOS (emitting them here would duplicate or conflict with it).
         if key in IPV6_DISABLE_KEYS and is_truthy(value):
             continue
         settings[key] = _coerce_sysctl_value(value)
