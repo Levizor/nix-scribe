@@ -96,7 +96,8 @@ def _hosts_to_listen_options(hosts: list[Any]) -> list[str]:
             path = value[len("unix://") :]
             mapped = "/run/docker.sock" if path == "/var/run/docker.sock" else path
         elif value.startswith("tcp://"):
-            mapped = value[len("tcp://") :]
+            addr = value[len("tcp://") :]
+            mapped = addr.lstrip(":") if addr.startswith(":") else addr
         else:
             logger.warning("Ignoring unsupported docker host entry: %r", value)
             continue
@@ -108,6 +109,9 @@ def _hosts_to_listen_options(hosts: list[Any]) -> list[str]:
 
 @docker.scanner()
 def scan(context: SystemContext) -> Docker | None:
+    if not context.systemctl.exists(SERVICE_UNIT):
+        return None
+
     service_enabled = context.systemctl.is_enabled(SERVICE_UNIT)
     socket_enabled = _is_socket_enabled(context)
     if not service_enabled and not socket_enabled:

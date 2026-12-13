@@ -1,6 +1,7 @@
 import json
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -23,6 +24,7 @@ def _enable_docker_service(root: Path) -> None:
 def _enable_docker_socket(root: Path) -> None:
     unit_dir = root / "usr" / "lib" / "systemd" / "system"
     unit_dir.mkdir(parents=True, exist_ok=True)
+    (unit_dir / "docker.service").write_text("[Unit]\nDescription=Docker\n")
     (unit_dir / "docker.socket").write_text("[Unit]\nDescription=Docker Socket\n")
 
     wants_dir = root / "etc" / "systemd" / "system" / "sockets.target.wants"
@@ -30,7 +32,7 @@ def _enable_docker_socket(root: Path) -> None:
     (wants_dir / "docker.socket").symlink_to("/usr/lib/systemd/system/docker.socket")
 
 
-def _write_daemon_json(root: Path, data: dict) -> None:
+def _write_daemon_json(root: Path, data: dict[str, Any]) -> None:
     docker_dir = root / "etc" / "docker"
     docker_dir.mkdir(parents=True, exist_ok=True)
     (docker_dir / "daemon.json").write_text(json.dumps(data), encoding="utf-8")
@@ -85,6 +87,30 @@ def test_docker_scanner_masked_socket_returns_none(tmp_path: Path) -> None:
     (tmp_path / "etc" / "systemd" / "system" / "docker.socket").symlink_to("/dev/null")
 
     assert docker.scan(SystemContext(tmp_path)) is None
+
+
+def test_docker_scanner_masked_service_with_enabled_socket_returns_none(
+    tmp_path: Path,
+) -> None:
+    _enable_docker_socket(tmp_path)
+    (tmp_path / "etc" / "systemd" / "system" / "docker.service").symlink_to("/dev/null")
+
+    assert docker.scan(SystemContext(tmp_path)) is None
+
+
+def test_docker_scanner_bare_tcp_port_strips_leading_colon(tmp_path: Path) -> None:
+    _enable_docker_service(tmp_path)
+    _write_daemon_json(
+        tmp_path,
+        {
+            "hosts": ["fd://", "tcp://:2375"],
+        },
+    )
+
+    mod = docker.scan(SystemContext(tmp_path))
+
+    assert mod is not None
+    assert mod.listenOptions == ["/run/docker.sock", "2375"]
 
 
 def test_docker_scanner_full_daemon_json_mapping(tmp_path: Path) -> None:
