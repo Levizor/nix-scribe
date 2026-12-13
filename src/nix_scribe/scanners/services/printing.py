@@ -1,5 +1,4 @@
 import logging
-import os
 
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.cups import parse_cups_config
@@ -23,9 +22,6 @@ SOCKET_UNITS = [
 
 BROWSED_UNIT = "cups-browsed.service"
 
-SYSTEMD_ETC_DIR = "/etc/systemd/system"
-SOCKET_WANTS_DIR = "/etc/systemd/system/sockets.target.wants"
-
 CUPSD_CONF_PATHS = ["/etc/cups/cupsd.conf"]
 CUPS_FILES_CONF_PATHS = ["/etc/cups/cups-files.conf"]
 CLIENT_CONF_PATHS = ["/etc/cups/client.conf"]
@@ -40,32 +36,6 @@ DEFAULT_SNMP_LINES = (
     ["Address @LOCAL"],
     ["Address @LOCAL", "Community public"],
 )
-
-
-def _is_masked(context: SystemContext, path: str) -> bool:
-    if not context.is_symlink(path):
-        return False
-    target = context.readlink(path)
-    return bool(target and (target == "/dev/null" or target.endswith("/dev/null")))
-
-
-def _is_socket_enabled(context: SystemContext, socket_name: str) -> bool:
-    if _is_masked(context, f"{SYSTEMD_ETC_DIR}/{socket_name}"):
-        return False
-
-    link_path = f"{SOCKET_WANTS_DIR}/{socket_name}"
-    if context.is_symlink(link_path):
-        target = context.readlink(link_path)
-        if not target or target == "/dev/null" or target.endswith("/dev/null"):
-            return False
-        guest_target = (
-            target
-            if os.path.isabs(target)
-            else os.path.normpath(f"{SOCKET_WANTS_DIR}/{target}")
-        )
-        return context.path_exists(guest_target)
-
-    return context.path_exists(link_path)
 
 
 def _parse_cups_bool(value: str) -> bool | None:
@@ -92,7 +62,7 @@ def scan(context: SystemContext) -> Printing | None:
     service_enabled = any(context.systemctl.is_enabled(u) for u in SERVICE_UNITS)
     service_exists = any(context.systemctl.exists(u) for u in SERVICE_UNITS)
     socket_enabled = service_exists and any(
-        _is_socket_enabled(context, u) for u in SOCKET_UNITS
+        context.systemctl.is_enabled(u) for u in SOCKET_UNITS
     )
     if not service_enabled and not socket_enabled:
         return None
