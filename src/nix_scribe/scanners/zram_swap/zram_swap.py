@@ -53,11 +53,7 @@ def _parse_positive_int(raw: str, key: str) -> int | None:
 
 
 def _is_masked_or_broken(context: SystemContext, path: str) -> bool:
-    if context.is_symlink(path):
-        target = context.readlink(path, recursive=True)
-        if target == "/dev/null":
-            return True
-    return not context.path_exists(path)
+    return context.is_masked(path) or not context.path_exists(path)
 
 
 def _collect_zram_generator_dropins(context: SystemContext) -> list[str]:
