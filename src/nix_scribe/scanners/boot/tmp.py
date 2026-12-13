@@ -14,15 +14,7 @@ logger = logging.getLogger(__name__)
 
 boot_tmp = Scanner("boot.tmp", phase=ScannerPhase.NORMAL)
 
-SYSTEMD_SYSTEM_DIRS = [
-    "/etc/systemd/system",
-    "/usr/lib/systemd/system",
-    "/lib/systemd/system",
-]
-TMP_MOUNT_DEP_DIRS = (
-    "local-fs.target.wants",
-    "local-fs.target.requires",
-)
+TMP_MOUNT_UNIT = "tmp.mount"
 ETC_TMP_MOUNT = "/etc/systemd/system/tmp.mount"
 VENDOR_TMP_MOUNT_PATHS = [
     "/usr/lib/systemd/system/tmp.mount",
@@ -43,14 +35,6 @@ TMPFILES_DIRS = [
 DEFAULT_TMPFS_SIZE = "50%"
 DEFAULT_HUGE_PAGE_MODE = "never"
 VALID_HUGE_PAGE_MODES = frozenset({"never", "always", "within_size", "advise"})
-
-
-def _is_masked(context: SystemContext, path: str) -> bool:
-    if context.is_symlink(path):
-        target = context.readlink(path)
-        if target:
-            return target == "/dev/null" or target.endswith("/dev/null")
-    return False
 
 
 def _read_mount_unit(context: SystemContext, path: str) -> dict[str, Any]:
@@ -86,7 +70,7 @@ def _collect_shadowed_confs(
     paths: list[str] = []
     for filename in sorted(seen_files):
         file_path = seen_files[filename]
-        if _is_masked(context, file_path) or not context.path_exists(file_path):
+        if context.is_masked(file_path) or not context.path_exists(file_path):
             continue
         if os.path.isdir(context.resolve_path(file_path)):
             continue
@@ -94,20 +78,9 @@ def _collect_shadowed_confs(
     return paths
 
 
-def _is_tmp_mount_wanted(context: SystemContext) -> bool:
-    for dep_dir in TMP_MOUNT_DEP_DIRS:
-        for base in SYSTEMD_SYSTEM_DIRS:
-            link = f"{base}/{dep_dir}/tmp.mount"
-            if _is_masked(context, link):
-                break
-            if context.path_exists(link):
-                return True
-    return False
-
-
 def _resolve_tmp_mount(context: SystemContext) -> tuple[bool, str | None]:
     """Resolves whether /tmp is mounted as tmpfs and returns its raw mount options."""
-    if _is_masked(context, ETC_TMP_MOUNT):
+    if context.systemctl.is_masked(TMP_MOUNT_UNIT):
         return False, None
 
     use_tmpfs = False
@@ -118,7 +91,7 @@ def _resolve_tmp_mount(context: SystemContext) -> tuple[bool, str | None]:
     )
 
     if context.path_exists(ETC_TMP_MOUNT):
-        if not (_is_tmp_mount_wanted(context) or fstab_auto):
+        if not (context.systemctl.is_enabled(TMP_MOUNT_UNIT) or fstab_auto):
             return False, None
         unit = _read_mount_unit(context, ETC_TMP_MOUNT)
         mount = unit.get("Mount") if isinstance(unit, dict) else None
@@ -131,10 +104,8 @@ def _resolve_tmp_mount(context: SystemContext) -> tuple[bool, str | None]:
             return False, None
         use_tmpfs = True
         options_str = ",".join(fstab_entry.get("options", []))
-    elif _is_tmp_mount_wanted(context):
+    elif context.systemctl.is_enabled(TMP_MOUNT_UNIT):
         for vendor_path in VENDOR_TMP_MOUNT_PATHS:
-            if _is_masked(context, vendor_path):
-                return False, None
             if not context.path_exists(vendor_path):
                 continue
             unit = _read_mount_unit(context, vendor_path)
