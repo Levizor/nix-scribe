@@ -1,4 +1,3 @@
-import configparser
 import logging
 import re
 
@@ -85,11 +84,7 @@ def _scan_zram_generator(context: SystemContext) -> ZramSwap | None:
     active_paths.extend(_collect_zram_generator_dropins(context))
 
     reader = ConfigReader(context, parse_ini, normalize=False)
-    try:
-        config = reader.read_merge_configs_from_paths_list(active_paths)
-    except configparser.Error as e:
-        logger.warning("Failed to parse zram-generator configuration: %s", e)
-        return None
+    config = reader.read_merge_configs_from_paths_list(active_paths)
 
     swap_sections: list[tuple[int, dict[str, str]]] = []
     for name, section in config.items():
