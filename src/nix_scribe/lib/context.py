@@ -7,7 +7,7 @@ import platform
 import posixpath
 import shutil
 import sqlite3
-import stat
+import stat as stat_module
 import subprocess
 from collections import deque
 from collections.abc import Callable, Iterator
@@ -190,7 +190,7 @@ class SystemContext:
                 resolved_parts = [*candidate_parts, *remaining]
                 break
 
-            if stat.S_ISLNK(st.st_mode):
+            if stat_module.S_ISLNK(st.st_mode):
                 symlinks_followed += 1
                 if symlinks_followed > MAX_SYMLINK_DEPTH:
                     raise OSError(
@@ -264,6 +264,31 @@ class SystemContext:
             target is not None
             and posixpath.normpath("/" + target.lstrip("/")) == "/dev/null"
         )
+
+    def stat(self, path: str) -> os.stat_result | None:
+        try:
+            resolved = self.resolve_path(path)
+            return resolved.stat()
+        except OSError:
+            return None
+
+    def is_dir(self, path: str) -> bool:
+        try:
+            resolved = self.resolve_path(path)
+            return os.path.isdir(resolved)
+        except OSError:
+            return False
+
+    def is_file(self, path: str) -> bool:
+        try:
+            resolved = self.resolve_path(path)
+            return os.path.isfile(resolved)
+        except OSError:
+            return False
+
+    def is_setuid(self, path: str) -> bool:
+        st = self.stat(path)
+        return bool(st is not None and (st.st_mode & stat_module.S_ISUID))
 
     def find_executable_path(self, name: str) -> Optional[str]:
         if self.root == Path("/"):
