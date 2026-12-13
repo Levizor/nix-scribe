@@ -1,4 +1,3 @@
-import configparser
 import logging
 from typing import Any
 
@@ -18,18 +17,7 @@ INPUT_CONFIG_PATH = "/etc/bluetooth/input.conf"
 NETWORK_CONFIG_PATH = "/etc/bluetooth/network.conf"
 
 
-def _read_ini_config(
-    reader: ConfigReader, context: SystemContext, path: str
-) -> dict[str, dict[str, Any]]:
-    if not context.path_exists(path):
-        return {}
-
-    try:
-        raw = reader.read_config(path)
-    except configparser.Error as e:
-        logger.warning("Failed to parse %s: %s", path, e)
-        return {}
-
+def _non_empty_sections(raw: dict[str, Any]) -> dict[str, dict[str, Any]]:
     return {
         section: dict(options)
         for section, options in raw.items()
@@ -45,30 +33,33 @@ def scan(context: SystemContext) -> Bluetooth | None:
     reader = ConfigReader(context, parse_ini)
     mod = Bluetooth(enable=True)
 
-    main_settings = _read_ini_config(reader, context, MAIN_CONFIG_PATH)
-    policy = main_settings.get("Policy")
-    if isinstance(policy, dict) and "AutoEnable" in policy:
-        raw_auto_enable = policy.pop("AutoEnable")
-        parsed = parse_bool(raw_auto_enable)
-        if parsed is not None:
-            mod.powerOnBoot = parsed
-        else:
-            logger.warning(
-                "Ignoring invalid boolean value for Policy.AutoEnable: %r",
-                raw_auto_enable,
-            )
-        if not policy:
-            main_settings.pop("Policy")
+    if context.path_exists(MAIN_CONFIG_PATH):
+        main_settings = _non_empty_sections(reader.read_config(MAIN_CONFIG_PATH))
+        policy = main_settings.get("Policy")
+        if isinstance(policy, dict) and "AutoEnable" in policy:
+            raw_auto_enable = policy.pop("AutoEnable")
+            parsed = parse_bool(raw_auto_enable)
+            if parsed is not None:
+                mod.powerOnBoot = parsed
+            else:
+                logger.warning(
+                    "Ignoring invalid boolean value for Policy.AutoEnable: %r",
+                    raw_auto_enable,
+                )
+            if not policy:
+                main_settings.pop("Policy")
 
-    if main_settings:
-        mod.settings = main_settings
+        if main_settings:
+            mod.settings = main_settings
 
-    input_settings = _read_ini_config(reader, context, INPUT_CONFIG_PATH)
-    if input_settings:
-        mod.input = input_settings
+    if context.path_exists(INPUT_CONFIG_PATH):
+        input_settings = _non_empty_sections(reader.read_config(INPUT_CONFIG_PATH))
+        if input_settings:
+            mod.input = input_settings
 
-    network_settings = _read_ini_config(reader, context, NETWORK_CONFIG_PATH)
-    if network_settings:
-        mod.network = network_settings
+    if context.path_exists(NETWORK_CONFIG_PATH):
+        network_settings = _non_empty_sections(reader.read_config(NETWORK_CONFIG_PATH))
+        if network_settings:
+            mod.network = network_settings
 
     return mod
