@@ -136,6 +136,60 @@ def test_zram_swap_dropin_overrides_main_config(tmp_path: Path) -> None:
     assert mod.priority == 100
 
 
+def test_zram_swap_dropin_dev_null_masks_vendor_dropin(tmp_path: Path) -> None:
+    vendor_dropin_dir = tmp_path / "usr" / "lib" / "systemd" / "zram-generator.conf.d"
+    vendor_dropin_dir.mkdir(parents=True)
+    (vendor_dropin_dir / "10-zram.conf").write_text(
+        FEDORA_VENDOR_CONF, encoding="utf-8"
+    )
+
+    etc_dropin_dir = tmp_path / "etc" / "systemd" / "zram-generator.conf.d"
+    etc_dropin_dir.mkdir(parents=True)
+    (etc_dropin_dir / "10-zram.conf").symlink_to("/dev/null")
+
+    assert zram_swap.scan(SystemContext(tmp_path)) is None
+
+
+def test_zram_swap_dropin_cross_directory_basename_ordering(tmp_path: Path) -> None:
+    etc_dropin_dir = tmp_path / "etc" / "systemd" / "zram-generator.conf.d"
+    local_dropin_dir = (
+        tmp_path / "usr" / "local" / "lib" / "systemd" / "zram-generator.conf.d"
+    )
+    vendor_dropin_dir = tmp_path / "usr" / "lib" / "systemd" / "zram-generator.conf.d"
+    etc_dropin_dir.mkdir(parents=True)
+    local_dropin_dir.mkdir(parents=True)
+    vendor_dropin_dir.mkdir(parents=True)
+
+    (etc_dropin_dir / "10-early.conf").write_text(
+        "[zram0]\nzram-size = ram / 2\ncompression-algorithm = lz4\nswap-priority = 50\n",
+        encoding="utf-8",
+    )
+    (local_dropin_dir / "10-early.conf").write_text(
+        "[zram0]\ncompression-algorithm = lzo\nswap-priority = 10\n",
+        encoding="utf-8",
+    )
+    (local_dropin_dir / "15-mid.conf").write_text(
+        "[zram0]\nswap-priority = 75\n",
+        encoding="utf-8",
+    )
+    (vendor_dropin_dir / "15-mid.conf").write_text(
+        "[zram0]\nswap-priority = 25\n",
+        encoding="utf-8",
+    )
+    (vendor_dropin_dir / "20-late.conf").write_text(
+        "[zram0]\ncompression-algorithm = zstd\n",
+        encoding="utf-8",
+    )
+
+    mod = zram_swap.scan(SystemContext(tmp_path))
+
+    assert mod is not None
+    assert mod.enable is True
+    assert mod.memoryPercent == 50
+    assert mod.priority == 75
+    assert mod.algorithm == "zstd"
+
+
 def test_zram_swap_full_options(tmp_path: Path) -> None:
     etc_dir = tmp_path / "etc" / "systemd"
     etc_dir.mkdir(parents=True)
