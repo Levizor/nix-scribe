@@ -1,4 +1,3 @@
-import configparser
 import logging
 import os
 from typing import Any
@@ -54,13 +53,9 @@ def _is_masked(context: SystemContext, path: str) -> bool:
     return False
 
 
-def _read_mount_unit(context: SystemContext, path: str) -> dict[str, Any] | None:
+def _read_mount_unit(context: SystemContext, path: str) -> dict[str, Any]:
     reader = ConfigReader(context, parse_ini, normalize=False)
-    try:
-        return reader.read_config(path)
-    except configparser.Error as e:
-        logger.warning("Failed to parse mount unit %s: %s", path, e)
-        return None
+    return reader.read_config(path)
 
 
 def _read_tmp_fstab_entry(context: SystemContext) -> dict[str, Any] | None:
@@ -155,11 +150,7 @@ def _resolve_tmp_mount(context: SystemContext) -> tuple[bool, str | None]:
     dropin_paths = _collect_shadowed_confs(context, TMP_MOUNT_DROPIN_DIRS)
     if dropin_paths:
         dropin_reader = ConfigReader(context, parse_ini, normalize=False)
-        try:
-            dropins = dropin_reader.read_merge_configs_from_paths_list(dropin_paths)
-        except configparser.Error as e:
-            logger.warning("Failed to parse tmp.mount drop-ins: %s", e)
-            dropins = {}
+        dropins = dropin_reader.read_merge_configs_from_paths_list(dropin_paths)
 
         dropin_mount = dropins.get("Mount")
         if isinstance(dropin_mount, dict):
