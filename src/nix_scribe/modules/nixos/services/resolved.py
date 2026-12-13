@@ -8,3 +8,4 @@ class Resolved(NixModule, prefix="services.resolved"):
 
     enable: bool = option()
     settings_Resolve: dict[str, Any] = option("settings.Resolve")
+    dnsDelegates: dict[str, Any] = option()
