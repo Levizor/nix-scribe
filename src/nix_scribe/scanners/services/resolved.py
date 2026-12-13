@@ -89,7 +89,7 @@ def _scan_dns_delegates(context: SystemContext) -> dict[str, dict[str, Any]]:
             continue
         if not context.path_exists(file_path):
             continue
-        if os.path.isdir(context.resolve_path(file_path)):
+        if context.is_dir(file_path):
             continue
 
         try:

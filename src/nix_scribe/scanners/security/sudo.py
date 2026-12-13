@@ -68,19 +68,12 @@ def scan(context: SystemContext) -> Sudo | None:
         keepTerminfo=has_keep_terminfo,
     )
 
-    sudo_bin = None
     for bpath in ["/usr/bin/sudo", "/bin/sudo", "/usr/sbin/sudo"]:
-        if context.path_exists(bpath):
-            sudo_bin = context.resolve_path(bpath)
-            break
-
-    if sudo_bin:
-        try:
-            st = sudo_bin.stat()
+        st = context.stat(bpath)
+        if st is not None:
             if (st.st_mode & 0o001) == 0:
                 mod.execWheelOnly = True
-        except OSError:
-            pass
+            break
 
     raw_lines = parsed.get("raw_lines", [])
     extra_lines = [line for line in raw_lines if not _should_filter_line(line, mod)]

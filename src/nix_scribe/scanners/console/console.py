@@ -1,5 +1,4 @@
 import logging
-import os
 
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.kv import parse_kv
@@ -110,9 +109,8 @@ def _detect_early_setup(context: SystemContext) -> bool:
     for path in MKINITCPIO_PATHS:
         if not context.path_exists(path):
             continue
-        rpath = context.resolve_path(path)
         try:
-            if os.path.isdir(rpath):
+            if context.is_dir(path):
                 contents.extend(context.read_directory_files(path))
             else:
                 contents.append(context.read_file(path))

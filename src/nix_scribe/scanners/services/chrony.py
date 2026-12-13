@@ -97,7 +97,7 @@ def _read_include_pattern(
         file_path = os.path.normpath(os.path.join(parent, entry))
         if file_path in seen_files or not context.path_exists(file_path):
             continue
-        if os.path.isdir(context.resolve_path(file_path)):
+        if context.is_dir(file_path):
             continue
         seen_files.add(file_path)
         directives.extend(reader.read_config(file_path).get("directives", []))
