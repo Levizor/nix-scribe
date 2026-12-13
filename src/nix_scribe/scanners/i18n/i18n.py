@@ -1,5 +1,4 @@
 import logging
-import os
 
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.kv import parse_kv
@@ -49,9 +48,8 @@ def _read_locale_gen_entries(context: SystemContext) -> list[tuple[str, str]]:
     for path in LOCALE_GEN_PATHS:
         if not context.path_exists(path):
             continue
-        rpath = context.resolve_path(path)
         try:
-            if os.path.isdir(rpath):
+            if context.is_dir(path):
                 for content in context.read_directory_files(path):
                     entries.extend(parse_locale_gen(content))
             else:

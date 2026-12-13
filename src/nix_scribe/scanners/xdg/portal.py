@@ -52,7 +52,7 @@ def _detect_installed_portals(context: SystemContext) -> set[str]:
             entry_path = os.path.join(portals_dir, entry)
             if not context.path_exists(entry_path):
                 continue
-            if os.path.isdir(context.resolve_path(entry_path)):
+            if context.is_dir(entry_path):
                 continue
             stem = entry.removesuffix(PORTAL_FILE_SUFFIX)
             if stem in PORTAL_PACKAGES:
@@ -89,7 +89,7 @@ def _scan_portals_config(
         file_path = os.path.join(PORTAL_CONF_DIR, filename)
         if not context.path_exists(file_path):
             continue
-        if os.path.isdir(context.resolve_path(file_path)):
+        if context.is_dir(file_path):
             continue
 
         try:
@@ -117,9 +117,7 @@ def _scan_portals_config(
 
 
 def _has_wlr_config(context: SystemContext) -> bool:
-    return context.path_exists(WLR_CONFIG_PATH) and not os.path.isdir(
-        context.resolve_path(WLR_CONFIG_PATH)
-    )
+    return context.is_file(WLR_CONFIG_PATH)
 
 
 def _scan_wlr_settings(context: SystemContext) -> dict[str, Any]:
