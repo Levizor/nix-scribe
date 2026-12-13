@@ -76,15 +76,20 @@ class ConfigReader:
         except (OSError, UnicodeDecodeError) as e:
             logger.warning("Failed to read %s: %s", path, e)
             return None
-        return self.parse(content)
+        try:
+            return self.parse(content)
+        except Exception as e:
+            logger.warning("Failed to parse %s: %s", path, e)
+            return None
 
     def read_config(self, path: str) -> dict:
         """Reads a config file or merges matching files from a directory.
 
         When ``path`` is a directory, entries are merged in lexicographical order,
         filtered by ``suffix`` when set, and subdirectories, broken symlinks, or
-        unreadable/non-UTF-8 files are skipped with a warning. Results are passed
-        through ``normalize_config`` unless ``normalize=False``.
+        unreadable/non-UTF-8/unparseable files are skipped with a warning.
+        Unparseable single files are also skipped with a warning and return ``{}``.
+        Results are passed through ``normalize_config`` unless ``normalize=False``.
         """
         try:
             rpath = self.context.resolve_path(path)
