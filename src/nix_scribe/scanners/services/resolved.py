@@ -85,7 +85,7 @@ def _scan_dns_delegates(context: SystemContext) -> dict[str, dict[str, Any]]:
             continue
 
         file_path = os.path.join(DNS_DELEGATE_DIR, filename)
-        if context.readlink(file_path, recursive=True) == "/dev/null":
+        if context.is_masked(file_path):
             continue
         if not context.path_exists(file_path):
             continue
