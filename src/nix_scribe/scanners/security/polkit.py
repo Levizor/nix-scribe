@@ -1,6 +1,5 @@
 import logging
 import shlex
-import stat
 from typing import Any
 
 from nix_scribe.lib.context import SystemContext
@@ -29,19 +28,6 @@ PKEXEC_PATHS = ["/usr/bin/pkexec", "/bin/pkexec", "/usr/sbin/pkexec"]
 DEFAULT_ADMIN_IDENTITIES = ["unix-group:wheel"]
 DEFAULT_EXTRA_ARGS = ["--no-debug", "--log-level=notice"]
 DEFAULT_EXPIRATION_SECONDS = 300
-
-
-def _has_setuid_pkexec(context: SystemContext) -> bool:
-    for path in PKEXEC_PATHS:
-        if not context.path_exists(path):
-            continue
-        try:
-            st = context.resolve_path(path).stat()
-            if st.st_mode & stat.S_ISUID:
-                return True
-        except OSError:
-            continue
-    return False
 
 
 def _scan_settings(context: SystemContext) -> dict[str, Any]:
@@ -123,7 +109,7 @@ def scan(context: SystemContext) -> Polkit | None:
 
     mod = Polkit(enable=True)
 
-    if _has_setuid_pkexec(context):
+    if any(context.is_setuid(p) for p in PKEXEC_PATHS):
         mod.enablePkexecWrapper = True
 
     if admin_rules and admin_rules[0] != DEFAULT_ADMIN_IDENTITIES:
