@@ -90,7 +90,10 @@ def _extract_allow_target(value: str) -> str | None:
 @printing.scanner()
 def scan(context: SystemContext) -> Printing | None:
     service_enabled = any(context.systemctl.is_enabled(u) for u in SERVICE_UNITS)
-    socket_enabled = any(_is_socket_enabled(context, u) for u in SOCKET_UNITS)
+    service_exists = any(context.systemctl.exists(u) for u in SERVICE_UNITS)
+    socket_enabled = service_exists and any(
+        _is_socket_enabled(context, u) for u in SOCKET_UNITS
+    )
     if not service_enabled and not socket_enabled:
         return None
 

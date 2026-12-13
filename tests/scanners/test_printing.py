@@ -80,10 +80,14 @@ BrowsePoll cups.example.com
 """
 
 
-def _enable_service(tmp_path: Path, unit: str) -> None:
+def _create_service_unit(tmp_path: Path, unit: str) -> None:
     unit_dir = tmp_path / "usr" / "lib" / "systemd" / "system"
     unit_dir.mkdir(parents=True, exist_ok=True)
     (unit_dir / unit).write_text("[Unit]\nDescription=CUPS\n", encoding="utf-8")
+
+
+def _enable_service(tmp_path: Path, unit: str) -> None:
+    _create_service_unit(tmp_path, unit)
 
     wants_dir = tmp_path / "etc" / "systemd" / "system" / "multi-user.target.wants"
     wants_dir.mkdir(parents=True, exist_ok=True)
@@ -113,6 +117,7 @@ def test_printing_scanner_config_without_enabled_unit(tmp_path: Path) -> None:
 
 
 def test_printing_scanner_masked_socket(tmp_path: Path) -> None:
+    _create_service_unit(tmp_path, "cups.service")
     _enable_socket(tmp_path, "cups.socket")
     mask_path = tmp_path / "etc" / "systemd" / "system" / "cups.socket"
     mask_path.symlink_to("/dev/null")
@@ -120,7 +125,17 @@ def test_printing_scanner_masked_socket(tmp_path: Path) -> None:
     assert printing.scan(SystemContext(tmp_path)) is None
 
 
+def test_printing_scanner_masked_service_with_enabled_socket(tmp_path: Path) -> None:
+    _create_service_unit(tmp_path, "cups.service")
+    _enable_socket(tmp_path, "cups.socket")
+    mask_path = tmp_path / "etc" / "systemd" / "system" / "cups.service"
+    mask_path.symlink_to("/dev/null")
+
+    assert printing.scan(SystemContext(tmp_path)) is None
+
+
 def test_printing_scanner_socket_activated_distro_defaults(tmp_path: Path) -> None:
+    _create_service_unit(tmp_path, "cups.service")
     _enable_socket(tmp_path, "cups.socket")
     cups_dir = tmp_path / "etc" / "cups"
     cups_dir.mkdir(parents=True)
