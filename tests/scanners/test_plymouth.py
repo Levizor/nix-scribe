@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 
+from nix_scribe.export import AnnotatedExpr, NixRenderer
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.emitter import emit_config
 from nix_scribe.scanners.boot.plymouth import plymouth
@@ -69,20 +70,37 @@ def test_plymouth_scanner_custom_config(tmp_path: Path) -> None:
     mod = plymouth.scan(SystemContext(tmp_path))
 
     assert mod is not None
-    assert mod.enable is True
-    assert mod.theme == "spinner"
+    assert isinstance(mod.enable, AnnotatedExpr)
+    assert mod.enable.value is True
+    assert (
+        mod.enable.comment
+        == 'boot.plymouth.theme = "spinner"; # requires matching boot.plymouth.themePackages'
+    )
     assert mod.showDelay == 0.5
     assert mod.extraConfig == "DeviceTimeout=15\nDeviceScale=2"
     assert mod.resolve_claims() == {"plymouth"}
 
     cfg = emit_config(mod, source="boot.plymouth", prefix=mod.prefix)
-    assert cfg.get(("boot", "plymouth", "enable")).value is True
-    assert cfg.get(("boot", "plymouth", "theme")).value == "spinner"
+    enable_record = cfg.get(("boot", "plymouth", "enable"))
+    assert enable_record is not None
+    assert enable_record.value is True
+    assert (
+        enable_record.comment
+        == 'boot.plymouth.theme = "spinner"; # requires matching boot.plymouth.themePackages'
+    )
+    assert cfg.get(("boot", "plymouth", "theme")) is None
     assert cfg.get(("boot", "plymouth", "showDelay")).value == 0.5
     assert (
         cfg.get(("boot", "plymouth", "extraConfig")).value
         == "DeviceTimeout=15\nDeviceScale=2"
     )
+
+    rendered = NixRenderer().render_configuration(cfg)
+    assert (
+        '# boot.plymouth.theme = "spinner"; # requires matching boot.plymouth.themePackages'
+        in rendered
+    )
+    assert "enable = true;" in rendered
 
 
 def test_plymouth_scanner_stock_fedora_arch_defaults(tmp_path: Path) -> None:
@@ -102,7 +120,6 @@ def test_plymouth_scanner_stock_fedora_arch_defaults(tmp_path: Path) -> None:
 
     assert mod is not None
     assert mod.enable is True
-    assert mod.theme == "bgrt"
     assert mod.showDelay is None
     assert mod.extraConfig is None
 
@@ -128,8 +145,12 @@ def test_plymouth_scanner_ubuntu_alternatives_symlink(tmp_path: Path) -> None:
     mod = plymouth.scan(SystemContext(tmp_path))
 
     assert mod is not None
-    assert mod.enable is True
-    assert mod.theme == "spinner"
+    assert isinstance(mod.enable, AnnotatedExpr)
+    assert mod.enable.value is True
+    assert (
+        mod.enable.comment
+        == 'boot.plymouth.theme = "spinner"; # requires matching boot.plymouth.themePackages'
+    )
     assert mod.showDelay is None
     assert mod.extraConfig is None
 
@@ -154,7 +175,12 @@ def test_plymouth_scanner_etc_conf_overrides_alternatives(tmp_path: Path) -> Non
     mod = plymouth.scan(SystemContext(tmp_path))
 
     assert mod is not None
-    assert mod.theme == "fade-in"
+    assert isinstance(mod.enable, AnnotatedExpr)
+    assert mod.enable.value is True
+    assert (
+        mod.enable.comment
+        == 'boot.plymouth.theme = "fade-in"; # requires matching boot.plymouth.themePackages'
+    )
 
 
 def test_plymouth_scanner_default_device_timeout_omitted_and_int_delay(
@@ -170,9 +196,28 @@ def test_plymouth_scanner_default_device_timeout_omitted_and_int_delay(
     mod = plymouth.scan(SystemContext(tmp_path))
 
     assert mod is not None
+    assert mod.enable is True
     assert mod.showDelay == 3
     assert isinstance(mod.showDelay, int)
     assert mod.extraConfig is None
+
+
+@pytest.mark.parametrize("raw_delay", ["0", "0.0"])
+def test_plymouth_scanner_default_show_delay_omitted(
+    tmp_path: Path, raw_delay: str
+) -> None:
+    etc_plymouth = tmp_path / "etc" / "plymouth"
+    etc_plymouth.mkdir(parents=True)
+    (etc_plymouth / "plymouthd.conf").write_text(
+        f"[Daemon]\nShowDelay={raw_delay}\n",
+        encoding="utf-8",
+    )
+
+    mod = plymouth.scan(SystemContext(tmp_path))
+
+    assert mod is not None
+    assert mod.enable is True
+    assert mod.showDelay is None
 
 
 @pytest.mark.parametrize("raw_delay", ["-1", "abc", "nan", "inf", ""])
@@ -189,7 +234,7 @@ def test_plymouth_scanner_invalid_show_delay_ignored(
     mod = plymouth.scan(SystemContext(tmp_path))
 
     assert mod is not None
-    assert mod.theme == "bgrt"
+    assert mod.enable is True
     assert mod.showDelay is None
 
 
@@ -202,7 +247,6 @@ def test_plymouth_scanner_malformed_ini_still_enables(tmp_path: Path) -> None:
 
     assert mod is not None
     assert mod.enable is True
-    assert mod.theme is None
     assert mod.showDelay is None
     assert mod.extraConfig is None
 

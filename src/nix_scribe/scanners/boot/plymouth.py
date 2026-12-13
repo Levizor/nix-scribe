@@ -1,8 +1,8 @@
-import configparser
 import logging
 import math
 from pathlib import Path
 
+from nix_scribe.export import escape_nix_string, nix_annotated
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.ini import parse_ini
 from nix_scribe.lib.parsers.parser import ConfigReader
@@ -34,6 +34,8 @@ ALTERNATIVES_PATHS = [
     "/usr/share/plymouth/themes/default.plymouth",
 ]
 
+DEFAULT_THEME = "bgrt"
+DEFAULT_SHOW_DELAY = 0
 DEFAULT_DEVICE_TIMEOUT = "8"
 
 
@@ -76,11 +78,7 @@ def _detect_alternatives_theme(context: SystemContext) -> str | None:
 
 def _read_daemon_section(context: SystemContext, paths: list[str]) -> dict[str, str]:
     reader = ConfigReader(context, parse_ini, normalize=False)
-    try:
-        config = reader.read_merge_configs_from_paths_list(paths)
-    except configparser.Error as e:
-        logger.warning("Failed to parse plymouth configuration: %s", e)
-        return {}
+    config = reader.read_merge_configs_from_paths_list(paths)
 
     daemon = config.get("Daemon")
     if not isinstance(daemon, dict):
@@ -112,15 +110,21 @@ def scan(context: SystemContext) -> Plymouth | None:
         else:
             defaults_daemon = _read_daemon_section(context, DEFAULTS_PATHS)
             theme = defaults_daemon.get("Theme", "").strip()
-    if theme:
-        mod.theme = theme
+    if theme and theme != DEFAULT_THEME:
+        mod.enable = nix_annotated(
+            True,
+            comment=(
+                f"boot.plymouth.theme = {escape_nix_string(theme)};"
+                " # requires matching boot.plymouth.themePackages"
+            ),
+        )
 
     if "ShowDelay" in daemon:
         delay = _parse_show_delay(daemon["ShowDelay"])
-        if delay is not None:
-            mod.showDelay = delay
-        else:
+        if delay is None:
             logger.warning("Ignoring invalid ShowDelay value: %r", daemon["ShowDelay"])
+        elif delay != DEFAULT_SHOW_DELAY:
+            mod.showDelay = delay
 
     extra_lines: list[str] = []
     for key, value in daemon.items():

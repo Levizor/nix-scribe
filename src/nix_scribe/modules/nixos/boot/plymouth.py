@@ -5,6 +5,5 @@ class Plymouth(NixModule, prefix="boot.plymouth", claims={"plymouth"}):
     """Plymouth boot splash screen configuration."""
 
     enable: bool = option()
-    theme: str = option()
     showDelay: int | float = option()
     extraConfig: str = option()
