@@ -134,3 +134,110 @@ def test_systemctl_elevation_request_on_readlink(monkeypatch, tmp_path):
 
     with pytest.raises(ElevationRequest):
         Systemctl(ctx)
+
+
+def test_systemctl_socket_units(tmp_path):
+    usr_units = tmp_path / "usr/lib/systemd/system"
+    etc_units = tmp_path / "etc/systemd/system"
+    sockets_wants = etc_units / "sockets.target.wants"
+    usr_units.mkdir(parents=True)
+    sockets_wants.mkdir(parents=True)
+
+    (usr_units / "docker.socket").write_text("[Unit]\n")
+    (sockets_wants / "docker.socket").symlink_to(
+        "/usr/lib/systemd/system/docker.socket"
+    )
+
+    (usr_units / "cups.socket").write_text("[Unit]\n")
+    (etc_units / "cups-alias.socket").symlink_to("/usr/lib/systemd/system/cups.socket")
+
+    (usr_units / "avahi-daemon.socket").write_text("[Unit]\n")
+    (etc_units / "avahi-daemon.socket").symlink_to("/dev/null")
+
+    ctx = SystemContext(tmp_path)
+    assert ctx.systemctl.exists("docker.socket") is True
+    assert ctx.systemctl.is_enabled("docker.socket") is True
+    assert ctx.systemctl.is_masked("docker.socket") is False
+
+    assert ctx.systemctl.exists("cups.socket") is True
+    assert ctx.systemctl.is_enabled("cups.socket") is True
+    assert ctx.systemctl.is_masked("cups.socket") is False
+
+    assert ctx.systemctl.exists("avahi-daemon.socket") is False
+    assert ctx.systemctl.is_enabled("avahi-daemon.socket") is False
+    assert ctx.systemctl.is_masked("avahi-daemon.socket") is True
+
+
+def test_systemctl_timer_units(tmp_path):
+    usr_units = tmp_path / "usr/lib/systemd/system"
+    timers_wants = tmp_path / "etc/systemd/system/timers.target.wants"
+    usr_units.mkdir(parents=True)
+    timers_wants.mkdir(parents=True)
+
+    (usr_units / "fstrim.timer").write_text("[Unit]\n")
+    (timers_wants / "fstrim.timer").symlink_to("/usr/lib/systemd/system/fstrim.timer")
+
+    (usr_units / "snapper-timeline@.timer").write_text("[Unit]\n")
+    (timers_wants / "snapper-timeline@root.timer").symlink_to(
+        "/usr/lib/systemd/system/snapper-timeline@.timer"
+    )
+
+    ctx = SystemContext(tmp_path)
+    assert ctx.systemctl.exists("fstrim.timer") is True
+    assert ctx.systemctl.is_enabled("fstrim.timer") is True
+    assert ctx.systemctl.is_disabled("fstrim.timer") is False
+
+    assert ctx.systemctl.exists("snapper-timeline@root.timer") is True
+    assert ctx.systemctl.is_enabled("snapper-timeline@root.timer") is True
+    assert ctx.systemctl.exists("snapper-timeline@home.timer") is True
+    assert ctx.systemctl.is_enabled("snapper-timeline@home.timer") is False
+    assert ctx.systemctl.is_disabled("snapper-timeline@home.timer") is True
+
+
+def test_systemctl_mount_units(tmp_path):
+    usr_units = tmp_path / "usr/lib/systemd/system"
+    local_fs_wants = tmp_path / "etc/systemd/system/local-fs.target.wants"
+    usr_units.mkdir(parents=True)
+    local_fs_wants.mkdir(parents=True)
+
+    (usr_units / "tmp.mount").write_text("[Unit]\n")
+    (local_fs_wants / "tmp.mount").symlink_to("/usr/lib/systemd/system/tmp.mount")
+
+    ctx = SystemContext(tmp_path)
+    assert ctx.systemctl.exists("tmp.mount") is True
+    assert ctx.systemctl.is_enabled("tmp.mount") is True
+    assert ctx.systemctl.is_masked("tmp.mount") is False
+
+    (tmp_path / "etc/systemd/system/tmp.mount").symlink_to("/dev/null")
+    masked_ctx = SystemContext(tmp_path)
+    assert masked_ctx.systemctl.exists("tmp.mount") is False
+    assert masked_ctx.systemctl.is_enabled("tmp.mount") is False
+    assert masked_ctx.systemctl.is_masked("tmp.mount") is True
+
+
+def test_systemctl_bare_service_compat_and_is_masked(tmp_path):
+    usr_units = tmp_path / "usr/lib/systemd/system"
+    etc_units = tmp_path / "etc/systemd/system"
+    multi_user_wants = etc_units / "multi-user.target.wants"
+    usr_units.mkdir(parents=True)
+    multi_user_wants.mkdir(parents=True)
+
+    (usr_units / "sshd.service").write_text("[Unit]\n")
+    (multi_user_wants / "sshd.service").symlink_to(
+        "/usr/lib/systemd/system/sshd.service"
+    )
+
+    (usr_units / "bluetooth.service").write_text("[Unit]\n")
+    (etc_units / "bluetooth.service").symlink_to("/dev/null")
+
+    ctx = SystemContext(tmp_path)
+    assert ctx.systemctl.exists("sshd") is True
+    assert ctx.systemctl.is_enabled("sshd") is True
+    assert ctx.systemctl.is_enabled("sshd.service") is True
+    assert ctx.systemctl.is_masked("sshd") is False
+    assert ctx.systemctl.is_masked("sshd.service") is False
+
+    assert ctx.systemctl.is_masked("bluetooth") is True
+    assert ctx.systemctl.is_masked("bluetooth.service") is True
+    assert ctx.systemctl.exists("bluetooth") is False
+    assert ctx.systemctl.is_enabled("bluetooth") is False

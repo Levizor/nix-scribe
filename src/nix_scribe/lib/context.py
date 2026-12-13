@@ -254,6 +254,17 @@ class SystemContext:
                 return False
             raise
 
+    def is_masked(self, path: str) -> bool:
+        """Returns True when path is a symlink that resolves to /dev/null."""
+        guest_path = posixpath.normpath("/" + path.lstrip("/"))
+        if not self.is_symlink(guest_path):
+            return False
+        target = self.readlink(guest_path, recursive=True)
+        return (
+            target is not None
+            and posixpath.normpath("/" + target.lstrip("/")) == "/dev/null"
+        )
+
     def find_executable_path(self, name: str) -> Optional[str]:
         if self.root == Path("/"):
             return shutil.which(name)

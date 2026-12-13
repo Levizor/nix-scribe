@@ -9,6 +9,8 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+UNIT_SUFFIXES = (".service", ".socket", ".timer", ".mount", ".target", ".path")
+
 
 class Systemctl:
     def __init__(self, system_context: SystemContext):
@@ -32,11 +34,11 @@ class Systemctl:
             logger.debug("Scanning systemd units in %s", base)
             for item in self.context.list_directory(base):
                 guest_path = f"{base}/{item}"
-                if item.endswith(".service"):
+                if item.endswith(UNIT_SUFFIXES):
                     self._process_unit(guest_path, base)
                 elif item.endswith(".wants") or item.endswith(".requires"):
                     for link in self.context.list_directory(guest_path):
-                        if link.endswith(".service"):
+                        if link.endswith(UNIT_SUFFIXES):
                             self._process_dependency(f"{guest_path}/{link}", guest_path)
 
         logger.debug(
@@ -47,11 +49,7 @@ class Systemctl:
         )
 
     def _is_masked(self, path: str) -> bool:
-        if self.context.is_symlink(path):
-            target = self.context.readlink(path)
-            if target:
-                return target == "/dev/null" or target.endswith("/dev/null")
-        return False
+        return self.context.is_masked(path)
 
     def _target_exists(self, path: str, guest_parent: str) -> bool:
         if not self.context.is_symlink(path):
@@ -80,7 +78,7 @@ class Systemctl:
                 target = self.context.readlink(path)
                 if target:
                     target_name = os.path.basename(target)
-                    if target_name.endswith(".service") and self._target_exists(
+                    if target_name.endswith(UNIT_SUFFIXES) and self._target_exists(
                         path, guest_parent
                     ):
                         self._enabled.add(target_name)
@@ -100,35 +98,45 @@ class Systemctl:
                 "Systemd unit %s enabled via dependency %s", name, guest_parent
             )
 
-    def _normalize_service_name(self, service: str) -> str:
-        if not service.endswith(".service"):
-            return f"{service}.service"
-        return service
+    def _normalize_unit_name(self, unit: str) -> str:
+        if unit.endswith(UNIT_SUFFIXES):
+            return unit
+        return f"{unit}.service"
 
-    def _get_template_base(self, service: str) -> str:
-        if "@" in service:
-            return f"{service.split('@')[0]}@.service"
-        return service
+    def _get_template_base(self, unit: str) -> str:
+        if "@" not in unit:
+            return unit
+        prefix = unit.split("@", 1)[0]
+        for suffix in UNIT_SUFFIXES:
+            if unit.endswith(suffix):
+                return f"{prefix}@{suffix}"
+        return f"{prefix}@.service"
 
-    def exists(self, service: str) -> bool:
-        name = self._normalize_service_name(service)
+    def exists(self, unit: str) -> bool:
+        name = self._normalize_unit_name(unit)
         base_name = self._get_template_base(name)
         res = (
             name in self._existing or base_name in self._existing
         ) and name not in self._masked
-        logger.debug("systemctl.exists(%s) -> %s", service, res)
+        logger.debug("systemctl.exists(%s) -> %s", unit, res)
         return res
 
-    def is_enabled(self, service: str) -> bool:
-        name = self._normalize_service_name(service)
+    def is_enabled(self, unit: str) -> bool:
+        name = self._normalize_unit_name(unit)
         res = name in self._enabled and name not in self._masked and self.exists(name)
-        logger.debug("systemctl.is_enabled(%s) -> %s", service, res)
+        logger.debug("systemctl.is_enabled(%s) -> %s", unit, res)
         return res
 
-    def is_disabled(self, service: str) -> bool:
-        if not self.exists(service):
+    def is_disabled(self, unit: str) -> bool:
+        if not self.exists(unit):
             return False
-        name = self._normalize_service_name(service)
+        name = self._normalize_unit_name(unit)
         res = name not in self._enabled
-        logger.debug("systemctl.is_disabled(%s) -> %s", service, res)
+        logger.debug("systemctl.is_disabled(%s) -> %s", unit, res)
+        return res
+
+    def is_masked(self, unit: str) -> bool:
+        name = self._normalize_unit_name(unit)
+        res = name in self._masked
+        logger.debug("systemctl.is_masked(%s) -> %s", unit, res)
         return res
