@@ -419,3 +419,43 @@ def test_open_sqlite_through_absolute_symlink_dir(tmp_path):
     ctx = SystemContext(tmp_path)
     with ctx.open_sqlite("/var/lib/rpm/rpmdb.sqlite") as read_conn:
         assert read_conn.execute("SELECT name FROM pkgs").fetchall() == [("chrony",)]
+
+
+def test_is_masked_direct_dev_null(tmp_path):
+    systemd_dir = tmp_path / "etc/systemd/system"
+    systemd_dir.mkdir(parents=True)
+    (systemd_dir / "abs.service").symlink_to("/dev/null")
+    (systemd_dir / "rel.service").symlink_to("../../../dev/null")
+
+    ctx = SystemContext(tmp_path)
+    assert ctx.is_masked("/etc/systemd/system/abs.service") is True
+    assert ctx.is_masked("etc/systemd/system/abs.service") is True
+    assert ctx.is_masked("/etc/systemd/system/rel.service") is True
+    assert ctx.is_masked("etc/systemd/system/rel.service") is True
+
+
+def test_is_masked_chained_symlink_to_dev_null(tmp_path):
+    etc = tmp_path / "etc"
+    etc.mkdir(parents=True)
+    (etc / "mid").symlink_to("/dev/null")
+    (etc / "head").symlink_to("mid")
+
+    ctx = SystemContext(tmp_path)
+    assert ctx.is_masked("/etc/head") is True
+
+
+def test_is_masked_non_masked_paths(tmp_path):
+    etc = tmp_path / "etc"
+    etc.mkdir(parents=True)
+    (etc / "regular.conf").write_text("content")
+    (etc / "normal.conf").symlink_to("/etc/regular.conf")
+    (etc / "fake-null").symlink_to("dev/null")
+    (etc / "loop-a").symlink_to("loop-b")
+    (etc / "loop-b").symlink_to("loop-a")
+
+    ctx = SystemContext(tmp_path)
+    assert ctx.is_masked("/etc/regular.conf") is False
+    assert ctx.is_masked("/etc/normal.conf") is False
+    assert ctx.is_masked("/etc/fake-null") is False
+    assert ctx.is_masked("/etc/loop-a") is False
+    assert ctx.is_masked("/etc/nonexistent") is False
