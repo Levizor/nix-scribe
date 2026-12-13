@@ -1,4 +1,3 @@
-import configparser
 import logging
 import shlex
 import stat
@@ -55,11 +54,7 @@ def _has_setuid_pkexec(context: SystemContext) -> bool:
 
 def _scan_settings(context: SystemContext) -> dict[str, Any]:
     reader = ConfigReader(context, parse_ini)
-    try:
-        raw = reader.read_merge_configs_from_paths_list(POLKITD_CONF_PATHS)
-    except configparser.Error as e:
-        logger.warning("Failed to parse polkitd.conf: %s", e)
-        return {}
+    raw = reader.read_merge_configs_from_paths_list(POLKITD_CONF_PATHS)
 
     if not raw:
         return {}
@@ -86,11 +81,7 @@ def _scan_settings(context: SystemContext) -> dict[str, Any]:
 
 def _scan_extra_args(context: SystemContext) -> list[str]:
     reader = ConfigReader(context, parse_ini, normalize=False, suffix=".conf")
-    try:
-        unit_cfg = reader.read_merge_configs_from_paths_list(SYSTEMD_OVERRIDE_PATHS)
-    except configparser.Error as e:
-        logger.warning("Failed to parse polkit.service override: %s", e)
-        return []
+    unit_cfg = reader.read_merge_configs_from_paths_list(SYSTEMD_OVERRIDE_PATHS)
 
     service = unit_cfg.get("Service")
     if not isinstance(service, dict):
