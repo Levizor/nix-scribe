@@ -35,6 +35,21 @@ HandleLidSwitch=ignore
     }
 
 
+def test_parse_ini_custom_delimiters():
+    content = """
+[defaults]
+ntfs:ntfs3_defaults=uid=$UID,gid=$GID
+vfat_defaults=uid=$UID,gid=$GID,utf8=1
+"""
+    result = parse_ini(content, delimiters=("=",), comment_prefixes=("#",))
+    assert result == {
+        "defaults": {
+            "ntfs:ntfs3_defaults": "uid=$UID,gid=$GID",
+            "vfat_defaults": "uid=$UID,gid=$GID,utf8=1",
+        }
+    }
+
+
 @pytest.mark.parametrize(
     ("val", "expected"),
     [

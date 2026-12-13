@@ -2,12 +2,23 @@ import configparser
 from typing import Any
 
 
-def parse_ini(content: str, preserve_case: bool = True) -> dict[str, dict[str, str]]:
+def parse_ini(
+    content: str,
+    preserve_case: bool = True,
+    *,
+    delimiters: tuple[str, ...] = ("=", ":"),
+    comment_prefixes: tuple[str, ...] = ("#", ";"),
+) -> dict[str, dict[str, str]]:
     """
     Parses INI configuration into a nested dictionary
     """
 
-    parser = configparser.ConfigParser(interpolation=None, strict=False)
+    parser = configparser.ConfigParser(
+        interpolation=None,
+        strict=False,
+        delimiters=delimiters,
+        comment_prefixes=comment_prefixes,
+    )
 
     if preserve_case:
         parser.optionxform = str
