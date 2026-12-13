@@ -18,10 +18,10 @@ avahi = Scanner("services.avahi", phase=ScannerPhase.NORMAL)
 SERVICE_UNIT = "avahi-daemon.service"
 SOCKET_UNIT = "avahi-daemon.socket"
 SOCKET_WANT_PATHS = [
-    "/etc/systemd/system/sockets.target.wants/avahi-daemon.socket",
+    f"/etc/systemd/system/sockets.target.wants/{SOCKET_UNIT}",
 ]
 SOCKET_MASK_PATHS = [
-    "/etc/systemd/system/avahi-daemon.socket",
+    f"/etc/systemd/system/{SOCKET_UNIT}",
 ]
 
 AVAHI_CONFIG_PATHS = ["/etc/avahi/avahi-daemon.conf"]
@@ -107,21 +107,29 @@ MDNS6_SERVICES = frozenset({"mdns6_minimal", "mdns_minimal", "mdns6", "mdns"})
 MDNS_FULL_SERVICES = frozenset({"mdns4", "mdns6", "mdns"})
 
 
-def _is_socket_masked(context: SystemContext) -> bool:
-    for mask_path in SOCKET_MASK_PATHS:
-        if context.is_symlink(mask_path):
-            target = context.readlink(mask_path)
-            if target and (target == "/dev/null" or target.endswith("/dev/null")):
-                return True
+def _is_masked_path(context: SystemContext, path: str) -> bool:
+    if context.is_symlink(path):
+        target = context.readlink(path)
+        if target and (target == "/dev/null" or target.endswith("/dev/null")):
+            return True
     return False
+
+
+def _is_socket_enabled(context: SystemContext) -> bool:
+    if any(_is_masked_path(context, p) for p in SOCKET_MASK_PATHS):
+        return False
+    return any(
+        not _is_masked_path(context, p) and context.path_exists(p)
+        for p in SOCKET_WANT_PATHS
+    )
 
 
 def _is_avahi_enabled(context: SystemContext) -> bool:
     if context.systemctl.is_enabled(SERVICE_UNIT):
         return True
-    if _is_socket_masked(context):
+    if not context.systemctl.exists(SERVICE_UNIT):
         return False
-    return any(context.path_exists(p) for p in SOCKET_WANT_PATHS)
+    return _is_socket_enabled(context)
 
 
 def _parse_csv(raw: str) -> list[str]:

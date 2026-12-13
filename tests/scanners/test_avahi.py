@@ -76,6 +76,7 @@ def _enable_avahi_service(root: Path) -> None:
 def _enable_avahi_socket(root: Path) -> None:
     unit_dir = root / "usr" / "lib" / "systemd" / "system"
     unit_dir.mkdir(parents=True, exist_ok=True)
+    (unit_dir / "avahi-daemon.service").write_text("[Unit]\nDescription=Avahi\n")
     (unit_dir / "avahi-daemon.socket").write_text("[Socket]\n")
 
     wants_dir = root / "etc" / "systemd" / "system" / "sockets.target.wants"
@@ -129,6 +130,36 @@ def test_avahi_scanner_enabled_via_socket(tmp_path: Path) -> None:
 def test_avahi_scanner_masked_socket_returns_none(tmp_path: Path) -> None:
     _enable_avahi_socket(tmp_path)
     (tmp_path / "etc" / "systemd" / "system" / "avahi-daemon.socket").symlink_to(
+        "/dev/null"
+    )
+
+    assert avahi.scan(SystemContext(tmp_path)) is None
+
+
+def test_avahi_scanner_socket_wants_masked_to_dev_null_returns_none(
+    tmp_path: Path,
+) -> None:
+    unit_dir = tmp_path / "usr" / "lib" / "systemd" / "system"
+    unit_dir.mkdir(parents=True)
+    (unit_dir / "avahi-daemon.service").write_text("[Unit]\nDescription=Avahi\n")
+    (unit_dir / "avahi-daemon.socket").write_text("[Socket]\n")
+
+    dev_dir = tmp_path / "dev"
+    dev_dir.mkdir()
+    (dev_dir / "null").write_text("")
+
+    wants_dir = tmp_path / "etc" / "systemd" / "system" / "sockets.target.wants"
+    wants_dir.mkdir(parents=True)
+    (wants_dir / "avahi-daemon.socket").symlink_to("/dev/null")
+
+    assert avahi.scan(SystemContext(tmp_path)) is None
+
+
+def test_avahi_scanner_masked_service_with_enabled_socket_returns_none(
+    tmp_path: Path,
+) -> None:
+    _enable_avahi_socket(tmp_path)
+    (tmp_path / "etc" / "systemd" / "system" / "avahi-daemon.service").symlink_to(
         "/dev/null"
     )
 
