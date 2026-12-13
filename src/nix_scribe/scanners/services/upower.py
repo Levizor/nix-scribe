@@ -1,4 +1,3 @@
-import configparser
 import logging
 import math
 from typing import Any
@@ -67,11 +66,7 @@ def scan(context: SystemContext) -> Upower | None:
     mod = Upower(enable=True)
 
     reader = ConfigReader(context, parse_ini, suffix=".conf")
-    try:
-        config = reader.read_merge_configs_from_paths_list(UPOWER_CONFIG_PATHS)
-    except configparser.Error as e:
-        logger.warning("Failed to parse UPower configuration: %s", e)
-        return mod
+    config = reader.read_merge_configs_from_paths_list(UPOWER_CONFIG_PATHS)
 
     section = config.get("UPower")
     if not isinstance(section, dict) or not section:
