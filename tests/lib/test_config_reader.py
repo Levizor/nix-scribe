@@ -1,8 +1,10 @@
+import logging
 from pathlib import Path
 
 import pytest
 
 from nix_scribe.lib.context import ElevationRequest, SystemContext
+from nix_scribe.lib.parsers.ini import parse_ini
 from nix_scribe.lib.parsers.kv import parse_kv
 from nix_scribe.lib.parsers.parser import ConfigReader
 
@@ -56,3 +58,38 @@ def test_read_config_propagates_elevation_request(
     reader = ConfigReader(ctx, parse_kv)
     with pytest.raises(ElevationRequest):
         reader.read_config("/etc/secret.conf")
+
+
+def test_read_config_skips_malformed_single_file(
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    etc = tmp_path / "etc"
+    etc.mkdir()
+    (etc / "malformed.conf").write_text("no_section_header=true\n", encoding="utf-8")
+
+    reader = ConfigReader(SystemContext(tmp_path), parse_ini)
+    with caplog.at_level(logging.WARNING):
+        result = reader.read_config("/etc/malformed.conf")
+
+    assert result == {}
+    assert "Failed to parse /etc/malformed.conf" in caplog.text
+
+
+def test_read_config_skips_malformed_file_in_directory(
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    conf_d = tmp_path / "etc" / "app.d"
+    conf_d.mkdir(parents=True)
+    (conf_d / "10-malformed.conf").write_text(
+        "no_section_header=true\n", encoding="utf-8"
+    )
+    (conf_d / "20-valid.conf").write_text("[General]\nEnabled=true\n", encoding="utf-8")
+
+    reader = ConfigReader(SystemContext(tmp_path), parse_ini, suffix=".conf")
+    with caplog.at_level(logging.WARNING):
+        result = reader.read_config("/etc/app.d")
+
+    assert result == {"General": {"Enabled": True}}
+    assert "Failed to parse /etc/app.d/10-malformed.conf" in caplog.text
