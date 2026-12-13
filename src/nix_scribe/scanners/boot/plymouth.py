@@ -19,10 +19,6 @@ UNIT_NAMES = [
     "plymouth-quit-wait.service",
 ]
 
-MASKED_UNIT_PATHS = [
-    "/etc/systemd/system/plymouth-start.service",
-]
-
 BINARIES = ["plymouthd", "plymouth"]
 
 CONFIG_PATHS = ["/etc/plymouth/plymouthd.conf"]
@@ -37,15 +33,6 @@ ALTERNATIVES_PATHS = [
 DEFAULT_THEME = "bgrt"
 DEFAULT_SHOW_DELAY = 0
 DEFAULT_DEVICE_TIMEOUT = "8"
-
-
-def _is_masked(context: SystemContext) -> bool:
-    for path in MASKED_UNIT_PATHS:
-        if context.is_symlink(path):
-            target = context.readlink(path)
-            if target and (target == "/dev/null" or target.endswith("/dev/null")):
-                return True
-    return False
 
 
 def _parse_show_delay(raw: str) -> int | float | None:
@@ -88,7 +75,7 @@ def _read_daemon_section(context: SystemContext, paths: list[str]) -> dict[str, 
 
 @plymouth.scanner()
 def scan(context: SystemContext) -> Plymouth | None:
-    if _is_masked(context):
+    if context.systemctl.is_masked("plymouth-start.service"):
         return None
 
     unit_enabled = any(context.systemctl.is_enabled(u) for u in UNIT_NAMES)
