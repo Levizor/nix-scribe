@@ -4,7 +4,11 @@ import inspect
 from dataclasses import MISSING, Field, dataclass, field, fields
 from typing import TYPE_CHECKING, Any, ClassVar, cast, dataclass_transform, get_origin
 
-from nix_scribe.export.expr import AnnotatedExpr, collect_expr_assets
+from nix_scribe.export.expr import (
+    AnnotatedExpr,
+    CommentedExpr,
+    collect_expr_assets,
+)
 from nix_scribe.lib.asset import Asset
 
 if TYPE_CHECKING:
@@ -95,8 +99,20 @@ def _unwrap_annotated(val: Any) -> Any:
     return val
 
 
+def _unwrap_for_presence(val: Any) -> Any:
+    while True:
+        if isinstance(val, AnnotatedExpr) and not val.inline:
+            val = val.value
+        elif isinstance(val, CommentedExpr):
+            val = val.value
+        else:
+            return val
+
+
 def _collect_submodules(val: Any) -> list[NixModule]:
     """Recursively extracts all active child NixModule instances from an option value."""
+    if isinstance(val, CommentedExpr):
+        return []
     unwrapped = _unwrap_annotated(val)
     if unwrapped is not val:
         return _collect_submodules(unwrapped)
@@ -189,7 +205,7 @@ class NixModule:
         """Determines whether a field has been configured on this module instance."""
         name = field.name if isinstance(field, Field) else field
         raw_val = getattr(self, name)
-        val = _unwrap_annotated(raw_val)
+        val = _unwrap_for_presence(raw_val)
         if val is None:
             return False
         if isinstance(val, (list, dict, set)) and len(val) == 0:
@@ -214,6 +230,8 @@ class NixModule:
             active_claims.update(extra)
 
         for f, val in self.configured_fields():
+            if isinstance(val, CommentedExpr):
+                continue
             meta = get_option_metadata(f)
             if meta.claims:
                 active_claims.update(meta.claims)

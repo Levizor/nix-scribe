@@ -29,6 +29,12 @@ def _record_comment(record: OptionRecord) -> str | None:
     return " | ".join(parts) if parts else None
 
 
+def _has_active_leaf(node: _TrieNode) -> bool:
+    if node.leaf is not None and not node.leaf.commented:
+        return True
+    return any(_has_active_leaf(child) for child in node.children.values())
+
+
 def _emit_trie(
     node: _TrieNode,
     rel_prefix: OptionPath,
@@ -40,9 +46,11 @@ def _emit_trie(
     Folding rules for a node at `rel_prefix`:
     - Pure leaf: emits `rel_prefix = value;`.
     - Single-child branch: collapses the chain into a dotted path (`a.b = value;`).
-    - Multi-child non-root branch: wraps children in `rel_prefix = { ... };`.
-    - Root node or mixed leaf+children node: emits the leaf (if any) and recurses
-      into each child without wrapping `rel_prefix` in an attribute set.
+    - Multi-child non-root branch with at least one active descendant: wraps children
+      in `rel_prefix = { ... };`.
+    - Root node, all-commented branch, or mixed leaf+children node: emits the leaf
+      (if any) and recurses into each child without wrapping `rel_prefix` in an
+      attribute set.
     """
     if node.leaf is not None and not node.children:
         return [
@@ -50,6 +58,7 @@ def _emit_trie(
                 path=rel_prefix,
                 value=node.leaf.value,
                 comment=_record_comment(node.leaf),
+                commented=node.leaf.commented,
             )
         ]
 
@@ -57,7 +66,12 @@ def _emit_trie(
         seg, child = next(iter(node.children.items()))
         return _emit_trie(child, (*rel_prefix, seg))
 
-    if not is_root and node.leaf is None and len(node.children) >= 2:
+    if (
+        not is_root
+        and node.leaf is None
+        and len(node.children) >= 2
+        and _has_active_leaf(node)
+    ):
         folded_children: list[BindingNode] = []
         for seg, child in node.children.items():
             folded_children.extend(_emit_trie(child, (seg,)))
@@ -75,6 +89,7 @@ def _emit_trie(
                 path=rel_prefix,
                 value=node.leaf.value,
                 comment=_record_comment(node.leaf),
+                commented=node.leaf.commented,
             )
         )
     for seg, child in node.children.items():
@@ -114,6 +129,7 @@ class NixAttrFolder:
                     path=record.path,
                     value=record.value,
                     comment=_record_comment(record),
+                    commented=record.commented,
                 )
                 for record in records
             )

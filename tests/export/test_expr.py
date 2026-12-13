@@ -3,6 +3,7 @@ from typing import Any
 from nix_scribe.export.expr import (
     AnnotatedExpr,
     CallExpr,
+    CommentedExpr,
     InlineComment,
     NixExpr,
     RawExpr,
@@ -10,12 +11,13 @@ from nix_scribe.export.expr import (
     collect_expr_assets,
     nix_annotated,
     nix_call,
+    nix_commented,
     nix_raw,
     nix_with_expr,
 )
 from nix_scribe.export.ir import SystemConfiguration
 from nix_scribe.lib.asset import Asset
-from nix_scribe.lib.emitter import emit_config
+from nix_scribe.lib.emitter import emit_config, emit_dict
 from nix_scribe.lib.nix_module import NixModule, option
 
 
@@ -26,6 +28,7 @@ def test_nix_expr_nodes_are_not_str_subclasses():
         nix_with_expr("pkgs", [nix_raw("curl")]),
         InlineComment("User-installed"),
         nix_annotated(nix_raw("curl"), "from ubuntu:curl"),
+        nix_commented("ubuntu-logo", "requires matching themePackages"),
     ]
     for expr in exprs:
         assert isinstance(expr, NixExpr)
@@ -99,3 +102,73 @@ def test_nix_module_resolve_assets_tracks_assets_inside_nix_expr():
     assert git_rec is not None
     assert git_rec.value == inline_ann
     assert git_rec.comment is None
+
+
+def test_commented_expr_skips_assets_claims_and_arguments():
+    class Plymouth(NixModule, prefix="boot.plymouth"):
+        enable: bool = option()
+        theme: Any = option(claims={"plymouth-theme"}, arguments={"pkgs"})
+        logo: Any = option()
+
+    logo_asset = Asset("logo.png", b"png")
+    mod = Plymouth(
+        enable=True,
+        theme=nix_commented("ubuntu-logo", "requires themePackages"),
+        logo=nix_commented(logo_asset),
+    )
+
+    assert isinstance(mod.theme, CommentedExpr)
+    assert collect_expr_assets(mod.logo) == []
+    assert mod.resolve_assets() == set()
+    assert mod.resolve_claims() == set()
+    assert emit_dict(mod) == {"enable": True}
+
+    cfg = emit_config(mod, source="boot.plymouth")
+    assert cfg.all_assets() == []
+    assert cfg.all_arguments() == frozenset()
+
+    theme_rec = cfg.get(("boot", "plymouth", "theme"))
+    assert theme_rec is not None
+    assert theme_rec.value == "ubuntu-logo"
+    assert theme_rec.comment == "requires themePackages"
+    assert theme_rec.commented is True
+
+
+def test_commented_option_merge_active_wins():
+    cfg = SystemConfiguration()
+    assert (
+        cfg.set_option(
+            ("boot", "plymouth", "theme"),
+            nix_commented("ubuntu-logo"),
+            source="a",
+        )
+        is None
+    )
+    rec = cfg.get(("boot", "plymouth", "theme"))
+    assert rec is not None and rec.commented is True
+
+    assert (
+        cfg.set_option(
+            ("boot", "plymouth", "theme"),
+            "bgrt",
+            source="b",
+        )
+        is None
+    )
+    rec = cfg.get(("boot", "plymouth", "theme"))
+    assert rec is not None
+    assert rec.value == "bgrt"
+    assert rec.commented is False
+
+    assert (
+        cfg.set_option(
+            ("boot", "plymouth", "theme"),
+            nix_commented("spinner"),
+            source="c",
+        )
+        is None
+    )
+    rec = cfg.get(("boot", "plymouth", "theme"))
+    assert rec is not None
+    assert rec.value == "bgrt"
+    assert rec.commented is False

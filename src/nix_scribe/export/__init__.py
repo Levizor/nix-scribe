@@ -22,6 +22,7 @@ from nix_scribe.export.exporter import (
 from nix_scribe.export.expr import (
     AnnotatedExpr,
     CallExpr,
+    CommentedExpr,
     InlineComment,
     NixExpr,
     RawExpr,
@@ -29,6 +30,7 @@ from nix_scribe.export.expr import (
     collect_expr_assets,
     nix_annotated,
     nix_call,
+    nix_commented,
     nix_raw,
     nix_with_expr,
 )
@@ -68,6 +70,7 @@ __all__ = [
     "CallExpr",
     "ClassicExporter",
     "CommentNode",
+    "CommentedExpr",
     "ConfigExporter",
     "Conflict",
     "EmptyLineNode",
@@ -98,6 +101,7 @@ __all__ = [
     "list_exporters",
     "nix_annotated",
     "nix_call",
+    "nix_commented",
     "nix_raw",
     "nix_with_expr",
     "normalize_literal_segment",

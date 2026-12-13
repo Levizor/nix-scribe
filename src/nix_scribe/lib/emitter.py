@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from nix_scribe.export.expr import AnnotatedExpr
+from nix_scribe.export.expr import AnnotatedExpr, CommentedExpr
 from nix_scribe.export.ir import (
     OptionPath,
     OptionRecord,
@@ -29,6 +29,9 @@ def _serialize_value(
     collected_args: set[str] | None = None,
 ) -> Any:
     """Serializes a module option value recursively into plain dicts/lists for emit_dict."""
+    if isinstance(val, CommentedExpr):
+        return None
+
     if isinstance(val, AnnotatedExpr) and not val.inline:
         inner = _serialize_value(
             val.value,
@@ -132,8 +135,23 @@ def _emit_value_records(
     source: str | None,
     records: list[OptionRecord],
     root_records: list[OptionRecord],
+    *,
+    commented: bool = False,
 ) -> None:
     """Recursively collects leaf OptionRecord instances from a configured option value."""
+    if isinstance(val, CommentedExpr):
+        _emit_value_records(
+            val.value,
+            path,
+            _combine_comments(comment, val.comment),
+            field_args,
+            source,
+            records,
+            root_records,
+            commented=True,
+        )
+        return
+
     if isinstance(val, AnnotatedExpr) and not val.inline:
         _emit_value_records(
             val.value,
@@ -143,10 +161,25 @@ def _emit_value_records(
             source,
             records,
             root_records,
+            commented=commented,
         )
         return
 
     if isinstance(val, NixModule):
+        if commented:
+            serialized = _serialize_value(val)
+            if serialized:
+                records.append(
+                    OptionRecord(
+                        path=path,
+                        value=serialized,
+                        comment=comment,
+                        arguments=frozenset(),
+                        source=source,
+                        commented=True,
+                    )
+                )
+            return
         before = len(records)
         _collect_module_records(
             val,
@@ -164,11 +197,26 @@ def _emit_value_records(
                 comment=_combine_comments(comment, first.comment),
                 arguments=first.arguments,
                 source=first.source,
+                commented=first.commented,
             )
         return
 
     if isinstance(val, dict):
         if not val:
+            return
+        if commented:
+            serialized = _serialize_value(val)
+            if serialized:
+                records.append(
+                    OptionRecord(
+                        path=path,
+                        value=serialized,
+                        comment=comment,
+                        arguments=frozenset(),
+                        source=source,
+                        commented=True,
+                    )
+                )
             return
         before = len(records)
         for k, v in val.items():
@@ -190,6 +238,7 @@ def _emit_value_records(
                 comment=_combine_comments(comment, first.comment),
                 arguments=first.arguments,
                 source=first.source,
+                commented=first.commented,
             )
         return
 
@@ -206,8 +255,11 @@ def _emit_value_records(
                 path=path,
                 value=serialized_list,
                 comment=comment,
-                arguments=field_args | frozenset(list_args),
+                arguments=frozenset()
+                if commented
+                else (field_args | frozenset(list_args)),
                 source=source,
+                commented=commented,
             )
         )
         return
@@ -220,8 +272,9 @@ def _emit_value_records(
             path=path,
             value=val,
             comment=comment,
-            arguments=field_args,
+            arguments=frozenset() if commented else field_args,
             source=source,
+            commented=commented,
         )
     )
 
@@ -321,6 +374,7 @@ def emit_config(
             comment=rec.comment,
             arguments=rec.arguments,
             source=rec.source,
+            commented=rec.commented,
         )
 
     for asset in assets:

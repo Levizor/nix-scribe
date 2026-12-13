@@ -17,6 +17,7 @@ from nix_scribe.export.exporter import ExportOptions
 from nix_scribe.export.expr import (
     AnnotatedExpr,
     CallExpr,
+    CommentedExpr,
     InlineComment,
     RawExpr,
     WithExpr,
@@ -208,6 +209,30 @@ def _unwrap_annotations(value: Any) -> tuple[Any, list[str], list[str]]:
     return current, block_comments, inline_comments
 
 
+def _unwrap_binding_value(value: Any) -> tuple[Any, list[str], list[str], bool]:
+    """Peels outer AnnotatedExpr and CommentedExpr wrappers on a binding value."""
+    block_comments: list[str] = []
+    inline_comments: list[str] = []
+    commented = False
+    current = value
+    while True:
+        if isinstance(current, AnnotatedExpr):
+            if current.comment:
+                if current.inline:
+                    inline_comments.append(current.comment)
+                else:
+                    block_comments.append(current.comment)
+            current = current.value
+        elif isinstance(current, CommentedExpr):
+            commented = True
+            if current.comment:
+                block_comments.append(current.comment)
+            current = current.value
+        else:
+            break
+    return current, block_comments, inline_comments, commented
+
+
 class NixRenderer:
     """Pure Nix AST renderer parameterized by ExportOptions (no global CLI state)."""
 
@@ -329,6 +354,26 @@ class NixRenderer:
         if parts:
             buf.write(f" {' '.join(parts)}")
 
+    def _write_commented_binding(
+        self,
+        buf: StringIO,
+        key: str,
+        value: Any,
+        inline_comments: Sequence[str],
+        level: int,
+    ) -> None:
+        tmp = StringIO()
+        tmp.write(f"{key} = ")
+        self._write_value(tmp, value, 0)
+        tmp.write(";")
+        self._write_trailing_comments(tmp, inline_comments)
+        prefix = self._indent(level)
+        for line in tmp.getvalue().splitlines():
+            if line:
+                buf.write(f"{prefix}# {line}\n")
+            else:
+                buf.write(f"{prefix}#\n")
+
     def _write_nodes(self, buf: StringIO, nodes: Sequence[NixNode], level: int) -> None:
         pending_blank = False
         wrote_any = False
@@ -350,22 +395,30 @@ class NixRenderer:
                 continue
 
             if isinstance(node, BindingNode):
+                inner_value, block_comments, inline_comments, value_commented = (
+                    _unwrap_binding_value(node.value)
+                )
+                is_commented = node.commented or value_commented
+                if is_commented and not self.options.include_comments:
+                    continue
                 if pending_blank:
                     buf.write("\n")
                     pending_blank = False
-                inner_value, block_comments, inline_comments = _unwrap_annotations(
-                    node.value
-                )
                 if node.comment:
                     self._write_comment(buf, node.comment, level)
                 for comment in block_comments:
                     self._write_comment(buf, comment, level)
                 key = format_option_path(node.path)
-                buf.write(f"{self._indent(level)}{key} = ")
-                self._write_value(buf, inner_value, level)
-                buf.write(";")
-                self._write_trailing_comments(buf, inline_comments)
-                buf.write("\n")
+                if is_commented:
+                    self._write_commented_binding(
+                        buf, key, inner_value, inline_comments, level
+                    )
+                else:
+                    buf.write(f"{self._indent(level)}{key} = ")
+                    self._write_value(buf, inner_value, level)
+                    buf.write(";")
+                    self._write_trailing_comments(buf, inline_comments)
+                    buf.write("\n")
                 wrote_any = True
                 continue
 
@@ -436,6 +489,21 @@ class NixRenderer:
             self._write_midline_comments(buf, [*block_comments, *inline_comments])
             return
 
+        if isinstance(value, CommentedExpr):
+            if self.options.include_comments:
+                inner, _, inline_comments, _ = _unwrap_binding_value(value)
+                tmp = StringIO()
+                self._write_value(tmp, inner, 0)
+                self._write_trailing_comments(tmp, inline_comments)
+                prefix = self._indent(level)
+                lines = tmp.getvalue().splitlines()
+                buf.write(
+                    "\n".join(
+                        f"{prefix}# {line}" if line else f"{prefix}#" for line in lines
+                    )
+                )
+            return
+
         if isinstance(value, InlineComment):
             if self.options.include_comments:
                 formatted = _format_inline_comment(value.text)
@@ -496,17 +564,32 @@ class NixRenderer:
             if not value:
                 buf.write("{}")
                 return
-            buf.write("{\n")
+            body_buf = StringIO()
             for k, v in value.items():
-                inner_v, block_comments, inline_comments = _unwrap_annotations(v)
+                inner_v, block_comments, inline_comments, is_commented = (
+                    _unwrap_binding_value(v)
+                )
+                if is_commented and not self.options.include_comments:
+                    continue
                 for comment in block_comments:
-                    self._write_comment(buf, comment, level + 1)
+                    self._write_comment(body_buf, comment, level + 1)
                 key = format_segment(normalize_literal_segment(str(k)))
-                buf.write(f"{self._indent(level + 1)}{key} = ")
-                self._write_value(buf, inner_v, level + 1)
-                buf.write(";")
-                self._write_trailing_comments(buf, inline_comments)
-                buf.write("\n")
+                if is_commented:
+                    self._write_commented_binding(
+                        body_buf, key, inner_v, inline_comments, level + 1
+                    )
+                else:
+                    body_buf.write(f"{self._indent(level + 1)}{key} = ")
+                    self._write_value(body_buf, inner_v, level + 1)
+                    body_buf.write(";")
+                    self._write_trailing_comments(body_buf, inline_comments)
+                    body_buf.write("\n")
+            body_text = body_buf.getvalue()
+            if not body_text:
+                buf.write("{}")
+                return
+            buf.write("{\n")
+            buf.write(body_text)
             buf.write(f"{self._indent(level)}}}")
             return
 

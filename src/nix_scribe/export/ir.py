@@ -5,7 +5,11 @@ from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
-from nix_scribe.export.expr import AnnotatedExpr, collect_expr_assets
+from nix_scribe.export.expr import (
+    AnnotatedExpr,
+    CommentedExpr,
+    collect_expr_assets,
+)
 from nix_scribe.lib.asset import Asset
 
 OptionPath = tuple[str, ...]
@@ -186,6 +190,7 @@ class OptionRecord:
     arguments: frozenset[str] = frozenset()
     source: str | None = None
     conflicts: tuple[Conflict, ...] = ()
+    commented: bool = False
 
     @property
     def key(self) -> str:
@@ -290,11 +295,24 @@ class SystemConfiguration:
         comment: str | None = None,
         arguments: Iterable[str] = (),
         source: str | None = None,
+        commented: bool = False,
     ) -> Conflict | None:
         """Inserts or merges a leaf option, returning a Conflict if values disagree."""
         norm_path = self._to_path(path)
         if not norm_path:
             raise ValueError("Option path must not be empty.")
+
+        while True:
+            if isinstance(value, CommentedExpr):
+                commented = True
+                comment = _merge_comments(comment, value.comment)
+                value = value.value
+            elif isinstance(value, AnnotatedExpr) and not value.inline:
+                comment = _merge_comments(comment, value.comment)
+                value = value.value
+            else:
+                break
+
         arg_set = frozenset(arguments)
 
         if norm_path not in self.options:
@@ -304,10 +322,24 @@ class SystemConfiguration:
                 comment=comment,
                 arguments=arg_set,
                 source=source,
+                commented=commented,
             )
             return None
 
         existing = self.options[norm_path]
+        if existing.commented != commented:
+            if commented:
+                return None
+            self.options[norm_path] = OptionRecord(
+                path=norm_path,
+                value=value,
+                comment=comment,
+                arguments=arg_set,
+                source=source,
+                commented=False,
+            )
+            return None
+
         merged_comment = _merge_comments(existing.comment, comment)
         merged_args = existing.arguments | arg_set
 
@@ -320,6 +352,7 @@ class SystemConfiguration:
                 arguments=merged_args,
                 source=existing.source,
                 conflicts=existing.conflicts,
+                commented=existing.commented,
             )
             return None
 
@@ -331,6 +364,7 @@ class SystemConfiguration:
                 arguments=merged_args,
                 source=existing.source,
                 conflicts=existing.conflicts,
+                commented=existing.commented,
             )
             return None
 
@@ -342,6 +376,7 @@ class SystemConfiguration:
             arguments=existing.arguments,
             source=existing.source,
             conflicts=(*existing.conflicts, conflict),
+            commented=existing.commented,
         )
         return conflict
 
@@ -364,6 +399,7 @@ class SystemConfiguration:
                 comment=record.comment,
                 arguments=record.arguments,
                 source=record.source,
+                commented=record.commented,
             )
             if conflict is not None:
                 conflicts.append(conflict)
@@ -376,6 +412,7 @@ class SystemConfiguration:
                     arguments=curr.arguments,
                     source=curr.source,
                     conflicts=(*curr.conflicts, *record.conflicts),
+                    commented=curr.commented,
                 )
 
         for asset_record in other.assets:
@@ -399,10 +436,18 @@ class SystemConfiguration:
                 seg = normalize_literal_segment(str(k))
                 path = (*prefix, seg)
                 comment: str | None = None
-                while isinstance(v, AnnotatedExpr) and not v.inline:
-                    comment = _merge_comments(comment, v.comment)
-                    v = v.value
-                if isinstance(v, dict) and v:
+                commented = False
+                while True:
+                    if isinstance(v, AnnotatedExpr) and not v.inline:
+                        comment = _merge_comments(comment, v.comment)
+                        v = v.value
+                    elif isinstance(v, CommentedExpr):
+                        commented = True
+                        comment = _merge_comments(comment, v.comment)
+                        v = v.value
+                    else:
+                        break
+                if isinstance(v, dict) and v and not commented:
                     before_len = len(config.options) if comment else 0
                     walk(v, path)
                     if comment and len(config.options) > before_len:
@@ -417,11 +462,19 @@ class SystemConfiguration:
                             arguments=first.arguments,
                             source=first.source,
                             conflicts=first.conflicts,
+                            commented=first.commented,
                         )
                 else:
-                    config.set_option(path, v, comment=comment, source=source)
-                    for asset in collect_expr_assets(v):
-                        config.add_asset(asset, source=source)
+                    config.set_option(
+                        path,
+                        v,
+                        comment=comment,
+                        source=source,
+                        commented=commented,
+                    )
+                    if not commented:
+                        for asset in collect_expr_assets(v):
+                            config.add_asset(asset, source=source)
 
         walk(data, ())
         return config
@@ -524,16 +577,19 @@ class SystemConfiguration:
         }
 
     def all_arguments(self) -> frozenset[str]:
-        """Returns all Nix module function arguments required across options."""
+        """Returns all Nix module function arguments required across active options."""
         args: set[str] = set()
         for record in self.options.values():
-            args.update(record.arguments)
+            if not record.commented:
+                args.update(record.arguments)
         return frozenset(args)
 
     def all_assets(self) -> list[Asset]:
-        """Returns all standalone and option-referenced Assets without duplicates."""
+        """Returns all standalone and active option-referenced Assets without duplicates."""
         seen: list[Asset] = []
         for record in self.options.values():
+            if record.commented:
+                continue
             for asset in collect_expr_assets(record.value):
                 if asset not in seen:
                     seen.append(asset)

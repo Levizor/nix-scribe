@@ -193,3 +193,80 @@ def test_fold_records_direct_empty():
     assert NixAttrFolder().fold_records([]) == ()
     rec = OptionRecord(path=("a", "b"), value=1)
     assert NixAttrFolder().fold_records([rec]) == (BindingNode(("a", "b"), 1),)
+
+
+def test_fold_commented_sibling_alongside_active_option():
+    cfg = SystemConfiguration()
+    cfg.set_option(("boot", "plymouth", "enable"), True, source="boot.plymouth")
+    cfg.set_option(
+        ("boot", "plymouth", "theme"),
+        "ubuntu-logo",
+        commented=True,
+        source="boot.plymouth",
+    )
+
+    nodes = NixAttrFolder().fold_configuration(cfg, include_source_headers=False)
+    assert nodes == (
+        BindingNode(
+            path=("boot", "plymouth"),
+            value=AttrSetNode(
+                items=(
+                    BindingNode(path=("enable",), value=True),
+                    BindingNode(path=("theme",), value="ubuntu-logo", commented=True),
+                )
+            ),
+        ),
+    )
+
+
+def test_fold_all_commented_subtree_does_not_open_active_attrset():
+    cfg = SystemConfiguration()
+    cfg.set_option(
+        ("boot", "plymouth", "theme"),
+        "ubuntu-logo",
+        commented=True,
+        source="boot.plymouth",
+    )
+    cfg.set_option(
+        ("boot", "plymouth", "font"),
+        "/etc/font.ttf",
+        commented=True,
+        source="boot.plymouth",
+    )
+
+    nodes = NixAttrFolder().fold_configuration(cfg, include_source_headers=False)
+    assert nodes == (
+        BindingNode(
+            path=("boot", "plymouth", "theme"), value="ubuntu-logo", commented=True
+        ),
+        BindingNode(
+            path=("boot", "plymouth", "font"), value="/etc/font.ttf", commented=True
+        ),
+    )
+
+
+def test_fold_active_parent_with_all_commented_nested_branch():
+    cfg = SystemConfiguration()
+    cfg.set_option(("boot", "kernelParams"), ["quiet"], source="boot")
+    cfg.set_option(("boot", "plymouth", "theme"), "bgrt", commented=True, source="boot")
+    cfg.set_option(
+        ("boot", "plymouth", "font"), "/etc/f.ttf", commented=True, source="boot"
+    )
+
+    nodes = NixAttrFolder().fold_configuration(cfg, include_source_headers=False)
+    assert nodes == (
+        BindingNode(
+            path=("boot",),
+            value=AttrSetNode(
+                items=(
+                    BindingNode(path=("kernelParams",), value=["quiet"]),
+                    BindingNode(
+                        path=("plymouth", "theme"), value="bgrt", commented=True
+                    ),
+                    BindingNode(
+                        path=("plymouth", "font"), value="/etc/f.ttf", commented=True
+                    ),
+                )
+            ),
+        ),
+    )

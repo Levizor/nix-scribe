@@ -49,6 +49,14 @@ class AnnotatedExpr(NixExpr):
     inline: bool = False
 
 
+@dataclass(frozen=True)
+class CommentedExpr(NixExpr):
+    """A Nix option value rendered as a commented-out binding (`# opt = ...;`)."""
+
+    value: Any
+    comment: str | None = None
+
+
 def nix_raw(code: str) -> RawExpr:
     return RawExpr(code)
 
@@ -65,11 +73,20 @@ def nix_annotated(value: Any, comment: str, *, inline: bool = False) -> Annotate
     return AnnotatedExpr(value=value, comment=comment, inline=inline)
 
 
+def nix_commented(value: Any, comment: str | None = None) -> CommentedExpr:
+    return CommentedExpr(value=value, comment=comment)
+
+
 def collect_expr_assets(val: Any) -> list[Asset]:
-    """Recursively collects all Asset instances referenced inside a value or NixExpr in deterministic order."""
+    """Recursively collects all Asset instances referenced inside active values or NixExprs in deterministic order.
+
+    CommentedExpr nodes are skipped so commented-out options do not emit unused assets.
+    """
     collected: list[Asset] = []
 
     def _walk(node: Any) -> None:
+        if isinstance(node, CommentedExpr):
+            return
         if isinstance(node, Asset):
             if node not in collected:
                 collected.append(node)

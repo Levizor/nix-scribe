@@ -10,6 +10,7 @@ from nix_scribe.export.expr import (
     InlineComment,
     nix_annotated,
     nix_call,
+    nix_commented,
     nix_raw,
     nix_with_expr,
 )
@@ -696,3 +697,156 @@ def test_lambda_and_raw_expr_constructs_parse_with_nix_instantiate():
         check=False,
     )
     assert proc.returncode == 0, f"Invalid Nix:\n{module}\n{proc.stderr}"
+
+
+def test_render_commented_top_level_single_option():
+    cfg = SystemConfiguration.from_dict(
+        {"boot": {"plymouth": {"theme": nix_commented("ubuntu-logo")}}}
+    )
+    rendered = NixRenderer().render_configuration(cfg, include_source_headers=False)
+    assert rendered == '{\n  # boot.plymouth.theme = "ubuntu-logo";\n}\n'
+
+
+def test_render_commented_option_alongside_active_siblings():
+    cfg = SystemConfiguration()
+    cfg.set_option(("boot", "plymouth", "enable"), True, source="boot.plymouth")
+    cfg.set_option(
+        ("boot", "plymouth", "theme"),
+        nix_commented("ubuntu-logo", "Requires matching boot.plymouth.themePackages"),
+        source="boot.plymouth",
+    )
+
+    rendered = NixRenderer().render_configuration(cfg, include_source_headers=False)
+    assert rendered == (
+        "{\n"
+        "  boot.plymouth = {\n"
+        "    enable = true;\n"
+        "    # Requires matching boot.plymouth.themePackages\n"
+        '    # theme = "ubuntu-logo";\n'
+        "  };\n"
+        "}\n"
+    )
+
+
+def test_render_commented_multiline_list_and_attrset():
+    cfg = SystemConfiguration()
+    cfg.set_option(("boot", "plymouth", "enable"), True, source="boot.plymouth")
+    cfg.set_option(
+        ("boot", "plymouth", "themePackages"),
+        nix_commented(
+            [nix_raw("pkgs.adi1090x-plymouth-themes")],
+            "Add theme package matching theme",
+        ),
+        source="boot.plymouth",
+    )
+    cfg.set_option(
+        ("boot", "plymouth", "extraConfig"),
+        nix_commented("line1\n\nline2\n"),
+        source="boot.plymouth",
+    )
+    cfg.set_option(
+        ("boot", "plymouth", "settings"),
+        nix_commented({"Daemon": {"Theme": "ubuntu-logo", "ShowDelay": 0}}),
+        source="boot.plymouth",
+    )
+
+    rendered = NixRenderer().render_configuration(cfg, include_source_headers=False)
+    assert rendered == (
+        "{\n"
+        "  boot.plymouth = {\n"
+        "    enable = true;\n"
+        "    # Add theme package matching theme\n"
+        "    # themePackages = [\n"
+        "    #   pkgs.adi1090x-plymouth-themes\n"
+        "    # ];\n"
+        "    # extraConfig = ''\n"
+        "    #   line1\n"
+        "    #\n"
+        "    #   line2\n"
+        "    # '';\n"
+        "    # settings = {\n"
+        "    #   Daemon = {\n"
+        '    #     Theme = "ubuntu-logo";\n'
+        "    #     ShowDelay = 0;\n"
+        "    #   };\n"
+        "    # };\n"
+        "  };\n"
+        "}\n"
+    )
+
+
+def test_render_commented_omitted_when_include_comments_false():
+    cfg = SystemConfiguration()
+    cfg.set_option(("boot", "plymouth", "enable"), True, source="boot.plymouth")
+    cfg.set_option(
+        ("boot", "plymouth", "theme"),
+        nix_commented("ubuntu-logo", "Requires themePackages"),
+        source="boot.plymouth",
+    )
+
+    rendered = NixRenderer(ExportOptions(include_comments=False)).render_configuration(
+        cfg, include_source_headers=False
+    )
+    assert rendered == "{\n  boot.plymouth = {\n    enable = true;\n  };\n}\n"
+
+    only_commented = SystemConfiguration.from_dict(
+        {"boot": {"plymouth": {"theme": nix_commented("ubuntu-logo")}}}
+    )
+    rendered_empty = NixRenderer(
+        ExportOptions(include_comments=False)
+    ).render_configuration(only_commented, include_source_headers=False)
+    assert rendered_empty == "{}\n"
+
+
+@pytest.mark.nix_eval
+def test_commented_options_parse_with_nix_instantiate():
+    nix_instantiate = shutil.which("nix-instantiate")
+    if not nix_instantiate:
+        pytest.skip("nix-instantiate not available")
+
+    cases = [
+        SystemConfiguration.from_dict(
+            {"boot": {"plymouth": {"theme": nix_commented("ubuntu-logo")}}}
+        ),
+        SystemConfiguration.from_dict(
+            {
+                "boot": {
+                    "plymouth": {
+                        "enable": True,
+                        "theme": nix_commented(
+                            "ubuntu-logo",
+                            "Requires matching boot.plymouth.themePackages",
+                        ),
+                        "themePackages": nix_commented(
+                            [nix_raw("pkgs.adi1090x-plymouth-themes")]
+                        ),
+                        "settings": nix_commented({"Daemon": {"ShowDelay": 0}}),
+                        "extraConfig": nix_commented("line1\n\nline2\n"),
+                    }
+                }
+            }
+        ),
+        SystemConfiguration.from_dict(
+            {
+                "boot": {
+                    "plymouth": {
+                        "theme": nix_commented("ubuntu-logo"),
+                        "font": nix_commented("/etc/font.ttf"),
+                    }
+                }
+            }
+        ),
+    ]
+
+    for cfg in cases:
+        for include_comments in (True, False):
+            renderer = NixRenderer(ExportOptions(include_comments=include_comments))
+            rendered = renderer.render_configuration(cfg, include_source_headers=False)
+            proc = subprocess.run(
+                [nix_instantiate, "--parse", "-"],
+                input=rendered,
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            assert proc.returncode == 0, f"Invalid Nix:\n{rendered}\n{proc.stderr}"
