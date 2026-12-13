@@ -19,9 +19,9 @@ POLKITD_CONF_PATHS = ["/etc/polkit-1/polkitd.conf"]
 DBUS_SERVICE_PATHS = [
     "/usr/share/dbus-1/system-services/org.freedesktop.PolicyKit1.service"
 ]
-SYSTEMD_OVERRIDE_UNIT_PATH = "/etc/systemd/system/polkit.service"
+POLKIT_UNIT = "polkit.service"
 SYSTEMD_OVERRIDE_PATHS = [
-    SYSTEMD_OVERRIDE_UNIT_PATH,
+    "/etc/systemd/system/polkit.service",
     "/etc/systemd/system/polkit.service.d",
 ]
 PKEXEC_PATHS = ["/usr/bin/pkexec", "/bin/pkexec", "/usr/sbin/pkexec"]
@@ -29,14 +29,6 @@ PKEXEC_PATHS = ["/usr/bin/pkexec", "/bin/pkexec", "/usr/sbin/pkexec"]
 DEFAULT_ADMIN_IDENTITIES = ["unix-group:wheel"]
 DEFAULT_EXTRA_ARGS = ["--no-debug", "--log-level=notice"]
 DEFAULT_EXPIRATION_SECONDS = 300
-
-
-def _is_masked(context: SystemContext) -> bool:
-    if context.is_symlink(SYSTEMD_OVERRIDE_UNIT_PATH):
-        target = context.readlink(SYSTEMD_OVERRIDE_UNIT_PATH)
-        if target and (target == "/dev/null" or target.endswith("/dev/null")):
-            return True
-    return False
 
 
 def _has_setuid_pkexec(context: SystemContext) -> bool:
@@ -108,7 +100,7 @@ def _scan_extra_args(context: SystemContext) -> list[str]:
 
 @polkit.scanner()
 def scan(context: SystemContext) -> Polkit | None:
-    if _is_masked(context):
+    if context.systemctl.is_masked(POLKIT_UNIT):
         return None
 
     rules_reader = ConfigReader(
@@ -121,7 +113,7 @@ def scan(context: SystemContext) -> Polkit | None:
     admin_rules: list[list[str]] = parsed_rules.get("admin_rules", [])
     extra_rules: list[str] = parsed_rules.get("rules", [])
 
-    has_unit = context.systemctl.exists("polkit")
+    has_unit = context.systemctl.exists(POLKIT_UNIT)
     has_dbus = any(context.path_exists(p) for p in DBUS_SERVICE_PATHS)
     has_conf = any(context.path_exists(p) for p in POLKITD_CONF_PATHS)
     has_rules = bool(admin_rules or extra_rules)
