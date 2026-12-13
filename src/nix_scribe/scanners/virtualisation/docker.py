@@ -1,5 +1,4 @@
 import logging
-import os
 from typing import Any
 
 from nix_scribe.lib.context import SystemContext
@@ -13,15 +12,7 @@ logger = logging.getLogger(__name__)
 docker = Scanner("virtualisation.docker", phase=ScannerPhase.NORMAL)
 
 SERVICE_UNIT = "docker.service"
-SOCKET_MASK_PATH = "/etc/systemd/system/docker.socket"
-SOCKET_UNIT_PATHS = [
-    "/lib/systemd/system/docker.socket",
-    "/usr/lib/systemd/system/docker.socket",
-    "/etc/systemd/system/docker.socket",
-]
-SOCKET_WANTS_PATHS = [
-    "/etc/systemd/system/sockets.target.wants/docker.socket",
-]
+SOCKET_UNIT = "docker.socket"
 DAEMON_CONFIG_PATHS = ["/etc/docker/daemon.json"]
 
 DEFAULT_LOG_DRIVER = "journald"
@@ -55,33 +46,6 @@ VALID_LOG_DRIVERS = frozenset(
 )
 
 
-def _is_masked_symlink(context: SystemContext, path: str) -> bool:
-    if not context.is_symlink(path):
-        return False
-    target = context.readlink(path)
-    return bool(target and (target == "/dev/null" or target.endswith("/dev/null")))
-
-
-def _target_exists(context: SystemContext, path: str) -> bool:
-    if not context.is_symlink(path):
-        return context.path_exists(path)
-    target = context.readlink(path)
-    if not target or target == "/dev/null" or target.endswith("/dev/null"):
-        return False
-    if os.path.isabs(target):
-        return context.path_exists(target)
-    parent = os.path.dirname(path)
-    return context.path_exists(os.path.normpath(f"{parent}/{target}"))
-
-
-def _is_socket_enabled(context: SystemContext) -> bool:
-    if _is_masked_symlink(context, SOCKET_MASK_PATH):
-        return False
-    if not any(context.path_exists(p) for p in SOCKET_UNIT_PATHS):
-        return False
-    return any(_target_exists(context, p) for p in SOCKET_WANTS_PATHS)
-
-
 def _hosts_to_listen_options(hosts: list[Any]) -> list[str]:
     result: list[str] = []
     for entry in hosts:
@@ -113,7 +77,7 @@ def scan(context: SystemContext) -> Docker | None:
         return None
 
     service_enabled = context.systemctl.is_enabled(SERVICE_UNIT)
-    socket_enabled = _is_socket_enabled(context)
+    socket_enabled = context.systemctl.is_enabled(SOCKET_UNIT)
     if not service_enabled and not socket_enabled:
         return None
 
