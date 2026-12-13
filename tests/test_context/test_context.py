@@ -1,4 +1,6 @@
 import errno
+import os
+import stat
 import subprocess
 from pathlib import Path
 
@@ -459,3 +461,100 @@ def test_is_masked_non_masked_paths(tmp_path):
     assert ctx.is_masked("/etc/fake-null") is False
     assert ctx.is_masked("/etc/loop-a") is False
     assert ctx.is_masked("/etc/nonexistent") is False
+
+
+def test_stat(tmp_path):
+    etc = tmp_path / "etc"
+    etc.mkdir(parents=True)
+    regular = etc / "test.conf"
+    regular.write_text("hello")
+    (etc / "link-to-file").symlink_to("/etc/test.conf")
+    (etc / "broken-link").symlink_to("/etc/missing")
+    (etc / "loop-a").symlink_to("/etc/loop-b")
+    (etc / "loop-b").symlink_to("/etc/loop-a")
+
+    ctx = SystemContext(tmp_path)
+
+    file_st = ctx.stat("/etc/test.conf")
+    assert isinstance(file_st, os.stat_result)
+    assert stat.S_ISREG(file_st.st_mode)
+    assert file_st.st_size == 5
+
+    dir_st = ctx.stat("/etc")
+    assert isinstance(dir_st, os.stat_result)
+    assert stat.S_ISDIR(dir_st.st_mode)
+
+    link_st = ctx.stat("/etc/link-to-file")
+    assert isinstance(link_st, os.stat_result)
+    assert stat.S_ISREG(link_st.st_mode)
+    assert link_st.st_size == 5
+
+    assert ctx.stat("/etc/broken-link") is None
+    assert ctx.stat("/etc/nonexistent") is None
+    assert ctx.stat("/etc/loop-a") is None
+
+
+def test_is_dir(tmp_path):
+    etc = tmp_path / "etc"
+    sub = etc / "conf.d"
+    sub.mkdir(parents=True)
+    (etc / "file.conf").write_text("x")
+    (etc / "link-dir").symlink_to("/etc/conf.d")
+    (etc / "broken-link").symlink_to("/etc/missing")
+    (etc / "loop-a").symlink_to("/etc/loop-b")
+    (etc / "loop-b").symlink_to("/etc/loop-a")
+
+    ctx = SystemContext(tmp_path)
+    assert ctx.is_dir("/etc/conf.d") is True
+    assert ctx.is_dir("/etc/link-dir") is True
+    assert ctx.is_dir("/etc/file.conf") is False
+    assert ctx.is_dir("/etc/broken-link") is False
+    assert ctx.is_dir("/etc/nonexistent") is False
+    assert ctx.is_dir("/etc/loop-a") is False
+
+
+def test_is_file(tmp_path):
+    etc = tmp_path / "etc"
+    sub = etc / "conf.d"
+    sub.mkdir(parents=True)
+    (etc / "file.conf").write_text("x")
+    (etc / "link-file").symlink_to("/etc/file.conf")
+    (etc / "broken-link").symlink_to("/etc/missing")
+    (etc / "loop-a").symlink_to("/etc/loop-b")
+    (etc / "loop-b").symlink_to("/etc/loop-a")
+
+    ctx = SystemContext(tmp_path)
+    assert ctx.is_file("/etc/file.conf") is True
+    assert ctx.is_file("/etc/link-file") is True
+    assert ctx.is_file("/etc/conf.d") is False
+    assert ctx.is_file("/etc/broken-link") is False
+    assert ctx.is_file("/etc/nonexistent") is False
+    assert ctx.is_file("/etc/loop-a") is False
+
+
+def test_is_setuid(tmp_path):
+    usr_bin = tmp_path / "usr/bin"
+    usr_bin.mkdir(parents=True)
+
+    suid_bin = usr_bin / "sudo"
+    suid_bin.write_text("#!/bin/sh\n")
+    suid_bin.chmod(0o4755)
+
+    (usr_bin / "sudo-link").symlink_to("/usr/bin/sudo")
+
+    normal_bin = usr_bin / "echo"
+    normal_bin.write_text("#!/bin/sh\n")
+    normal_bin.chmod(0o755)
+
+    (usr_bin / "broken-link").symlink_to("/usr/bin/missing")
+    (usr_bin / "loop-a").symlink_to("/usr/bin/loop-b")
+    (usr_bin / "loop-b").symlink_to("/usr/bin/loop-a")
+
+    ctx = SystemContext(tmp_path)
+    assert ctx.is_setuid("/usr/bin/sudo") is True
+    assert ctx.is_setuid("/usr/bin/sudo-link") is True
+    assert ctx.is_setuid("/usr/bin/echo") is False
+    assert ctx.is_setuid("/usr/bin") is False
+    assert ctx.is_setuid("/usr/bin/nonexistent") is False
+    assert ctx.is_setuid("/usr/bin/broken-link") is False
+    assert ctx.is_setuid("/usr/bin/loop-a") is False
