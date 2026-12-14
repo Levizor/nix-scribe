@@ -97,10 +97,12 @@ class Scanner(Generic[ContextT]):
         name: str,
         phase: ScannerPhase = ScannerPhase.NORMAL,
         description: str = "",
+        default_enabled: bool = True,
     ) -> None:
         self.name = name
         self.phase = phase
         self.description = description
+        self.default_enabled = default_enabled
         self.scan: Callable[..., Any] | None = None
         ScannerRegistry().register(self)
 
@@ -209,7 +211,10 @@ class ScannerRegistry:
         return {
             name: mod
             for name, mod in target_modules.items()
-            if spec.is_active(name, self.is_match(name, blacklist))
+            if spec.is_active(
+                name,
+                not mod.default_enabled or self.is_match(name, blacklist),
+            )
         }
 
 
@@ -246,8 +251,11 @@ def _prepare_module_statuses(
     registry.validate_patterns(target_modules, filter_spec=spec)
 
     statuses = {
-        name: spec.get_status(name, registry.is_match(name, blacklist))
-        for name in target_modules
+        name: spec.get_status(
+            name,
+            not mod.default_enabled or registry.is_match(name, blacklist),
+        )
+        for name, mod in target_modules.items()
     }
 
     return target_modules, statuses
