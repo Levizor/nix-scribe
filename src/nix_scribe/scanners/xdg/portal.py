@@ -1,3 +1,10 @@
+"""Scan installed XDG desktop portal backends and `/etc/xdg/xdg-desktop-portal` config.
+
+Discovers installed backends from `/usr/share/xdg-desktop-portal/portals/*.portal`,
+maps `*portals.conf` into `xdg.portal.config`, and handles `xdg-desktop-portal-wlr`
+through `xdg.portal.wlr.enable`.
+"""
+
 import configparser
 import logging
 import os
@@ -77,6 +84,7 @@ def _scan_portals_config(
     result: dict[str, dict[str, list[str]]] = {}
 
     for filename in context.list_directory(PORTAL_CONF_DIR):
+        # NixOS links xdg.portal.config.common to portals.conf and other keys to <desktop>-portals.conf.
         if filename == PORTALS_CONF_FILENAME:
             desktop = "common"
         elif filename.endswith(DESKTOP_PORTALS_CONF_SUFFIX):
@@ -143,6 +151,7 @@ def scan(context: SystemContext) -> XdgPortal | None:
     installed_portals = _detect_installed_portals(context)
     has_wlr_config = _has_wlr_config(context)
 
+    # NixOS xdg.portal.enable asserts extraPortals != [], so require at least one backend or wlr config.
     if not installed_portals and not has_wlr_config:
         return None
 
@@ -154,6 +163,7 @@ def scan(context: SystemContext) -> XdgPortal | None:
         if wlr_settings:
             mod.wlr_settings = wlr_settings
 
+    # Omit wlr from extraPortals because xdg.portal.wlr.enable adds xdg-desktop-portal-wlr automatically.
     extra_pkg_attrs = sorted(
         PORTAL_PACKAGES[name] for name in installed_portals if name != "wlr"
     )

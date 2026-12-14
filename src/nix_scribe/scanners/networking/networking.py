@@ -1,3 +1,10 @@
+"""Scan core host networking settings into NixOS `networking`.
+
+Reads `/etc/hostname`, IPv6-disable sysctl keys (owned here rather than `boot.sysctl`),
+static `/etc/hosts` and `/etc/resolv.conf`, `dhcpcd`/`systemd-networkd` units, and
+`/etc/systemd/timesyncd.conf` NTP servers.
+"""
+
 import logging
 
 from nix_scribe.lib.context import SystemContext
@@ -16,6 +23,7 @@ networking = Scanner("networking")
 def _filter_hosts(
     hosts: dict[str, list[str]], hostname: str | None
 ) -> dict[str, list[str]]:
+    # Strip NixOS-managed localhost entries and Debian/Ubuntu 127.0.1.1 hostname loopback lines.
     filtered = {}
     for ip, names in hosts.items():
         if ip == "127.0.0.1" and "localhost" in names and len(names) == 1:
@@ -59,6 +67,7 @@ def scan(context: SystemContext) -> Networking | None:
     if context.path_exists("/etc/resolv.conf"):
         resolv_reader = ConfigReader(context, parse_resolv)
         dns_data = resolv_reader.read_config("/etc/resolv.conf")
+        # Skip resolv.conf generated dynamically by NetworkManager, systemd-resolved, or resolvconf.
         if not dns_data.get("is_dynamic", False):
             mod.nameservers = dns_data["nameservers"]
             mod.search = dns_data["search"]

@@ -1,3 +1,10 @@
+"""Scan system locale defaults, per-category `LC_*` overrides, and generated locales.
+
+Reads Debian/Ubuntu `/etc/default/locale` and `/var/lib/locales/supported.d` alongside
+Arch/Fedora `/etc/locale.conf` and `/etc/locale.gen`. Normalizes UTF-8 spellings and
+omits locales that NixOS compiles automatically.
+"""
+
 import logging
 
 from nix_scribe.lib.context import SystemContext
@@ -78,6 +85,7 @@ def scan(context: SystemContext) -> I18n | None:
         val = str(raw_val).strip()
         if not val:
             continue
+        # LANGUAGE is a colon-separated fallback list (e.g. "en_US:en"), not a single locale/charset.
         extra_locale_settings[key] = val if key == "LANGUAGE" else _normalize_utf8(val)
 
     locale_gen_entries = _read_locale_gen_entries(context)
@@ -101,6 +109,7 @@ def scan(context: SystemContext) -> I18n | None:
         if detected_charset and detected_charset != DEFAULT_CHARSET:
             locale_charsets[key] = detected_charset
 
+    # NixOS builds C.UTF-8, en_US.UTF-8, defaultLocale, and extraLocaleSettings automatically.
     covered_locales = set(DEFAULT_NIXOS_LOCALES)
     eff_default_locale = default_locale or DEFAULT_LOCALE
     eff_default_charset = default_charset or DEFAULT_CHARSET

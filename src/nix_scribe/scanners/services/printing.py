@@ -1,3 +1,10 @@
+"""Scan CUPS printing service units and `/etc/cups/*.conf` files.
+
+Checks `cups.{service,socket}` (plus legacy Arch `org.cups.cupsd.*` unit names) and
+`cups-browsed.service`, mapping `cupsd.conf`, `cups-files.conf`, `client.conf`,
+`cups-browsed.conf`, and `snmp.conf` while omitting NixOS defaults.
+"""
+
 import logging
 
 from nix_scribe.lib.context import SystemContext
@@ -68,6 +75,7 @@ def scan(context: SystemContext) -> Printing | None:
         return None
 
     mod = Printing(enable=True)
+    # NixOS defaults startWhenNeeded = true (socket activation); emit false only when cupsd runs unconditionally.
     if service_enabled and not socket_enabled:
         mod.startWhenNeeded = False
 
@@ -84,6 +92,7 @@ def scan(context: SystemContext) -> Printing | None:
         name = directive["name"]
         value = directive["value"]
         if name == "listen" and value:
+            # NixOS configures the Unix domain socket itself; listenAddresses only takes network endpoints.
             if not value.startswith("/") and value not in listen_addresses:
                 listen_addresses.append(value)
         elif name == "port" and value.isdigit():

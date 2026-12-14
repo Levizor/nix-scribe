@@ -1,3 +1,11 @@
+"""Scan Xorg server settings and system XKB keyboard layouts.
+
+Checks distro Xorg binary paths (Ubuntu/Debian `/usr/lib/xorg`, Fedora `/usr/libexec`,
+Arch `/usr/lib`), `/etc/X11/xorg.conf{,.d}`, `xserverrc`, `/etc/vconsole.conf`, and
+Debian/Ubuntu `/etc/default/keyboard`. Emits `services.xserver.xkb` even without Xorg
+because NixOS shares XKB options with Wayland compositors.
+"""
+
 from typing import Any
 
 from nix_scribe.lib.context import SystemContext
@@ -45,6 +53,7 @@ def _is_global_keyboard_input_class(section: dict[str, Any]) -> bool:
                 return False
             has_match_is_keyboard = True
         elif kw.startswith("match"):
+            # Skip device-scoped InputClass blocks (e.g. MatchProduct); only global keyboard layouts map to xserver.xkb.
             return False
     return has_match_is_keyboard or any(
         normalize_xorg_identifier(opt["name"]) in XKB_FIELDS
@@ -96,6 +105,7 @@ def _apply_xorg_sections(mod: Xserver, sections: list[dict[str, Any]]) -> None:
                         tear_free = val
                 elif sec_type != "serverflags" and opt_norm == "dpi":
                     dpi = parse_xorg_dpi(opt["value"])
+                    # NixOS services.xserver.dpi accepts a single integer, so non-square XxY DPI cannot be represented.
                     if dpi is not None and dpi[0] == dpi[1] and dpi[0] > 0:
                         mod.dpi = dpi[0]
         elif sec_type == "screen":
@@ -131,6 +141,7 @@ def scan(context: SystemContext) -> Xserver | None:
     if xkb is not None:
         mod.xkb = xkb
     if not has_xorg:
+        # Keep xkb config without enabling Xorg so Wayland-only systems retain keyboard layout settings.
         return mod
 
     mod.enable = True

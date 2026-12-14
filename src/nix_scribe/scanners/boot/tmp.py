@@ -1,3 +1,10 @@
+"""Scan `/tmp` tmpfs mount and boot-time cleanup configuration.
+
+Resolves tmpfs mounting across systemd `tmp.mount` (enabled by default on Fedora/Arch),
+`/etc/fstab`, and `tmp.mount.d` drop-ins, respecting masking and systemd precedence.
+Detects `cleanOnBoot` from shadowed `tmpfiles.d` rules for `/tmp` and `/tmp/*`.
+"""
+
 import logging
 import os
 from typing import Any
@@ -90,6 +97,7 @@ def _resolve_tmp_mount(context: SystemContext) -> tuple[bool, str | None]:
         "options", []
     )
 
+    # Follow systemd precedence: /etc/systemd/system/tmp.mount > /etc/fstab > vendor tmp.mount.
     if context.path_exists(ETC_TMP_MOUNT):
         if not (context.systemctl.is_enabled(TMP_MOUNT_UNIT) or fstab_auto):
             return False, None
@@ -143,6 +151,7 @@ def _scan_clean_on_boot(context: SystemContext) -> bool:
         for rule in parsed.get("rules", []):
             rule_type = rule.get("type", "")
             rule_path = rule.get("path", "")
+            # systemd-tmpfiles applies only the first rule matching /tmp; D cleans on boot while d preserves it.
             if rule_path == "/tmp" and not tmp_rule_seen:
                 tmp_rule_seen = True
                 if rule_type.startswith("D"):

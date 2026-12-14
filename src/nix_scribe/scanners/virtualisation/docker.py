@@ -1,3 +1,10 @@
+"""Scan Docker daemon activation state and `/etc/docker/daemon.json`.
+
+Detects boot vs socket activation from `docker.service` and `docker.socket`, lifts
+`storage-driver`, `log-driver`, and `hosts` into typed `virtualisation.docker` options,
+and strips keys that NixOS pins unconditionally in `daemon.settings`.
+"""
+
 import logging
 from typing import Any
 
@@ -82,6 +89,7 @@ def scan(context: SystemContext) -> Docker | None:
         return None
 
     mod = Docker(enable=True)
+    # NixOS defaults enableOnBoot = true; emit false when Docker is socket-activated only.
     if not service_enabled and socket_enabled:
         mod.enableOnBoot = False
 
@@ -101,6 +109,7 @@ def scan(context: SystemContext) -> Docker | None:
                 mod.logDriver = log_driver
             del settings["log-driver"]
 
+    # NixOS pins daemon.settings.group = "docker" without mkDefault, so leaving it causes a module conflict.
     if "group" in settings:
         group = settings.pop("group")
         if group != "docker":
@@ -109,6 +118,7 @@ def scan(context: SystemContext) -> Docker | None:
                 group,
             )
 
+    # NixOS pins daemon.settings.hosts = [ "fd://" ] without mkDefault and routes listeners via listenOptions.
     if "hosts" in settings:
         hosts = settings.pop("hosts")
         if isinstance(hosts, list):

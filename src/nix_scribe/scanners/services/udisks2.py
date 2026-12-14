@@ -1,3 +1,10 @@
+"""Scan UDisks2 daemon settings and shared-mount udev rules.
+
+Uses `udisks2.service` presence (D-Bus activated across distros), reads GLib GKeyFile
+configs in `/etc/udisks2/*.conf`, and checks `/etc/udev/rules.d` for global
+`UDISKS_FILESYSTEM_SHARED` rules (`mountOnMedia`).
+"""
+
 import os
 import re
 from functools import partial
@@ -35,6 +42,7 @@ DEVICE_SPECIFIC_RE = re.compile(
     r"|ID_SERIAL|ID_SERIAL_SHORT|ID_MODEL|ID_WWN)\}|ATTRS?\{|KERNELS?\s*==)"
 )
 
+# UDisks2 uses GLib GKeyFile syntax ("=" delimiters and "#" comments only).
 _parse_gkeyfile = partial(parse_ini, delimiters=("=",), comment_prefixes=("#",))
 
 
@@ -48,6 +56,7 @@ def _normalize_main_conf(parsed: dict[str, Any]) -> dict[str, dict[str, Any]]:
             for part in udisks_section["modules"].split(",")
             if part.strip()
         ]
+        # NixOS pkgs.formats.ini rejects empty lists (nonEmptyListOf); emit "" to preserve empty modules=.
         udisks_section["modules"] = parts if parts else ""
 
     filtered: dict[str, dict[str, Any]] = {}
@@ -78,6 +87,7 @@ def _detect_mount_on_media(context: SystemContext) -> bool:
 
     mount_on_media = False
     for rule in parsed.get("rules", []):
+        # mountOnMedia applies to all removable filesystems; ignore per-device rules.
         if DEVICE_SPECIFIC_RE.search(rule):
             continue
         match = SHARED_MOUNT_RE.search(rule)
