@@ -104,15 +104,20 @@ def scan(context: SystemContext) -> MyService | None:
 ```
 
 ### Scanner Rules
-- **100% pure filesystem**: Inspect target state strictly through `SystemContext` (`path_exists`, `read_file`, `read_file_bytes`, `list_directory`, `find_executable_path`, `systemctl.is_enabled`). Never execute host binaries (`systemctl`, `mount`, `stat`).
+- **100% pure filesystem**: Inspect target state strictly through `SystemContext` (`path_exists`, `is_dir`, `is_file`, `is_masked`, `is_setuid`, `has_separate_lib64`, `stat`, `read_file`, `read_file_bytes`, `list_directory`, `list_files`, `find_executable_path`, `systemctl.is_enabled`). Never execute host binaries (`systemctl`, `mount`, `stat`).
 - **Path constants at module top**: Define all scanned paths and unit names as top-level constants.
 - **Reuse parsers and `ConfigReader`**:
-  - `KEY=VALUE`: `parse_kv`
-  - `KEY VALUE`: `parse_space_kv`
-  - INI: `parse_ini`
-  - PAM: `parse_pam`
-  - Sudoers: `parse_sudoers`
+  - Use `ConfigReader.read_merge_configs_from_paths_list` for ordered paths, `ConfigReader.read_shadowed_configs` for systemd-style shadowed base files + drop-in directories, and `collect_shadowed_files` when you need the resolved drop-in paths directly.
+  - `ConfigReader` handles both I/O and parse errors internally, so scanners must never `import configparser` or catch parse/I/O errors around config reads.
+  - Existing general parsers include `parse_kv` (`KEY=VALUE`), `parse_space_kv` (`KEY VALUE`), `parse_ini` (INI), `parse_pam` (PAM), and `parse_sudoers` (Sudoers).
   - Reusable new parsers belong in `src/nix_scribe/lib/parsers/<name>.py` with unit tests in `tests/lib/test_<name>_parser.py`.
 - **Format-pure parsers**: Parsers must represent the file format's own schema (e.g. `"LOCAL"` / `"UTC"`, structured dicts, dataclasses) and must never encode NixOS option semantics or scanner-specific booleans (e.g. don't return `True`/`False` for `"LOCAL"`/`"UTC"` in `parse_adjtime`). Translate parsed values to NixOS options inside the scanner.
+- **Concise Scanners & Parser Separation**:
+  - Always check `src/nix_scribe/lib/` and `src/nix_scribe/lib/parsers/` before writing new helpers.
+  - Keep all string, token, flag, bool, and format parsing in `src/nix_scribe/lib/parsers/` — scanners should only read via `ConfigReader`/`SystemContext` and map parsed data to `NixModule` fields.
+  - Aim to keep scanner files short and readable (under ~150 lines where practical); skip low-value exotic options and fragile raw-config text splicing.
 - **Execution phases**: Use `ScannerPhase.EARLY` (10), `ScannerPhase.NORMAL` (50, default), or `ScannerPhase.LATE` (100, aggregators like `environment.system_packages`).
-- **Do not emit NixOS defaults unnecessarily**: Only set options that reflect actual detected target state, and never invent NixOS-specific attributes for unrelated host settings.
+- **Default-values policy**:
+  1. Omit option values that match NixOS's own default.
+  2. Emit `enable = false` only when NixOS defaults to `true` and the source system explicitly disabled it.
+  3. Do not try to deduplicate indirect NixOS `mkDefault` chains across unrelated scanners.

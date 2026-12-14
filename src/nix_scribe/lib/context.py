@@ -290,6 +290,22 @@ class SystemContext:
         st = self.stat(path)
         return bool(st is not None and (st.st_mode & stat_module.S_ISUID))
 
+    def has_separate_lib64(self) -> bool:
+        """Returns True when /usr/lib64 and /usr/lib are distinct directories."""
+        lib_stat = self.stat("/usr/lib")
+        lib64_stat = self.stat("/usr/lib64")
+        if lib_stat is None or lib64_stat is None:
+            return False
+        if not (
+            stat_module.S_ISDIR(lib_stat.st_mode)
+            and stat_module.S_ISDIR(lib64_stat.st_mode)
+        ):
+            return False
+        return (lib64_stat.st_dev, lib64_stat.st_ino) != (
+            lib_stat.st_dev,
+            lib_stat.st_ino,
+        )
+
     def find_executable_path(self, name: str) -> Optional[str]:
         if self.root == Path("/"):
             return shutil.which(name)
@@ -385,6 +401,18 @@ class SystemContext:
         if full_paths:
             return [os.path.join(path, entry) for entry in entries]
         return entries
+
+    def list_files(self, directory: str, *, suffix: str | None = None) -> list[str]:
+        """Lists sorted guest paths of non-masked regular files in directory."""
+        files: list[str] = []
+        for entry in self.list_directory(directory):
+            if suffix is not None and not entry.endswith(suffix):
+                continue
+            path = posixpath.join(directory, entry)
+            if self.is_masked(path) or not self.is_file(path):
+                continue
+            files.append(path)
+        return files
 
     def read_directory_files(self, path: str) -> list[str]:
         result = []
