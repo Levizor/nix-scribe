@@ -558,3 +558,89 @@ def test_is_setuid(tmp_path):
     assert ctx.is_setuid("/usr/bin/nonexistent") is False
     assert ctx.is_setuid("/usr/bin/broken-link") is False
     assert ctx.is_setuid("/usr/bin/loop-a") is False
+
+
+def test_list_files_filters_and_sorts(tmp_path):
+    conf_d = tmp_path / "etc/foo.d"
+    conf_d.mkdir(parents=True)
+    (conf_d / "20-b.conf").write_text("b")
+    (conf_d / "10-a.conf").write_text("a")
+    (conf_d / "30-readme.txt").write_text("readme")
+    (conf_d / "subdir.conf").mkdir()
+
+    target = tmp_path / "usr/share/foo/extra.conf"
+    target.parent.mkdir(parents=True)
+    target.write_text("extra")
+    (conf_d / "15-link.conf").symlink_to("/usr/share/foo/extra.conf")
+
+    (conf_d / "40-dirlink.conf").symlink_to("/etc/foo.d/subdir.conf")
+    (conf_d / "50-broken.conf").symlink_to("/etc/does-not-exist.conf")
+    (conf_d / "60-masked.conf").symlink_to("/dev/null")
+    (conf_d / "70-loop-a.conf").symlink_to("/etc/foo.d/70-loop-b.conf")
+    (conf_d / "70-loop-b.conf").symlink_to("/etc/foo.d/70-loop-a.conf")
+
+    dev_null = tmp_path / "dev/null"
+    dev_null.parent.mkdir(parents=True)
+    dev_null.write_text("")
+
+    ctx = SystemContext(tmp_path)
+    assert ctx.list_files("/etc/foo.d") == [
+        "/etc/foo.d/10-a.conf",
+        "/etc/foo.d/15-link.conf",
+        "/etc/foo.d/20-b.conf",
+        "/etc/foo.d/30-readme.txt",
+    ]
+    assert ctx.list_files("/etc/foo.d", suffix=".conf") == [
+        "/etc/foo.d/10-a.conf",
+        "/etc/foo.d/15-link.conf",
+        "/etc/foo.d/20-b.conf",
+    ]
+
+
+def test_list_files_missing_or_not_directory(tmp_path):
+    etc = tmp_path / "etc"
+    etc.mkdir()
+    (etc / "regular.conf").write_text("x")
+
+    ctx = SystemContext(tmp_path)
+    assert ctx.list_files("/etc/missing.d") == []
+    assert ctx.list_files("/etc/regular.conf") == []
+
+
+def test_has_separate_lib64_fedora_layout(tmp_path):
+    (tmp_path / "usr/lib").mkdir(parents=True)
+    (tmp_path / "usr/lib64").mkdir(parents=True)
+
+    ctx = SystemContext(tmp_path)
+    assert ctx.has_separate_lib64() is True
+
+
+def test_has_separate_lib64_arch_symlink_layout(tmp_path):
+    (tmp_path / "usr/lib").mkdir(parents=True)
+    (tmp_path / "usr/lib64").symlink_to("lib")
+
+    ctx = SystemContext(tmp_path)
+    assert ctx.has_separate_lib64() is False
+
+
+def test_has_separate_lib64_arch_absolute_symlink_layout(tmp_path):
+    (tmp_path / "usr/lib").mkdir(parents=True)
+    (tmp_path / "usr/lib64").symlink_to("/usr/lib")
+
+    ctx = SystemContext(tmp_path)
+    assert ctx.has_separate_lib64() is False
+
+
+def test_has_separate_lib64_missing_or_non_dir(tmp_path):
+    ctx = SystemContext(tmp_path)
+    assert ctx.has_separate_lib64() is False
+
+    (tmp_path / "usr/lib").mkdir(parents=True)
+    assert ctx.has_separate_lib64() is False
+
+    (tmp_path / "usr/lib64").write_text("not a dir")
+    assert ctx.has_separate_lib64() is False
+
+    (tmp_path / "usr/lib64").unlink()
+    (tmp_path / "usr/lib64").symlink_to("/usr/nonexistent")
+    assert ctx.has_separate_lib64() is False

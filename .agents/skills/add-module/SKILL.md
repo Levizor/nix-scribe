@@ -34,8 +34,11 @@ Follow [nix-module-scanner](../nix-module-scanner/SKILL.md) for templates and ru
    nix-scribe-gen <prefix> -o src/nix_scribe/modules/nixos/<category>/<name>.py
    ```
 2. Trim the contract to the scanner-populated options (slim-contract convention), add verified `claims={...}` (from upstream declaration + `pkgmap` cross-check + `pytest -m meta`), and declare `arguments={...}` on any raw Nix expressions.
-3. Add a format-pure, scanner-agnostic parser in `src/nix_scribe/lib/parsers/<name>.py` (+ `tests/lib/test_<name>_parser.py`) if a new config format is needed (return format-native values, not NixOS-mapped booleans).
-4. Implement the pure-filesystem `Scanner` in `src/nix_scribe/scanners/<category>/<name>.py` (creating `src/nix_scribe/scanners/<category>/__init__.py` for any new category) using `SystemContext` and `ConfigReader`, returning `None` when unconfigured.
+3. Check `src/nix_scribe/lib/` and `src/nix_scribe/lib/parsers/` before writing new helpers. Keep all string, token, flag, bool, and format parsing in format-pure, scanner-agnostic parsers under `src/nix_scribe/lib/parsers/<name>.py` (+ `tests/lib/test_<name>_parser.py`), returning format-native values rather than NixOS-mapped booleans.
+4. Implement the pure-filesystem `Scanner` in `src/nix_scribe/scanners/<category>/<name>.py` (creating `src/nix_scribe/scanners/<category>/__init__.py` for any new category) using `SystemContext` (`list_files`, `has_separate_lib64`, etc.) and `ConfigReader` (`read_merge_configs_from_paths_list`, `read_shadowed_configs` / `collect_shadowed_files`), returning `None` when unconfigured. Let `ConfigReader` handle I/O and parse errors internally (never `import configparser` or catch parse/I/O errors in scanners). Keep scanners concise (under ~150 lines where practical; skip low-value exotic options and fragile raw-config text splicing) and follow the 3-rule default-values policy:
+   - Omit option values that match NixOS's own default.
+   - Emit `enable = false` only when NixOS defaults to `true` and the source system explicitly disabled it.
+   - Do not try to deduplicate indirect NixOS `mkDefault` chains across unrelated scanners.
 
 ## Step 3: Write Unit and NixOS Evaluation Tests
 
@@ -63,9 +66,41 @@ nix-scribe ./test-root/<distro> -o /tmp/eval-check --confirm
 nix-scribe-eval /tmp/eval-check
 ```
 
-## Step 5: Handoff Summary
+## Step 5: PR Description & Handoff Summary
 
-Report concisely:
+Keep PR descriptions short and scannable in ~15 seconds. For module PRs, use this template:
+
+````markdown
+Add `<prefix>` module contract and scanner (claims: `<pkg>`). Part of #<issue> / Closes #<issue>
+
+### Mapped Options
+| Option | Source | Notes |
+| --- | --- | --- |
+| `<option>` | `<path or unit>` | `<concise mapping note>` |
+
+### Decisions & Caveats
+- <only non-obvious trade-offs, omitted options, or guarded NixOS assertions; max 3 bullets; omit section if none>
+
+### Example Output
+```nix
+{
+  <prefix> = {
+    enable = true;
+    # 5-10 lines of representative generated Nix
+  };
+}
+```
+
+**Checks:** ruff ✓ | pytest (N passed) ✓ | meta ✓ | nix_eval (N passed) ✓
+````
+
+Never include:
+- File-by-file change lists (already in GitHub's *Files changed* tab)
+- Test function name lists
+- Pasted CLI, `pytest`, or `ruff` stdout
+- Filler or intro paragraphs
+
+For non-PR handoff summaries, report concisely:
 - Contract path, scanner path, and mapped NixOS options
 - Distro paths/units verified (from `nix-scribe-probe`, nixpkgs source, and/or upstream docs)
 - Exact verification results for `ruff`, `pytest`, `pytest -m meta`, and `pytest -m nix_eval`

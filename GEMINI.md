@@ -9,14 +9,18 @@ This document defines the core patterns and standards for `nix-scribe`. Adhere t
 - **Module & Scanner Pattern**:
     - **Declarative Contract (`NixModule`)**: Defined in `src/nix_scribe/modules/nixos/<category>/<name>.py` by subclassing `NixModule(prefix="<option.prefix>", claims={"<pkg>"})` and declaring options via `option(...)`.
     - **Option Type Hints**: Declare options using their natural Python type (e.g. `enable: bool = option()`, `port: int = option()`, `servers: list[str] = option()`). **Never use `| None` in option annotations** — all options are presence-driven and default implicitly to `None` (for scalars) or empty collection factories (for lists, dicts, sets) until populated by a scanner.
-    - **Scanner (`Scanner`)**: Defined in `src/nix_scribe/scanners/<category>/<name>.py` by instantiating `Scanner("<category>.<name>", phase=ScannerPhase.NORMAL)` and decorating `scan(context: SystemContext) -> <Contract> | None` with `@<scanner>.scanner()`. Performs pure filesystem-based scanning via `SystemContext` (`path_exists`, `is_dir`, `is_file`, `is_masked`, `is_setuid`, `stat`, `read_file`, `read_file_bytes`, `list_directory`, `find_executable_path`). Scanners must not call `resolve_path()` or `.stat()` directly, and must **never** invoke host binaries (`mount`, `systemctl`, `stat`).
+    - **Scanner (`Scanner`)**: Defined in `src/nix_scribe/scanners/<category>/<name>.py` by instantiating `Scanner("<category>.<name>", phase=ScannerPhase.NORMAL)` and decorating `scan(context: SystemContext) -> <Contract> | None` with `@<scanner>.scanner()`. Performs pure filesystem-based scanning via `SystemContext` (`path_exists`, `is_dir`, `is_file`, `is_masked`, `is_setuid`, `has_separate_lib64`, `stat`, `read_file`, `read_file_bytes`, `list_directory`, `list_files`, `find_executable_path`). Scanners must not call `resolve_path()` or `.stat()` directly, and must **never** invoke host binaries (`mount`, `systemctl`, `stat`).
 - **Package Claiming**: Modules managing tools or services declare claimed packages statically on their `NixModule` class (`claims={"<pkg>"}`), conditionally on individual options (`option(..., claims={"<pkg>"})`), or dynamically via `mod.claim("<pkg>")`. `NixScribe` registers active claims in `context.packages` during the scan pass so claimed packages are not duplicated in `environment.systemPackages`.
 - **Execution Phases**: Use `ScannerPhase.EARLY` (10), `ScannerPhase.NORMAL` (50, default), or `ScannerPhase.LATE` (100). Aggregators like `environment.system_packages` run in `LATE` to process unclaimed packages.
 - **Package Managers**: Distro package managers subclass `PackageManager` in `src/nix_scribe/lib/packages/managers/` and register with `register_package_manager`.
 - **System Context Privileges**: `SystemContext._run_command` is private and reserved strictly for internal privileged file fallback (`sudo cat`, `sudo test`). Modules must never execute shell commands.
 - **Path Constants**: Define directory and configuration file path lists as constants at the top of the module file (e.g., `MODULES_PATHS = ["/etc/modules", "/etc/modules-load.d"]`) rather than hardcoding path strings inside scanner functions.
-- **ConfigReader Abstraction**: Use `ConfigReader` and its `read_merge_configs_from_paths_list` method with dedicated parser functions instead of manually writing loops to scan and merge directory files.
+- **ConfigReader Abstraction**: Use `ConfigReader` (`read_config`, `read_merge_configs_from_paths_list`, `read_shadowed_configs`) and `collect_shadowed_files` with dedicated parser functions instead of manually looping over config files or drop-in directories. `ConfigReader` handles both I/O and parse errors internally, so scanners must never `import configparser` or wrap reads in parse/I/O error handlers.
 - **Parser Purity & Location**: Place reusable parse functions in `src/nix_scribe/lib/parsers/<name>.py` with accompanying unit tests in `tests/lib/test_<name>_parser.py`. Parsers must stay format-pure and scanner-agnostic: return structured data representing the file's own schema (strings, literals, dicts, dataclasses) rather than NixOS-specific option semantics or booleans. Keep NixOS option translation inside the scanner.
+- **Concise Scanners & Parser Separation**:
+    - Always check `src/nix_scribe/lib/` and `src/nix_scribe/lib/parsers/` before writing new helpers.
+    - Keep all string, token, flag, bool, and format parsing in `src/nix_scribe/lib/parsers/` — scanners should only read via `ConfigReader`/`SystemContext` and map parsed data to `NixModule` fields.
+    - Aim to keep scanner files short and readable (under ~150 lines where practical); skip low-value exotic options and fragile raw-config text splicing.
 - **Deep Merging**: `ConfigReader` handles dictionary merging internally via `always_merger`. Modules must never import `deepmerge` or perform manual merges.
 - **Directory Detection**: Use `os.path.isdir()` in `ConfigReader` to maintain compatibility with `unittest.mock` and ensure reliable directory detection in real systems.
 
@@ -32,6 +36,10 @@ This document defines the core patterns and standards for `nix-scribe`. Adhere t
   - Shared options (like `boot.loader.timeout`) belong in shared top-level modules, not inside specific sub-modules.
   - Do not create NixOS-specific attributes for target system settings (e.g. `timeout` in `loader.conf` maps to `boot.loader.timeout`, NOT `boot.loader.systemd-boot.configurationLimit`).
   - Auto-detected settings (like Windows on the same ESP) should not generate redundant config.
+- **Default-Values Policy**:
+  1. Omit option values that match NixOS's own default.
+  2. Emit `enable = false` only when NixOS defaults to `true` and the source system explicitly disabled it.
+  3. Do not try to deduplicate indirect NixOS `mkDefault` chains across unrelated scanners.
 
 ## Testing Standards
 - **Filesystem-backed Tests**: Use `pytest`'s `tmp_path` fixture for all module and parser tests.
@@ -48,6 +56,13 @@ This document defines the core patterns and standards for `nix-scribe`. Adhere t
 ## Git & Workflow
 - **Commit Messages**: Prefer concise, lowercase messages (e.g., `fix: ...`, `feat: ...`, `docs: ...`, `style: ...`, `refactor: ...`). Focus on the "what" and "why".
 - **Isolated Feature Branches & PRs**: Create separate git branches and PRs for each distinct feature or refactoring. Do not mix unrelated documentation or refactoring into module feature branches.
+- **PR Description Standard**: Keep PR descriptions short and scannable in ~15 seconds. Never include file-by-file change lists (already in GitHub's *Files changed* tab), test function name lists, pasted CLI/`pytest`/`ruff` stdout, or filler/intro paragraphs.
+    - For module PRs, use this structure:
+        1. 1-line summary + `claims` + issue link (`Part of #...` / `Closes #...`).
+        2. **Mapped Options** table (`Option | Source | Notes`).
+        3. **Decisions & Caveats** — only non-obvious trade-offs, omitted options, or guarded NixOS assertions (max 3 bullets; omit section if none).
+        4. **Example Output** — short 5–10 line generated `.nix` snippet.
+        5. 1-line **Checks** summary (`**Checks:** ruff ✓ | pytest (N passed) ✓ | meta ✓ | nix_eval (N passed) ✓`).
 - **Granular File Edits**: ALWAYS use targeted line edit tools (`replace_file_content`) to edit existing files and preserve diff views. NEVER use full-file overwrite tools (`write_to_file`) on existing files.
 - **Tooling**: Always use `ruff check --fix` and `ruff format` before finalizing changes. Run `pytest` inside the devShell to ensure all tests pass.
 - **Proactiveness**: If a bug is found in core libraries (like `ConfigReader`) during module development, fix it at the source rather than working around it in the module.

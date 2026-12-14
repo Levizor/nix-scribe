@@ -6,7 +6,7 @@ import pytest
 from nix_scribe.lib.context import ElevationRequest, SystemContext
 from nix_scribe.lib.parsers.ini import parse_ini
 from nix_scribe.lib.parsers.kv import parse_kv
-from nix_scribe.lib.parsers.parser import ConfigReader
+from nix_scribe.lib.parsers.parser import ConfigReader, collect_shadowed_files
 
 
 def test_read_config_skips_non_utf8_single_file(tmp_path: Path) -> None:
@@ -93,3 +93,165 @@ def test_read_config_skips_malformed_file_in_directory(
 
     assert result == {"General": {"Enabled": True}}
     assert "Failed to parse /etc/app.d/10-malformed.conf" in caplog.text
+
+
+def test_collect_shadowed_files_precedence_and_lexicographical_order(
+    tmp_path: Path,
+) -> None:
+    etc_d = tmp_path / "etc/foo.d"
+    local_d = tmp_path / "usr/local/lib/foo.d"
+    usr_d = tmp_path / "usr/lib/foo.d"
+    for d in (etc_d, local_d, usr_d):
+        d.mkdir(parents=True)
+
+    (usr_d / "10-base.conf").write_text("A=usr\n")
+    (usr_d / "20-shared.conf").write_text("B=usr\n")
+    (usr_d / "30-late.conf").write_text("C=usr\n")
+    (usr_d / "99-ignored.txt").write_text("X=1\n")
+
+    (local_d / "20-shared.conf").write_text("B=local\n")
+    (local_d / "25-local.conf").write_text("D=local\n")
+
+    (etc_d / "20-shared.conf").write_text("B=etc\n")
+    (etc_d / "15-etc.conf").write_text("E=etc\n")
+
+    dirs = ["/etc/foo.d", "/usr/local/lib/foo.d", "/usr/lib/foo.d"]
+    ctx = SystemContext(tmp_path)
+
+    assert collect_shadowed_files(ctx, dirs, suffix=".conf") == [
+        "/usr/lib/foo.d/10-base.conf",
+        "/etc/foo.d/15-etc.conf",
+        "/etc/foo.d/20-shared.conf",
+        "/usr/local/lib/foo.d/25-local.conf",
+        "/usr/lib/foo.d/30-late.conf",
+    ]
+
+
+def test_collect_shadowed_files_masks_and_broken_symlinks_shadow_lower_dirs(
+    tmp_path: Path,
+) -> None:
+    etc_d = tmp_path / "etc/foo.d"
+    usr_d = tmp_path / "usr/lib/foo.d"
+    etc_d.mkdir(parents=True)
+    usr_d.mkdir(parents=True)
+
+    (usr_d / "10-masked.conf").write_text("A=vendor\n")
+    (usr_d / "20-broken.conf").write_text("B=vendor\n")
+    (usr_d / "30-dir.conf").write_text("C=vendor\n")
+    (usr_d / "40-kept.conf").write_text("D=vendor\n")
+
+    (etc_d / "10-masked.conf").symlink_to("/dev/null")
+    (etc_d / "20-broken.conf").symlink_to("/etc/missing.conf")
+    (etc_d / "30-dir.conf").mkdir()
+
+    ctx = SystemContext(tmp_path)
+    assert collect_shadowed_files(
+        ctx, ["/etc/foo.d", "/usr/lib/foo.d"], suffix=".conf"
+    ) == ["/usr/lib/foo.d/40-kept.conf"]
+
+
+def test_read_shadowed_configs_merges_base_and_dropins(tmp_path: Path) -> None:
+    etc = tmp_path / "etc"
+    usr_lib = tmp_path / "usr/lib"
+    etc_d = etc / "foo.d"
+    usr_d = usr_lib / "foo.d"
+    etc_d.mkdir(parents=True)
+    usr_d.mkdir(parents=True)
+
+    (usr_lib / "foo.conf").write_text("A=usr_base\nB=usr_base\n")
+    (etc / "foo.conf").write_text("A=etc_base\nC=etc_base\n")
+    (usr_d / "10-vendor.conf").write_text("A=10_vendor\nD=10_vendor\n")
+    (etc_d / "20-local.conf").write_text("D=20_local\nE=20_local\n")
+    (usr_d / "30-after.conf").write_text("E=30_after\n")
+    (etc_d / "99-skip.txt").write_text("E=ignored\n")
+
+    reader = ConfigReader(SystemContext(tmp_path), parse_kv, suffix=".conf")
+    result = reader.read_shadowed_configs(
+        ["/etc/foo.d", "/usr/lib/foo.d"],
+        base_files=["/etc/foo.conf", "/usr/lib/foo.conf"],
+    )
+
+    assert result == {
+        "A": "10_vendor",
+        "C": "etc_base",
+        "D": "20_local",
+        "E": "30_after",
+    }
+
+
+def test_read_shadowed_configs_falls_back_to_lower_base_file(tmp_path: Path) -> None:
+    usr_lib = tmp_path / "usr/lib"
+    usr_lib.mkdir(parents=True)
+    (usr_lib / "foo.conf").write_text("PORT=8080\n")
+
+    reader = ConfigReader(SystemContext(tmp_path), parse_kv, suffix=".conf")
+    result = reader.read_shadowed_configs(
+        ["/etc/foo.d", "/usr/lib/foo.d"],
+        base_files=["/etc/foo.conf", "/usr/lib/foo.conf"],
+    )
+
+    assert result == {"PORT": 8080}
+
+
+def test_read_shadowed_configs_masked_base_file_skips_lower_bases(
+    tmp_path: Path,
+) -> None:
+    etc = tmp_path / "etc"
+    usr_lib = tmp_path / "usr/lib"
+    usr_d = usr_lib / "foo.d"
+    etc.mkdir(parents=True)
+    usr_d.mkdir(parents=True)
+
+    (usr_lib / "foo.conf").write_text("FROM_BASE=true\n")
+    (etc / "foo.conf").symlink_to("/dev/null")
+    (usr_d / "10-dropin.conf").write_text("FROM_DROPIN=true\n")
+
+    reader = ConfigReader(SystemContext(tmp_path), parse_kv, suffix=".conf")
+    result = reader.read_shadowed_configs(
+        ["/etc/foo.d", "/usr/lib/foo.d"],
+        base_files=["/etc/foo.conf", "/usr/lib/foo.conf"],
+    )
+
+    assert result == {"FROM_DROPIN": True}
+
+
+def test_read_shadowed_configs_skips_malformed_dropin(
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    etc_d = tmp_path / "etc/app.d"
+    usr_d = tmp_path / "usr/lib/app.d"
+    etc_d.mkdir(parents=True)
+    usr_d.mkdir(parents=True)
+
+    (usr_d / "10-base.conf").write_text("[Main]\nMode=auto\n")
+    (etc_d / "20-bad.conf").write_text("not_in_any_section=1\n")
+    (etc_d / "30-good.conf").write_text("[Main]\nPort=9000\n")
+
+    reader = ConfigReader(SystemContext(tmp_path), parse_ini, suffix=".conf")
+    with caplog.at_level(logging.WARNING):
+        result = reader.read_shadowed_configs(["/etc/app.d", "/usr/lib/app.d"])
+
+    assert result == {"Main": {"Mode": "auto", "Port": 9000}}
+    assert "Failed to parse /etc/app.d/20-bad.conf" in caplog.text
+
+
+def test_read_shadowed_configs_broken_base_symlink_and_missing_dirs(
+    tmp_path: Path,
+) -> None:
+    etc = tmp_path / "etc"
+    usr_lib = tmp_path / "usr/lib"
+    etc.mkdir(parents=True)
+    usr_lib.mkdir(parents=True)
+
+    (usr_lib / "foo.conf").write_text("FROM_BASE=true\n")
+    (etc / "foo.conf").symlink_to("/etc/missing-target.conf")
+
+    reader = ConfigReader(SystemContext(tmp_path), parse_kv, suffix=".conf")
+    assert (
+        reader.read_shadowed_configs(
+            ["/etc/missing.d", "/usr/lib/missing.d"],
+            base_files=["/etc/foo.conf", "/usr/lib/foo.conf"],
+        )
+        == {}
+    )

@@ -1,5 +1,6 @@
 import logging
 import os
+import posixpath
 from collections.abc import Callable
 from typing import Any
 
@@ -51,6 +52,35 @@ def normalize_value(value: Any) -> bool | int | float | str | None:
         pass
 
     return value
+
+
+def collect_shadowed_files(
+    context: SystemContext,
+    directories: list[str],
+    *,
+    suffix: str | None = None,
+) -> list[str]:
+    """Resolves systemd-style shadowed drop-in files across directories.
+
+    Directories are evaluated in highest-to-lowest precedence order; the first
+    directory containing a given basename claims it (including ``/dev/null``
+    masks or broken symlinks). Surviving non-masked regular files are returned
+    sorted lexicographically by basename.
+    """
+    claimed: dict[str, str] = {}
+    for directory in directories:
+        for entry in context.list_directory(directory):
+            if suffix is not None and not entry.endswith(suffix):
+                continue
+            if entry in claimed:
+                continue
+            claimed[entry] = posixpath.join(directory, entry)
+
+    return [
+        path
+        for _, path in sorted(claimed.items(), key=lambda item: item[0])
+        if not context.is_masked(path) and context.is_file(path)
+    ]
 
 
 class ConfigReader:
@@ -132,3 +162,34 @@ class ConfigReader:
             always_merger.merge(merged, config)
 
         return merged
+
+    def read_shadowed_configs(
+        self,
+        dropin_dirs: list[str],
+        *,
+        base_files: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Reads an optional shadowed base file plus systemd-style drop-in directories.
+
+        Both ``base_files`` and ``dropin_dirs`` are ordered highest-to-lowest
+        precedence. The winning base file (if any) is parsed first, followed by
+        surviving drop-ins in lexicographical basename order.
+        """
+        paths: list[str] = []
+        if base_files:
+            for base_path in base_files:
+                if not (
+                    self.context.is_symlink(base_path)
+                    or self.context.path_exists(base_path)
+                ):
+                    continue
+                if not self.context.is_masked(base_path) and self.context.is_file(
+                    base_path
+                ):
+                    paths.append(base_path)
+                break
+
+        paths.extend(
+            collect_shadowed_files(self.context, dropin_dirs, suffix=self.suffix)
+        )
+        return self.read_merge_configs_from_paths_list(paths)
