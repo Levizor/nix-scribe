@@ -1,6 +1,6 @@
 from typing import Any
 
-from nix_scribe.export.expr import nix_raw
+from nix_scribe.export import nix_annotated, nix_raw
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.registry import Scanner
 from nix_scribe.modules.nixos.users.users import (
@@ -11,6 +11,8 @@ from nix_scribe.modules.nixos.users.users import (
 )
 
 users_module = Scanner("users.users")
+
+SHADOW_HASH_WARNING = "Warning: password hash from /etc/shadow; do not commit publicly"
 
 
 def _parse_passwd_normal_users(text: str) -> dict[str, dict[str, Any]]:
@@ -35,7 +37,7 @@ def _parse_passwd_normal_users(text: str) -> dict[str, dict[str, Any]]:
         users[username] = {
             "uid": uid,
             "gid": gid,
-            "description": gecos.split(",")[0],
+            "description": gecos.split(",")[0].strip() or None,
             "home": home,
             "shell": shell,
             "hashedPassword": None,
@@ -151,6 +153,13 @@ def scan(context: SystemContext) -> Users | None:
             except Exception:
                 pass
 
+        hashed_pw = info.get("hashedPassword")
+        hashed_pw_val = (
+            nix_annotated(hashed_pw, comment=SHADOW_HASH_WARNING)
+            if hashed_pw is not None
+            else None
+        )
+
         mod.users[username] = UserEntry(
             isNormalUser=True,
             uid=info["uid"],
@@ -158,7 +167,7 @@ def scan(context: SystemContext) -> Users | None:
             home=info["home"],
             group=primary_group,
             extraGroups=extras,
-            hashedPassword=info.get("hashedPassword"),
+            hashedPassword=hashed_pw_val,
             expires=info.get("expires"),
             shell=shell_val,
             authorized_keys=auth_keys,
