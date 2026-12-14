@@ -22,6 +22,36 @@ _IGNORED_VALUE_FLAGS = frozenset(
 )
 
 
+MIN_PORT = 0
+MAX_PORT = 65535
+
+
+def _parse_port_range(raw: str) -> tuple[int, int] | None:
+    if ":" in raw:
+        start_s, end_s = raw.split(":", 1)
+        try:
+            start, end = int(start_s.strip()), int(end_s.strip())
+        except ValueError:
+            return None
+    else:
+        try:
+            start = end = int(raw.strip())
+        except ValueError:
+            return None
+    if not (MIN_PORT <= start <= end <= MAX_PORT):
+        return None
+    return (start, end)
+
+
+def _parse_port_list(raw: str) -> list[tuple[int, int]]:
+    ports: list[tuple[int, int]] = []
+    for part in raw.split(","):
+        parsed = _parse_port_range(part.strip())
+        if parsed is not None:
+            ports.append(parsed)
+    return ports
+
+
 def _parse_rule_line(line: str, table: str) -> dict[str, Any] | None:
     try:
         tokens = shlex.split(line)
@@ -38,8 +68,8 @@ def _parse_rule_line(line: str, table: str) -> dict[str, Any] | None:
     out_interface: str | None = None
     source: str | None = None
     destination: str | None = None
-    dports: list[str] = []
-    sports: list[str] = []
+    dports: list[tuple[int, int]] = []
+    sports: list[tuple[int, int]] = []
     icmp_type: str | None = None
     modules: list[str] = []
     negated = False
@@ -72,17 +102,17 @@ def _parse_rule_line(line: str, table: str) -> dict[str, Any] | None:
         elif tok in ("-d", "--destination", "--dst") and has_next:
             destination = tokens[i + 1]
             i += 2
-        elif tok in ("--dport", "--destination-port") and has_next:
-            dports.append(tokens[i + 1])
+        elif (
+            tok in ("--dport", "--destination-port", "--dports", "--destination-ports")
+            and has_next
+        ):
+            dports.extend(_parse_port_list(tokens[i + 1]))
             i += 2
-        elif tok in ("--dports", "--destination-ports") and has_next:
-            dports.extend(p.strip() for p in tokens[i + 1].split(",") if p.strip())
-            i += 2
-        elif tok in ("--sport", "--source-port") and has_next:
-            sports.append(tokens[i + 1])
-            i += 2
-        elif tok in ("--sports", "--source-ports") and has_next:
-            sports.extend(p.strip() for p in tokens[i + 1].split(",") if p.strip())
+        elif (
+            tok in ("--sport", "--source-port", "--sports", "--source-ports")
+            and has_next
+        ):
+            sports.extend(_parse_port_list(tokens[i + 1]))
             i += 2
         elif tok in ("--icmp-type", "--icmpv6-type") and has_next:
             icmp_type = tokens[i + 1].lower()

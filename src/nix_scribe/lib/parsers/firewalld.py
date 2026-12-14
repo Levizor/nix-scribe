@@ -1,6 +1,38 @@
 import xml.etree.ElementTree as ET
 from typing import Any
 
+MIN_PORT = 0
+MAX_PORT = 65535
+
+
+def _parse_port_range(raw: str) -> tuple[int, int] | None:
+    if "-" in raw:
+        start_s, end_s = raw.split("-", 1)
+        try:
+            start, end = int(start_s.strip()), int(end_s.strip())
+        except ValueError:
+            return None
+    else:
+        try:
+            start = end = int(raw.strip())
+        except ValueError:
+            return None
+    if not (MIN_PORT <= start <= end <= MAX_PORT):
+        return None
+    return (start, end)
+
+
+def _parse_port_element(elem: ET.Element) -> dict[str, Any] | None:
+    port_raw = (elem.attrib.get("port") or "").strip()
+    protocol = (elem.attrib.get("protocol") or "").strip().lower()
+    if not port_raw or not protocol:
+        return None
+    port_range = _parse_port_range(port_raw)
+    if port_range is None:
+        return None
+    start, end = port_range
+    return {"protocol": protocol, "start": start, "end": end}
+
 
 def parse_firewalld_zone(content: str) -> dict[str, Any]:
     """Parses a firewalld zone XML document into its schema fields."""
@@ -11,7 +43,7 @@ def parse_firewalld_zone(content: str) -> dict[str, Any]:
     target = root.attrib.get("target")
     interfaces: list[str] = []
     services: list[str] = []
-    ports: list[dict[str, str]] = []
+    ports: list[dict[str, Any]] = []
     icmp_blocks: list[str] = []
     icmp_block_inversion = False
 
@@ -25,10 +57,9 @@ def parse_firewalld_zone(content: str) -> dict[str, Any]:
             if name:
                 services.append(name)
         elif child.tag == "port":
-            port = (child.attrib.get("port") or "").strip()
-            protocol = (child.attrib.get("protocol") or "").strip().lower()
-            if port and protocol:
-                ports.append({"port": port, "protocol": protocol})
+            entry = _parse_port_element(child)
+            if entry is not None:
+                ports.append(entry)
         elif child.tag == "icmp-block":
             name = (child.attrib.get("name") or "").strip()
             if name:
@@ -52,16 +83,15 @@ def parse_firewalld_service(content: str) -> dict[str, Any]:
     if root.tag != "service":
         raise ValueError(f"Expected <service> root element, got <{root.tag}>")
 
-    ports: list[dict[str, str]] = []
+    ports: list[dict[str, Any]] = []
     includes: list[str] = []
     destinations: dict[str, str] = {}
 
     for child in root:
         if child.tag == "port":
-            port = (child.attrib.get("port") or "").strip()
-            protocol = (child.attrib.get("protocol") or "").strip().lower()
-            if port and protocol:
-                ports.append({"port": port, "protocol": protocol})
+            entry = _parse_port_element(child)
+            if entry is not None:
+                ports.append(entry)
         elif child.tag == "include":
             service = (child.attrib.get("service") or "").strip()
             if service:

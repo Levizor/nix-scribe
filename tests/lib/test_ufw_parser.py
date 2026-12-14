@@ -43,7 +43,7 @@ def test_parse_ufw_rules_extracts_rules_and_preserves_comments() -> None:
     assert ssh["table"] == "filter"
     assert ssh["chain"] == "ufw-user-input"
     assert ssh["protocol"] == "tcp"
-    assert ssh["dports"] == ["22"]
+    assert ssh["dports"] == [(22, 22)]
     assert ssh["target"] == "ACCEPT"
     assert ssh["modules"] == ["comment"]
     assert ssh["negated"] is False
@@ -51,12 +51,12 @@ def test_parse_ufw_rules_extracts_rules_and_preserves_comments() -> None:
     multiport = rules[1]
     assert multiport["in_interface"] == "eth0"
     assert multiport["protocol"] == "tcp"
-    assert multiport["dports"] == ["80", "443", "8000:8010"]
+    assert multiport["dports"] == [(80, 80), (443, 443), (8000, 8010)]
     assert multiport["modules"] == ["multiport"]
 
     src_restricted = rules[2]
     assert src_restricted["source"] == "192.168.1.0/24"
-    assert src_restricted["dports"] == ["5432"]
+    assert src_restricted["dports"] == [(5432, 5432)]
 
     wg = rules[3]
     assert wg["in_interface"] == "wg0"
@@ -65,7 +65,7 @@ def test_parse_ufw_rules_extracts_rules_and_preserves_comments() -> None:
     assert wg["target"] == "ACCEPT"
 
     limit_accept = rules[5]
-    assert limit_accept["dports"] == ["2222"]
+    assert limit_accept["dports"] == [(2222, 2222)]
     assert limit_accept["target"] == "ufw-user-limit-accept"
 
 
@@ -94,8 +94,8 @@ COMMIT
     assert rules[2]["icmp_type"] == "echo-request"
     assert rules[2]["target"] == "DROP"
 
-    assert rules[3]["sports"] == ["67"]
-    assert rules[3]["dports"] == ["68"]
+    assert rules[3]["sports"] == [(67, 67)]
+    assert rules[3]["dports"] == [(68, 68)]
 
 
 def test_parse_ufw_rules_skips_unbalanced_quotes_without_failing() -> None:
@@ -108,4 +108,26 @@ COMMIT
     rules = parse_ufw_rules(content)["rules"]
 
     assert len(rules) == 1
-    assert rules[0]["dports"] == ["443"]
+    assert rules[0]["dports"] == [(443, 443)]
+
+
+def test_parse_ufw_rules_port_ranges_and_before_rules_icmp() -> None:
+    content = """\
+*filter
+-A ufw-user-input -p tcp --dport 8080:8080 -j ACCEPT
+-A ufw-user-input -p tcp --dport 70000 -j ACCEPT
+-A ufw-user-input -p tcp --dport 9000:8000 -j ACCEPT
+-A ufw-before-input -p icmp --icmp-type 8 -j REJECT
+-A ufw-before-input -p icmp --icmp-type echo-request -j ACCEPT
+COMMIT
+"""
+    rules = parse_ufw_rules(content)["rules"]
+
+    assert rules[0]["dports"] == [(8080, 8080)]
+    assert rules[1]["dports"] == []
+    assert rules[2]["dports"] == []
+    assert rules[3]["chain"] == "ufw-before-input"
+    assert rules[3]["icmp_type"] == "8"
+    assert rules[3]["target"] == "REJECT"
+    assert rules[4]["icmp_type"] == "echo-request"
+    assert rules[4]["target"] == "ACCEPT"

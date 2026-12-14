@@ -61,8 +61,8 @@ def test_parse_firewalld_zone_full() -> None:
         "interfaces": ["eth0"],
         "services": ["ssh", "dhcpv6-client"],
         "ports": [
-            {"port": "80", "protocol": "tcp"},
-            {"port": "6000-6010", "protocol": "udp"},
+            {"protocol": "tcp", "start": 80, "end": 80},
+            {"protocol": "udp", "start": 6000, "end": 6010},
         ],
         "icmp_blocks": ["echo-request"],
         "icmp_block_inversion": False,
@@ -121,21 +121,33 @@ def test_parse_firewalld_service_full() -> None:
 
     assert parsed == {
         "ports": [
-            {"port": "137", "protocol": "udp"},
-            {"port": "138", "protocol": "udp"},
-            {"port": "139", "protocol": "tcp"},
-            {"port": "445", "protocol": "tcp"},
+            {"protocol": "udp", "start": 137, "end": 137},
+            {"protocol": "udp", "start": 138, "end": 138},
+            {"protocol": "tcp", "start": 139, "end": 139},
+            {"protocol": "tcp", "start": 445, "end": 445},
         ],
         "includes": ["samba-client"],
         "destinations": {"ipv4": "224.0.0.251", "ipv6": "ff02::fb"},
     }
 
 
-def test_parse_firewalld_service_skips_protocol_only_port() -> None:
-    xml = '<service><port protocol="gre" port=""/><port protocol="tcp" port="22"/></service>'
+def test_parse_firewalld_service_skips_protocol_only_and_invalid_ports() -> None:
+    xml = """\
+    <service>
+      <port protocol="gre" port=""/>
+      <port protocol="tcp" port="22"/>
+      <port protocol="tcp" port="8080-8080"/>
+      <port protocol="udp" port="70000"/>
+      <port protocol="tcp" port="9000-8000"/>
+      <port protocol="tcp" port="abc"/>
+    </service>
+    """
     parsed = parse_firewalld_service(xml)
 
-    assert parsed["ports"] == [{"port": "22", "protocol": "tcp"}]
+    assert parsed["ports"] == [
+        {"protocol": "tcp", "start": 22, "end": 22},
+        {"protocol": "tcp", "start": 8080, "end": 8080},
+    ]
 
 
 def test_parse_firewalld_service_invalid_root_raises() -> None:
