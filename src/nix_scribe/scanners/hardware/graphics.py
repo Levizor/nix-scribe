@@ -1,3 +1,11 @@
+"""Scan distro GPU artifacts for ``hardware.graphics`` configuration.
+
+Inspects DRI and VDPAU driver libraries, Vulkan/EGL/OpenCL ICD manifests, and
+32-bit multilib paths across Arch, Debian/Ubuntu, and Fedora layouts to infer
+acceleration, 32-bit support, and extra media/compute packages. NVIDIA driver
+artifacts attach a manual-setup hint rather than emitting ``hardware.nvidia``.
+"""
+
 import posixpath
 
 from nix_scribe.export import nix_annotated, nix_raw
@@ -34,6 +42,7 @@ EXTRA_LIB_RULES: dict[str, tuple[tuple[str, str, bool], ...]] = {
         ("i965_drv_video.so", "intel-vaapi-driver", True),
     ),
     "vdpau": (("libvdpau_va_gl.so", "libvdpau-va-gl", True),),
+    # Intel oneVPL GPU runtime ships libmfx-gen.so directly in libdir (64-bit only).
     "": (("libmfx-gen.so", "vpl-gpu-rt", False),),
 }
 
@@ -44,7 +53,9 @@ OPENCL_VENDORS: dict[str, tuple[tuple[str, ...], tuple[str, ...], str | None]] =
         ("libigdrcl",),
         "intel-compute-runtime",
     ),
+    # ROCm exposes the OpenCL ICD via .icd while the package claim is rocmPackages.clr.
     "rocmPackages.clr.icd": (("amdocl64.icd",), ("libamdocl64",), "rocmPackages.clr"),
+    # Mesa OpenCL is already covered by the module-level mesa package claim.
     "mesa.opencl": (
         ("rusticl.icd", "mesa.icd"),
         ("librusticlopencl", "libmesaopencl"),
@@ -52,6 +63,8 @@ OPENCL_VENDORS: dict[str, tuple[tuple[str, ...], tuple[str, ...], str | None]] =
     ),
 }
 
+# Attach NVIDIA setup as an eval-safe comment rather than setting hardware.nvidia:
+# it requires nixpkgs.config.allowUnfree and a GPU-generation-specific open choice.
 NVIDIA_HINT = (
     'NVIDIA GPU driver artifacts detected; configure services.xserver.videoDrivers = [ "nvidia" ];'
     " and hardware.nvidia (including hardware.nvidia.open) manually"
@@ -65,6 +78,8 @@ def _is_shared_lib(filename: str) -> bool:
 def _resolve_lib_dirs(
     context: SystemContext,
 ) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    # Arch symlinks /usr/lib64 -> lib and Ubuntu only puts ld-linux there; require
+    # GPU libs under /usr/lib64 (e.g. /usr/lib64/dri) to treat /usr/lib as 32-bit.
     split_lib64 = context.has_separate_lib64() and (
         any(
             _is_shared_lib(posixpath.basename(p))
@@ -103,6 +118,8 @@ def _scan_opencl_vendors(context: SystemContext) -> tuple[set[str], set[str], bo
     extra: set[str] = set()
     claims: set[str] = set()
     has_nvidia = False
+    # Only match known GPU OpenCL vendors so CPU-only ICDs (e.g. pocl.icd)
+    # do not enable hardware.graphics on headless systems.
     for path in context.list_files(OPENCL_VENDOR_DIR, suffix=".icd"):
         name = posixpath.basename(path).lower()
         lib = reader.read_config(path).get("library", "").lower()
