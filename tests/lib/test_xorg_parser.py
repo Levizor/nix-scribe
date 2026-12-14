@@ -1,0 +1,164 @@
+from nix_scribe.lib.parsers.xorg import (
+    normalize_xorg_identifier,
+    parse_xorg_conf,
+    parse_xserverrc,
+)
+
+
+def test_normalize_xorg_identifier() -> None:
+    assert normalize_xorg_identifier("XkbLayout") == "xkblayout"
+    assert normalize_xorg_identifier("Dont_Zap") == "dontzap"
+    assert normalize_xorg_identifier("SW cursor") == "swcursor"
+    assert normalize_xorg_identifier("Match_Is_Keyboard") == "matchiskeyboard"
+
+
+def test_parse_xorg_conf_keyboard_input_class() -> None:
+    content = """\
+# Written by systemd-localed(8)
+Section "InputClass"
+        Identifier "system-keyboard"
+        MatchIsKeyboard "on"
+        Option "XkbLayout" "de"
+        Option "XkbModel" "pc105"
+        Option "XkbVariant" "nodeadkeys"
+        Option "XkbOptions" "grp:alt_shift_toggle"
+EndSection
+"""
+    parsed = parse_xorg_conf(content)
+    assert len(parsed["sections"]) == 1
+    sec = parsed["sections"][0]
+    assert sec["type"] == "InputClass"
+    assert sec["entries"] == [
+        {
+            "keyword": "Identifier",
+            "args": ["system-keyboard"],
+            "raw": 'Identifier "system-keyboard"',
+        },
+        {
+            "keyword": "MatchIsKeyboard",
+            "args": ["on"],
+            "raw": 'MatchIsKeyboard "on"',
+        },
+    ]
+    assert sec["options"] == [
+        {"name": "XkbLayout", "value": "de", "raw": 'Option "XkbLayout" "de"'},
+        {"name": "XkbModel", "value": "pc105", "raw": 'Option "XkbModel" "pc105"'},
+        {
+            "name": "XkbVariant",
+            "value": "nodeadkeys",
+            "raw": 'Option "XkbVariant" "nodeadkeys"',
+        },
+        {
+            "name": "XkbOptions",
+            "value": "grp:alt_shift_toggle",
+            "raw": 'Option "XkbOptions" "grp:alt_shift_toggle"',
+        },
+    ]
+    assert sec["subsections"] == []
+
+
+def test_parse_xorg_conf_subsection_and_bare_option() -> None:
+    content = """\
+Section "Screen"
+    Identifier "Screen0"
+    DefaultDepth 24
+    Option "Stereo" # bare boolean flag option
+    Option "XkbVariant" ""
+    SubSection "Display"
+        Depth 24
+        Modes "1920x1080" "1280x720"
+    EndSubSection
+EndSection
+"""
+    parsed = parse_xorg_conf(content)
+    assert len(parsed["sections"]) == 1
+    sec = parsed["sections"][0]
+    assert sec["type"] == "Screen"
+    assert sec["entries"] == [
+        {"keyword": "Identifier", "args": ["Screen0"], "raw": 'Identifier "Screen0"'},
+        {"keyword": "DefaultDepth", "args": ["24"], "raw": "DefaultDepth 24"},
+    ]
+    assert sec["options"] == [
+        {"name": "Stereo", "value": None, "raw": 'Option "Stereo"'},
+        {"name": "XkbVariant", "value": "", "raw": 'Option "XkbVariant" ""'},
+    ]
+    assert len(sec["subsections"]) == 1
+    sub = sec["subsections"][0]
+    assert sub["type"] == "Display"
+    assert sub["entries"] == [
+        {"keyword": "Depth", "args": ["24"], "raw": "Depth 24"},
+        {
+            "keyword": "Modes",
+            "args": ["1920x1080", "1280x720"],
+            "raw": 'Modes "1920x1080" "1280x720"',
+        },
+    ]
+    assert 'SubSection "Display"' in sec["raw_lines"]
+    assert "EndSubSection" in sec["raw_lines"]
+
+
+def test_parse_xorg_conf_case_underscore_and_escaped_quotes() -> None:
+    content = r"""
+SECTION "Server_Flags"
+    option "Dont_Zap" "false"
+    Option "CommentHash" "keep # inside quotes"
+    Option "Quoted" "value with \"quotes\""
+end_section
+"""
+    parsed = parse_xorg_conf(content)
+    assert len(parsed["sections"]) == 1
+    sec = parsed["sections"][0]
+    assert sec["type"] == "Server_Flags"
+    assert sec["options"] == [
+        {"name": "Dont_Zap", "value": "false", "raw": 'option "Dont_Zap" "false"'},
+        {
+            "name": "CommentHash",
+            "value": "keep # inside quotes",
+            "raw": 'Option "CommentHash" "keep # inside quotes"',
+        },
+        {
+            "name": "Quoted",
+            "value": 'value with "quotes"',
+            "raw": r'Option "Quoted" "value with \"quotes\""',
+        },
+    ]
+
+
+def test_parse_xorg_conf_empty_and_comments_only() -> None:
+    assert parse_xorg_conf("") == {"sections": []}
+    assert parse_xorg_conf("# comment only\n   \n") == {"sections": []}
+
+
+def test_parse_xserverrc_default_and_custom() -> None:
+    default_script = """\
+#!/bin/sh
+exec /usr/bin/X -nolisten tcp "$@"
+"""
+    assert parse_xserverrc(default_script) == {"args": ["-nolisten", "tcp"]}
+
+    custom_script = """\
+#!/bin/sh
+# Custom Xorg startup flags
+exec /usr/bin/Xorg -dpi 144 -ardelay 250 -arinterval 25 -listen tcp "$@"
+"""
+    assert parse_xserverrc(custom_script) == {
+        "args": [
+            "-dpi",
+            "144",
+            "-ardelay",
+            "250",
+            "-arinterval",
+            "25",
+            "-listen",
+            "tcp",
+        ]
+    }
+
+
+def test_parse_xserverrc_ignores_non_x_commands() -> None:
+    script = """\
+#!/bin/sh
+export FOO=bar
+echo "starting"
+"""
+    assert parse_xserverrc(script) == {"args": []}
