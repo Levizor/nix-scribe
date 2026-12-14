@@ -1,7 +1,8 @@
-import logging
+import posixpath
 from typing import Any
 
 from nix_scribe.lib.context import SystemContext
+from nix_scribe.lib.parsers.ld_so_conf import parse_ld_so_conf
 from nix_scribe.lib.parsers.parser import ConfigReader
 from nix_scribe.lib.parsers.spa_json import parse_spa_json
 from nix_scribe.lib.registry import Scanner, ScannerPhase
@@ -12,27 +13,24 @@ from nix_scribe.modules.nixos.services.pipewire import (
     PipewireWireplumber,
 )
 
-logger = logging.getLogger(__name__)
-
 pipewire = Scanner("services.pipewire", phase=ScannerPhase.NORMAL)
 
-PIPEWIRE_SERVICE = "pipewire.service"
-PIPEWIRE_SOCKET = "pipewire.socket"
-PIPEWIRE_PULSE_SERVICE = "pipewire-pulse.service"
-PIPEWIRE_PULSE_SOCKET = "pipewire-pulse.socket"
+PIPEWIRE_UNITS = ("pipewire.service", "pipewire.socket")
+PIPEWIRE_PULSE_UNITS = ("pipewire-pulse.service", "pipewire-pulse.socket")
 WIREPLUMBER_SERVICE = "wireplumber.service"
 
 ALSA_CONFIG_PATHS = [
     "/etc/alsa/conf.d/99-pipewire-default.conf",
     "/etc/alsa/conf.d/50-pipewire.conf",
 ]
-
 ALSA_32BIT_PLUGIN_PATHS = [
     "/usr/lib32/alsa-lib/libasound_module_pcm_pipewire.so",
     "/usr/lib/i386-linux-gnu/alsa-lib/libasound_module_pcm_pipewire.so",
 ]
-ALSA_FEDORA_64BIT_PLUGIN = "/usr/lib64/alsa-lib/libasound_module_pcm_pipewire.so"
-ALSA_FEDORA_32BIT_PLUGIN = "/usr/lib/alsa-lib/libasound_module_pcm_pipewire.so"
+ALSA_FEDORA_PLUGINS = (
+    "/usr/lib64/alsa-lib/libasound_module_pcm_pipewire.so",
+    "/usr/lib/alsa-lib/libasound_module_pcm_pipewire.so",
+)
 
 LD_SO_CONF_DIR = "/etc/ld.so.conf.d"
 LIBJACK_SONAME_PATH = "/usr/lib/libjack.so.0"
@@ -47,183 +45,104 @@ WIREPLUMBER_CONF_DIR = "/etc/wireplumber/wireplumber.conf.d"
 CONF_SUFFIX = ".conf"
 
 
-def _detect_unit_state(
-    ctl: Systemctl,
-    service_unit: str,
-    socket_unit: str,
-) -> tuple[bool, bool, bool]:
-    """Returns (active, service_enabled, socket_enabled) for a service/socket pair."""
-    service_enabled = ctl.is_enabled(service_unit)
-    service_exists = ctl.exists(service_unit)
-    socket_enabled = service_exists and ctl.is_enabled(socket_unit)
-    return (service_enabled or socket_enabled), service_enabled, socket_enabled
+def _unit_state(ctl: Systemctl, units: tuple[str, str]) -> tuple[bool, bool, bool]:
+    svc, sock = units
+    svc_on = ctl.is_enabled(svc)
+    sock_on = ctl.exists(svc) and ctl.is_enabled(sock)
+    return (svc_on or sock_on), svc_on, sock_on
 
 
 def _detect_pipewire_mode(
     context: SystemContext,
-) -> tuple[bool, bool, bool, bool]:
-    """Returns (active, system_wide, service_enabled, socket_enabled)."""
-    sys_active, sys_svc, sys_sock = _detect_unit_state(
-        context.systemctl, PIPEWIRE_SERVICE, PIPEWIRE_SOCKET
-    )
-    if sys_active:
-        return True, True, sys_svc, sys_sock
-
-    usr_active, usr_svc, usr_sock = _detect_unit_state(
-        context.user_systemctl, PIPEWIRE_SERVICE, PIPEWIRE_SOCKET
-    )
-    if usr_active:
-        return True, False, usr_svc, usr_sock
-
-    return False, False, False, False
+) -> tuple[Systemctl, bool, bool, bool] | None:
+    for system_wide, ctl in (
+        (True, context.systemctl),
+        (False, context.user_systemctl),
+    ):
+        active, svc, sock = _unit_state(ctl, PIPEWIRE_UNITS)
+        if active:
+            return ctl, system_wide, svc, sock
+    return None
 
 
 def _detect_alsa_enabled(context: SystemContext) -> bool:
     return any(
-        context.is_file(path) and not context.is_masked(path)
-        for path in ALSA_CONFIG_PATHS
+        context.is_file(p) and not context.is_masked(p) for p in ALSA_CONFIG_PATHS
     )
-
-
-def _detect_alsa_32bit(context: SystemContext) -> bool:
-    if any(context.is_file(path) for path in ALSA_32BIT_PLUGIN_PATHS):
-        return True
-
-    if (
-        not context.is_symlink("/usr/lib64")
-        and context.is_file(ALSA_FEDORA_64BIT_PLUGIN)
-        and context.is_file(ALSA_FEDORA_32BIT_PLUGIN)
-    ):
-        return True
-
-    return False
-
-
-def _detect_pulse_enabled(context: SystemContext, *, system_wide: bool) -> bool:
-    ctl = context.systemctl if system_wide else context.user_systemctl
-    active, _, _ = _detect_unit_state(
-        ctl, PIPEWIRE_PULSE_SERVICE, PIPEWIRE_PULSE_SOCKET
-    )
-    return active
 
 
 def _detect_jack_enabled(context: SystemContext) -> bool:
-    if context.is_dir(LD_SO_CONF_DIR):
-        for filename in context.list_directory(LD_SO_CONF_DIR):
-            if not filename.endswith(CONF_SUFFIX):
-                continue
-            file_path = f"{LD_SO_CONF_DIR}/{filename}"
-            if context.is_masked(file_path) or not context.is_file(file_path):
-                continue
-            if filename.startswith("pipewire-jack"):
-                return True
-            try:
-                content = context.read_file(file_path)
-            except (OSError, UnicodeDecodeError) as e:
-                logger.warning("Failed to read %s: %s", file_path, e)
-                continue
-            for raw_line in content.splitlines():
-                line = raw_line.strip()
-                if not line or line.startswith("#"):
-                    continue
-                if "pipewire" in line and "jack" in line:
-                    return True
-
-    if context.is_symlink(LIBJACK_SONAME_PATH):
-        target = context.readlink(LIBJACK_SONAME_PATH, recursive=True)
-        if target and (
-            "pipewire" in target
-            or target.rsplit("/", 1)[-1].startswith("libjack.so.0.3.")
-        ):
-            return True
-
-    return False
+    conf_files = context.list_files(LD_SO_CONF_DIR, suffix=CONF_SUFFIX)
+    if any(posixpath.basename(p).startswith("pipewire-jack") for p in conf_files):
+        return True
+    ld_conf = ConfigReader(context, parse_ld_so_conf, normalize=False)
+    ld_paths = ld_conf.read_merge_configs_from_paths_list(conf_files).get("paths", [])
+    if any("pipewire" in p and "jack" in p for p in ld_paths):
+        return True
+    if not context.is_symlink(LIBJACK_SONAME_PATH):
+        return False
+    target = context.readlink(LIBJACK_SONAME_PATH, recursive=True) or ""
+    return "pipewire" in target or posixpath.basename(target).startswith(
+        "libjack.so.0.3."
+    )
 
 
 def is_pipewire_audio_active(context: SystemContext) -> bool:
-    """Returns True when PipeWire is enabled and configured as the system audio server."""
-    active, system_wide, _, _ = _detect_pipewire_mode(context)
-    if not active:
-        return False
-    return (
+    """Returns True when PipeWire is active as the system audio server."""
+    mode = _detect_pipewire_mode(context)
+    return mode is not None and (
         _detect_alsa_enabled(context)
-        or _detect_pulse_enabled(context, system_wide=system_wide)
+        or _unit_state(mode[0], PIPEWIRE_PULSE_UNITS)[0]
         or _detect_jack_enabled(context)
     )
 
 
 def _scan_spa_json_dropins(
-    context: SystemContext,
-    directory: str,
+    context: SystemContext, reader: ConfigReader, directory: str
 ) -> dict[str, dict[str, Any]]:
-    if not context.is_dir(directory):
-        return {}
-
-    reader = ConfigReader(context, parse_spa_json, normalize=False)
-    dropins: dict[str, dict[str, Any]] = {}
-
-    for filename in context.list_directory(directory):
-        if not filename.endswith(CONF_SUFFIX):
-            continue
-        stem = filename.removesuffix(CONF_SUFFIX)
-        if not stem:
-            continue
-        file_path = f"{directory}/{filename}"
-        if context.is_masked(file_path) or not context.is_file(file_path):
-            continue
-        parsed = reader.read_config(file_path)
-        if parsed:
-            dropins[stem] = parsed
-
-    return dropins
+    return {
+        stem: parsed
+        for path in context.list_files(directory, suffix=CONF_SUFFIX)
+        if (stem := posixpath.basename(path).removesuffix(CONF_SUFFIX))
+        and (parsed := reader.read_config(path))
+    }
 
 
 @pipewire.scanner()
 def scan(context: SystemContext) -> Pipewire | None:
-    active, system_wide, service_enabled, socket_enabled = _detect_pipewire_mode(
-        context
-    )
-    if not active:
+    mode = _detect_pipewire_mode(context)
+    if mode is None:
         return None
+    ctl, system_wide, svc_on, sock_on = mode
 
-    mod = Pipewire(enable=True)
-    if system_wide:
-        mod.systemWide = True
-    if service_enabled and not socket_enabled:
-        mod.socketActivation = False
-
+    mod = Pipewire(
+        enable=True,
+        systemWide=True if system_wide else None,
+        socketActivation=False if (svc_on and not sock_on) else None,
+        pulse_enable=True if _unit_state(ctl, PIPEWIRE_PULSE_UNITS)[0] else None,
+        jack_enable=True if _detect_jack_enabled(context) else None,
+    )
     if _detect_alsa_enabled(context):
         mod.alsa_enable = True
-        if _detect_alsa_32bit(context):
+        if any(context.is_file(p) for p in ALSA_32BIT_PLUGIN_PATHS) or (
+            context.has_separate_lib64()
+            and all(context.is_file(p) for p in ALSA_FEDORA_PLUGINS)
+        ):
             mod.alsa_support32Bit = True
 
-    if _detect_pulse_enabled(context, system_wide=system_wide):
-        mod.pulse_enable = True
+    spa_reader = ConfigReader(context, parse_spa_json, normalize=False)
+    if extra := {
+        field: dropins
+        for field, directory in EXTRA_CONFIG_DIRS.items()
+        if (dropins := _scan_spa_json_dropins(context, spa_reader, directory))
+    }:
+        mod.extraConfig = PipewireExtraConfig(**extra)
 
-    if _detect_jack_enabled(context):
-        mod.jack_enable = True
-
-    extra_config = PipewireExtraConfig()
-    has_extra_config = False
-    for field_name, directory in EXTRA_CONFIG_DIRS.items():
-        dropins = _scan_spa_json_dropins(context, directory)
-        if dropins:
-            setattr(extra_config, field_name, dropins)
-            has_extra_config = True
-    if has_extra_config:
-        mod.extraConfig = extra_config
-
-    ctl = context.systemctl if system_wide else context.user_systemctl
-    wireplumber_disabled = ctl.is_masked(WIREPLUMBER_SERVICE) or ctl.is_disabled(
-        WIREPLUMBER_SERVICE
-    )
-    wireplumber_dropins = _scan_spa_json_dropins(context, WIREPLUMBER_CONF_DIR)
-
-    if wireplumber_disabled:
+    if ctl.is_masked(WIREPLUMBER_SERVICE) or ctl.is_disabled(WIREPLUMBER_SERVICE):
         mod.wireplumber = PipewireWireplumber(enable=False)
     else:
         mod.claim("wireplumber")
-        if wireplumber_dropins:
-            mod.wireplumber = PipewireWireplumber(extraConfig=wireplumber_dropins)
+        if wp := _scan_spa_json_dropins(context, spa_reader, WIREPLUMBER_CONF_DIR):
+            mod.wireplumber = PipewireWireplumber(extraConfig=wp)
 
     return mod

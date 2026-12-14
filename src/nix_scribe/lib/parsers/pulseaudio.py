@@ -79,3 +79,22 @@ def parse_pulse_script(content: str) -> dict[str, Any]:
     if not modules:
         return {}
     return {"modules": modules}
+
+
+def format_pulse_conf(entries: dict[str, str]) -> str:
+    """Formats key-value entries in PulseAudio .conf syntax."""
+    return "\n".join(f"{key} = {value}" for key, value in entries.items())
+
+
+def parse_pulse_port(raw: str) -> int | None:
+    """Parses a PulseAudio TCP port string in the valid 0-65535 range."""
+    try:
+        port = int(raw.strip())
+    except ValueError:
+        return None
+    return port if 0 <= port <= 65535 else None
+
+
+def parse_pulse_list(raw: str) -> list[str]:
+    """Parses a semicolon-delimited PulseAudio module argument list."""
+    return [item.strip() for item in raw.split(";") if item.strip()]

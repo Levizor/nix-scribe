@@ -209,6 +209,18 @@ def test_pipewire_scanner_jack_detection(tmp_path: Path) -> None:
     assert mod_a is not None
     assert mod_a.jack_enable is True
 
+    # Custom /etc/ld.so.conf.d/*.conf pointing to PipeWire JACK directory
+    custom = tmp_path / "custom"
+    _setup_standard_desktop_pipewire(custom)
+    custom_ld = custom / "etc" / "ld.so.conf.d"
+    custom_ld.mkdir(parents=True)
+    (custom_ld / "99-audio.conf").write_text(
+        "# comment\n/usr/lib/x86_64-linux-gnu/pipewire-0.3/jack\n", encoding="utf-8"
+    )
+    mod_c = pipewire.scan(SystemContext(custom))
+    assert mod_c is not None
+    assert mod_c.jack_enable is True
+
     # pw-jack binary alone must NOT trigger global jack.enable
     pw_jack_only = tmp_path / "pw_jack_only"
     _setup_standard_desktop_pipewire(pw_jack_only)

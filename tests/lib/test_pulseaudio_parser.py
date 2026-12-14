@@ -1,4 +1,10 @@
-from nix_scribe.lib.parsers.pulseaudio import parse_pulse_conf, parse_pulse_script
+from nix_scribe.lib.parsers.pulseaudio import (
+    format_pulse_conf,
+    parse_pulse_conf,
+    parse_pulse_list,
+    parse_pulse_port,
+    parse_pulse_script,
+)
 
 
 def test_parse_pulse_conf_comments_and_values() -> None:
@@ -72,3 +78,18 @@ def test_parse_pulse_script_modules_and_directives() -> None:
 
 def test_parse_pulse_script_empty() -> None:
     assert parse_pulse_script("# empty\n.fail\n") == {}
+
+
+def test_pulse_helpers() -> None:
+    assert format_pulse_conf({"a": "1", "b": "no"}) == "a = 1\nb = no"
+    assert parse_pulse_port(" 4713 ") == 4713
+    assert parse_pulse_port("0") == 0
+    assert parse_pulse_port("65535") == 65535
+    assert parse_pulse_port("70000") is None
+    assert parse_pulse_port("-1") is None
+    assert parse_pulse_port("abc") is None
+    assert parse_pulse_list("127.0.0.1; 192.168.1.0/24 ; ") == [
+        "127.0.0.1",
+        "192.168.1.0/24",
+    ]
+    assert parse_pulse_list("") == []

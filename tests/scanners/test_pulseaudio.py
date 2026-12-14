@@ -148,6 +148,29 @@ def test_pulseaudio_scanner_yields_to_pipewire_audio(tmp_path: Path) -> None:
     assert pulseaudio.scan(SystemContext(tmp_path)) is None
 
 
+def test_pulseaudio_scanner_32bit_fedora_vs_arch_symlink(tmp_path: Path) -> None:
+    arch = tmp_path / "arch"
+    _create_user_unit(arch, "pulseaudio.service")
+    _enable_user_unit(arch, "pulseaudio.socket", "sockets.target.wants")
+    (arch / "usr" / "lib").mkdir(parents=True, exist_ok=True)
+    (arch / "usr" / "lib" / "libpulse.so.0").write_bytes(b"")
+    (arch / "usr" / "lib64").symlink_to("lib")
+    mod_arch = pulseaudio.scan(SystemContext(arch))
+    assert mod_arch is not None
+    assert mod_arch.support32Bit is None
+
+    fedora = tmp_path / "fedora"
+    _create_user_unit(fedora, "pulseaudio.service")
+    _enable_user_unit(fedora, "pulseaudio.socket", "sockets.target.wants")
+    (fedora / "usr" / "lib").mkdir(parents=True, exist_ok=True)
+    (fedora / "usr" / "lib64").mkdir(parents=True, exist_ok=True)
+    (fedora / "usr" / "lib" / "libpulse.so.0").write_bytes(b"")
+    (fedora / "usr" / "lib64" / "libpulse.so.0").write_bytes(b"")
+    mod_fedora = pulseaudio.scan(SystemContext(fedora))
+    assert mod_fedora is not None
+    assert mod_fedora.support32Bit is True
+
+
 @pytest.mark.nix_eval
 def test_pulseaudio_user_mode_evaluates_against_nixos(
     tmp_path: Path,
