@@ -241,3 +241,35 @@ def test_systemctl_bare_service_compat_and_is_masked(tmp_path):
     assert ctx.systemctl.is_masked("bluetooth.service") is True
     assert ctx.systemctl.exists("bluetooth") is False
     assert ctx.systemctl.is_enabled("bluetooth") is False
+
+
+def test_user_systemctl_units_aliases_and_masks(tmp_path):
+    usr_user = tmp_path / "usr/lib/systemd/user"
+    etc_user = tmp_path / "etc/systemd/user"
+    sockets_wants = etc_user / "sockets.target.wants"
+    pipewire_wants = etc_user / "pipewire.service.wants"
+    usr_user.mkdir(parents=True)
+    sockets_wants.mkdir(parents=True)
+    pipewire_wants.mkdir(parents=True)
+
+    (usr_user / "pipewire.service").write_text("[Unit]\n")
+    (usr_user / "pipewire.socket").write_text("[Socket]\n")
+    (sockets_wants / "pipewire.socket").symlink_to(
+        "/usr/lib/systemd/user/pipewire.socket"
+    )
+
+    (usr_user / "wireplumber.service").write_text("[Unit]\n")
+    (pipewire_wants / "pipewire-session-manager.service").symlink_to(
+        "/usr/lib/systemd/user/wireplumber.service"
+    )
+
+    (usr_user / "pulseaudio.socket").write_text("[Socket]\n")
+    (etc_user / "pulseaudio.socket").symlink_to("/dev/null")
+
+    ctx = SystemContext(tmp_path)
+    assert ctx.systemctl.exists("pipewire.service") is False
+    assert ctx.user_systemctl.exists("pipewire.service") is True
+    assert ctx.user_systemctl.is_enabled("pipewire.socket") is True
+    assert ctx.user_systemctl.is_enabled("wireplumber.service") is True
+    assert ctx.user_systemctl.is_masked("pulseaudio.socket") is True
+    assert ctx.user_systemctl.is_enabled("pulseaudio.socket") is False
