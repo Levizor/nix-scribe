@@ -1,3 +1,12 @@
+"""Scanner for NetworkManager (networking.networkmanager).
+
+Reads /etc/NetworkManager/NetworkManager.conf and drop-ins under
+/etc/NetworkManager/conf.d/. Maps dedicated NixOS options (dns, dhcp, wifi.*)
+when they differ from NixOS defaults, strips NixOS-managed or default INI keys
+(main.rc-manager, main.plugins=keyfile, keyfile.path, null unmanaged-devices),
+and preserves remaining non-empty sections in settings.
+"""
+
 import logging
 from typing import Any
 
@@ -20,6 +29,13 @@ NETWORKMANAGER_CONFIG_PATHS = [
 VALID_DNS_MODES = {"default", "dnsmasq", "systemd-resolved", "none"}
 VALID_DHCP_BACKENDS = {"dhcpcd", "internal"}
 VALID_WIFI_BACKENDS = {"wpa_supplicant", "iwd"}
+
+DEFAULT_DNS_MODE = "default"
+DEFAULT_DHCP_BACKEND = "internal"
+DEFAULT_WIFI_BACKEND = "wpa_supplicant"
+DEFAULT_SCAN_RAND_MAC_ADDRESS = True
+DEFAULT_MAIN_PLUGINS = "keyfile"
+DEFAULT_KEYFILE_PATH = "/etc/NetworkManager/system-connections"
 
 networkmanager = Scanner("networking.networkmanager")
 
@@ -46,9 +62,26 @@ def scan(context: SystemContext) -> NetworkManager | None:
 
     main = settings.get("main", {})
     if main.get("dns") in VALID_DNS_MODES:
-        mod.dns = main.pop("dns")
+        dns = main.pop("dns")
+        if dns != DEFAULT_DNS_MODE:
+            mod.dns = dns
     if main.get("dhcp") in VALID_DHCP_BACKENDS:
-        mod.dhcp = main.pop("dhcp")
+        dhcp = main.pop("dhcp")
+        if dhcp != DEFAULT_DHCP_BACKEND:
+            mod.dhcp = dhcp
+    if main.get("plugins") == DEFAULT_MAIN_PLUGINS:
+        main.pop("plugins")
+    # NixOS manages rc-manager automatically based on dns/resolvconf/resolved.
+    main.pop("rc-manager", None)
+
+    keyfile = settings.get("keyfile", {})
+    if keyfile.get("path") == DEFAULT_KEYFILE_PATH:
+        keyfile.pop("path")
+    if "unmanaged-devices" in keyfile:
+        unmanaged = keyfile["unmanaged-devices"]
+        # Guard against literal "null" or empty values emitted by generated configs.
+        if unmanaged is None or str(unmanaged).strip().lower() in ("", "null"):
+            keyfile.pop("unmanaged-devices")
 
     wifi = NetworkManagerWifi()
     conn = settings.get("connection", {})
@@ -64,10 +97,13 @@ def scan(context: SystemContext) -> NetworkManager | None:
         "wifi.scan-rand-mac-address" in device
         and (rand := parse_bool(device["wifi.scan-rand-mac-address"])) is not None
     ):
-        wifi.scanRandMacAddress = rand
         device.pop("wifi.scan-rand-mac-address")
+        if rand != DEFAULT_SCAN_RAND_MAC_ADDRESS:
+            wifi.scanRandMacAddress = rand
     if device.get("wifi.backend") in VALID_WIFI_BACKENDS:
-        wifi.backend = device.pop("wifi.backend")
+        backend = device.pop("wifi.backend")
+        if backend != DEFAULT_WIFI_BACKEND:
+            wifi.backend = backend
 
     if wifi.to_dict():
         mod.wifi = wifi

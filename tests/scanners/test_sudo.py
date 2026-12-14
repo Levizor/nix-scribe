@@ -71,7 +71,44 @@ def test_sudo_scanner_exec_wheel_only(tmp_path):
 
     assert isinstance(mod, Sudo)
     assert mod.execWheelOnly is True
+    assert mod.wheelNeedsPassword is None
     assert mod.keepTerminfo is False
 
     cfg = mod.to_config()
+    assert ("security", "sudo", "wheelNeedsPassword") not in cfg
     assert cfg.get(("security", "sudo", "keepTerminfo")).value is False
+
+
+def test_sudo_scanner_wheel_nopasswd_tag_combinations(tmp_path):
+    etc_path = tmp_path / "etc"
+    etc_path.mkdir()
+
+    for rule in (
+        "%wheel  ALL=(ALL:ALL)    NOPASSWD:SETENV: ALL\n",
+        "%wheel ALL=(ALL:ALL) SETENV:NOPASSWD: ALL\n",
+        "%wheel ALL=(ALL:ALL) NOPASSWD: SETENV: ALL\n",
+    ):
+        (etc_path / "sudoers").write_text(f"root ALL=(ALL:ALL) ALL\n{rule}")
+        mod = sudo.scan(SystemContext(tmp_path))
+        assert isinstance(mod, Sudo)
+        assert mod.wheelNeedsPassword is False
+        assert mod.extraConfig is None
+        cfg = mod.to_config()
+        assert cfg.get(("security", "sudo", "wheelNeedsPassword")).value is False
+        assert ("security", "sudo", "extraConfig") not in cfg
+
+
+def test_sudo_scanner_wheel_specific_command_not_treated_as_all(tmp_path):
+    etc_path = tmp_path / "etc"
+    etc_path.mkdir()
+    (etc_path / "sudoers").write_text(
+        "root ALL=(ALL:ALL) ALL\n"
+        "%wheel ALL=(ALL) NOPASSWD: /usr/bin/systemctl restart nginx\n"
+    )
+
+    mod = sudo.scan(SystemContext(tmp_path))
+    assert isinstance(mod, Sudo)
+    assert mod.wheelNeedsPassword is None
+    assert (
+        mod.extraConfig == "%wheel ALL=(ALL) NOPASSWD: /usr/bin/systemctl restart nginx"
+    )
