@@ -11,23 +11,34 @@ logger = logging.getLogger(__name__)
 
 UNIT_SUFFIXES = (".service", ".socket", ".timer", ".mount", ".target", ".path")
 
+SYSTEM_UNIT_PATHS = [
+    "/lib/systemd/system",
+    "/usr/lib/systemd/system",
+    "/etc/systemd/system",
+]
+
+USER_UNIT_PATHS = [
+    "/lib/systemd/user",
+    "/usr/lib/systemd/user",
+    "/etc/systemd/user",
+]
+
 
 class Systemctl:
-    def __init__(self, system_context: SystemContext):
+    def __init__(
+        self,
+        system_context: SystemContext,
+        paths: list[str] | None = None,
+    ):
         self.context = system_context
+        self._paths = list(paths) if paths is not None else list(SYSTEM_UNIT_PATHS)
         self._existing: set[str] = set()
         self._enabled: set[str] = set()
         self._masked: set[str] = set()
         self._build_state()
 
     def _build_state(self) -> None:
-        paths = [
-            "/lib/systemd/system",
-            "/usr/lib/systemd/system",
-            "/etc/systemd/system",
-        ]
-
-        for base in paths:
+        for base in self._paths:
             if not self.context.path_exists(base):
                 continue
 
@@ -97,6 +108,21 @@ class Systemctl:
             logger.debug(
                 "Systemd unit %s enabled via dependency %s", name, guest_parent
             )
+            if self.context.is_symlink(path):
+                target = self.context.readlink(path)
+                if target:
+                    target_name = os.path.basename(target)
+                    if (
+                        target_name != name
+                        and "@" not in target_name
+                        and target_name.endswith(UNIT_SUFFIXES)
+                    ):
+                        self._enabled.add(target_name)
+                        logger.debug(
+                            "Systemd unit %s enabled via aliased dependency %s",
+                            target_name,
+                            guest_parent,
+                        )
 
     def _normalize_unit_name(self, unit: str) -> str:
         if unit.endswith(UNIT_SUFFIXES):

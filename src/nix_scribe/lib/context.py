@@ -22,7 +22,7 @@ from nix_scribe.lib.packages import (
     get_registered_package_managers,
 )
 from nix_scribe.lib.parsers.kv import parse_kv
-from nix_scribe.lib.systemctl import Systemctl
+from nix_scribe.lib.systemctl import USER_UNIT_PATHS, Systemctl
 
 logger = logging.getLogger(__name__)
 
@@ -53,6 +53,7 @@ class SystemContext:
         self._os_info: dict[str, str] | None = None
         self._log_initial_context()
         self._systemctl: Systemctl | None = None
+        self._user_systemctl: Systemctl | None = None
         self._packages: PackageState | None = None
         self._package_manager: PackageManager | None = None
 
@@ -99,6 +100,16 @@ class SystemContext:
     @systemctl.setter
     def systemctl(self, val: Systemctl | None) -> None:
         self._systemctl = val
+
+    @property
+    def user_systemctl(self) -> Systemctl:
+        if self._user_systemctl is None:
+            self._user_systemctl = Systemctl(self, paths=USER_UNIT_PATHS)
+        return self._user_systemctl
+
+    @user_systemctl.setter
+    def user_systemctl(self, val: Systemctl | None) -> None:
+        self._user_systemctl = val
 
     @property
     def package_manager(self) -> PackageManager | None:
@@ -354,6 +365,7 @@ class SystemContext:
             subprocess.run(["sudo", "-v"], check=True)
             self.use_sudo = True
             self._systemctl = None
+            self._user_systemctl = None
             logger.debug("Sudo verification succeeded")
         except subprocess.CalledProcessError:
             self.use_sudo = False
