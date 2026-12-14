@@ -1,13 +1,54 @@
 import os
+import re
 import shlex
 from typing import Any
 
 XORG_SERVER_BINARIES = frozenset({"X", "Xorg"})
+_DPI_RE = re.compile(r"^\s*(\d+)(?:\s*[xX\s]\s*(\d+))?\s*$")
+_XSERVERRC_INT_FLAGS = {
+    "-dpi": "dpi",
+    "-ardelay": "ardelay",
+    "-arinterval": "arinterval",
+}
 
 
 def normalize_xorg_identifier(name: str) -> str:
     """Normalizes an xorg.conf keyword or option name per xorg.conf(5) rules."""
     return "".join(ch for ch in name.lower() if ch not in ("_", " ", "\t"))
+
+
+def parse_xorg_bool(value: str | None) -> bool | None:
+    """Parses an xorg.conf(5) boolean value; bare options (None) default to True."""
+    if value is None:
+        return True
+    normalized = value.strip().lower()
+    if normalized in ("1", "on", "true", "yes"):
+        return True
+    if normalized in ("0", "off", "false", "no"):
+        return False
+    return None
+
+
+def parse_xorg_int(value: str | None) -> int | None:
+    """Parses an integer value from an xorg.conf directive or Xorg CLI flag."""
+    if value is None:
+        return None
+    try:
+        return int(value.strip())
+    except ValueError:
+        return None
+
+
+def parse_xorg_dpi(value: str | None) -> tuple[int, int] | None:
+    """Parses an xorg.conf DPI string ('96 x 96' or '96') into an (x, y) pair."""
+    if value is None:
+        return None
+    match = _DPI_RE.match(value)
+    if not match:
+        return None
+    x_dpi = int(match.group(1))
+    y_dpi = int(match.group(2)) if match.group(2) is not None else x_dpi
+    return (x_dpi, y_dpi)
 
 
 def _strip_xorg_comment(line: str) -> str:
@@ -156,8 +197,29 @@ def parse_xorg_conf(content: str) -> dict[str, Any]:
     return {"sections": sections}
 
 
+def _extract_xserverrc_flags(args: list[str]) -> dict[str, Any]:
+    flags: dict[str, Any] = {}
+    idx = 0
+    while idx < len(args):
+        token = args[idx]
+        if idx + 1 < len(args):
+            if token in _XSERVERRC_INT_FLAGS:
+                parsed = parse_xorg_int(args[idx + 1])
+                if parsed is not None and parsed > 0:
+                    flags[_XSERVERRC_INT_FLAGS[token]] = parsed
+                idx += 2
+                continue
+            if token in ("-listen", "-nolisten"):
+                if args[idx + 1].lower() == "tcp":
+                    flags["listen_tcp"] = token == "-listen"
+                idx += 2
+                continue
+        idx += 1
+    return flags
+
+
 def parse_xserverrc(content: str) -> dict[str, Any]:
-    """Extracts X/Xorg command-line arguments from an xserverrc shell script."""
+    """Extracts X/Xorg arguments and known CLI flags from an xserverrc script."""
     args: list[str] = []
 
     for line in content.splitlines():
@@ -173,18 +235,13 @@ def parse_xserverrc(content: str) -> dict[str, Any]:
         if not tokens:
             continue
 
-        idx = 0
-        if tokens[0] == "exec":
-            idx = 1
-
+        idx = 1 if tokens[0] == "exec" else 0
         if idx >= len(tokens):
             continue
 
-        executable = os.path.basename(tokens[idx])
-        if executable in XORG_SERVER_BINARIES:
-            for token in tokens[idx + 1 :]:
-                if token in ("$@", "$*"):
-                    continue
-                args.append(token)
+        if os.path.basename(tokens[idx]) in XORG_SERVER_BINARIES:
+            args.extend(
+                token for token in tokens[idx + 1 :] if token not in ("$@", "$*")
+            )
 
-    return {"args": args}
+    return {"args": args, **_extract_xserverrc_flags(args)}

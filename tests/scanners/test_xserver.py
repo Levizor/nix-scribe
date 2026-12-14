@@ -181,7 +181,6 @@ EndSection
     assert mod.xkb.variant == "oss"
     assert mod.xkb.model == "pc105"
     assert mod.xkb.options is None
-    assert mod.inputClassSections == []
 
 
 def test_xserver_scanner_full_xorg_and_xserverrc(tmp_path: Path) -> None:
@@ -213,12 +212,6 @@ def test_xserver_scanner_full_xorg_and_xserverrc(tmp_path: Path) -> None:
     assert mod.enableCtrlAltBackspace is True
     assert mod.enableTearFree is True
     assert mod.defaultDepth == 24
-    assert mod.deviceSection == 'Option "VariableRefresh" "true"'
-    assert mod.monitorSection == 'Option "DPMS" "false"'
-    assert mod.serverFlagsSection == 'Option "BlankTime" "0"\nOption "StandbyTime" "0"'
-    assert len(mod.inputClassSections) == 1
-    assert 'MatchIsTouchpad "on"' in mod.inputClassSections[0]
-    assert 'Option "Tapping" "on"' in mod.inputClassSections[0]
     assert mod.resolve_claims() == {"xorg-server"}
 
     cfg = emit_config(mod, source="services.xserver", prefix=mod.prefix)
@@ -246,7 +239,21 @@ def test_xserver_scanner_default_xserverrc_does_not_enable_tcp(tmp_path: Path) -
     assert mod.enableTCP is None
 
 
-def test_xserver_scanner_per_device_keyboard_goes_to_input_class_sections(
+def test_xserver_scanner_xserverrc_dpi_overrides_xorg_conf(tmp_path: Path) -> None:
+    _touch(tmp_path, "/usr/bin/Xorg")
+    _touch(tmp_path, "/etc/X11/xorg.conf.d/10-monitor.conf", MONITOR_CONF)
+    _touch(
+        tmp_path,
+        "/etc/X11/xinit/xserverrc",
+        '#!/bin/sh\nexec /usr/bin/X -dpi 192 "$@"\n',
+    )
+
+    mod = xserver.scan(SystemContext(tmp_path))
+    assert mod is not None
+    assert mod.dpi == 192
+
+
+def test_xserver_scanner_ignores_per_device_keyboard_input_class(
     tmp_path: Path,
 ) -> None:
     _touch(tmp_path, "/usr/bin/Xorg")
@@ -268,11 +275,9 @@ EndSection
     assert mod is not None
     assert mod.enable is True
     assert mod.xkb is None
-    assert len(mod.inputClassSections) == 1
-    assert 'MatchProduct "ErgoDox EZ"' in mod.inputClassSections[0]
 
 
-def test_xserver_scanner_skips_ambiguous_multi_device_and_non_square_dpi(
+def test_xserver_scanner_skips_non_square_dpi_and_honors_boolean_overrides(
     tmp_path: Path,
 ) -> None:
     _touch(tmp_path, "/usr/bin/Xorg")
@@ -280,16 +285,15 @@ def test_xserver_scanner_skips_ambiguous_multi_device_and_non_square_dpi(
         tmp_path,
         "/etc/X11/xorg.conf",
         """\
-Section "Device"
-    Identifier "GPU0"
-    Driver "intel"
-    Option "DRI" "3"
+Section "ServerFlags"
+    Option "DontZap" "false"
+    Option "DontZap" "true"
 EndSection
 
 Section "Device"
-    Identifier "GPU1"
-    Driver "amdgpu"
-    Option "VariableRefresh" "true"
+    Identifier "GPU0"
+    Option "TearFree" "true"
+    Option "TearFree" "false"
 EndSection
 
 Section "Monitor"
@@ -302,9 +306,9 @@ EndSection
     mod = xserver.scan(SystemContext(tmp_path))
     assert mod is not None
     assert mod.enable is True
-    assert mod.deviceSection is None
     assert mod.dpi is None
-    assert mod.monitorSection == 'Option "DPI" "96 x 120"'
+    assert mod.enableCtrlAltBackspace is None
+    assert mod.enableTearFree is None
 
 
 @pytest.mark.nix_eval

@@ -1,6 +1,11 @@
+import pytest
+
 from nix_scribe.lib.parsers.xorg import (
     normalize_xorg_identifier,
+    parse_xorg_bool,
     parse_xorg_conf,
+    parse_xorg_dpi,
+    parse_xorg_int,
     parse_xserverrc,
 )
 
@@ -10,6 +15,63 @@ def test_normalize_xorg_identifier() -> None:
     assert normalize_xorg_identifier("Dont_Zap") == "dontzap"
     assert normalize_xorg_identifier("SW cursor") == "swcursor"
     assert normalize_xorg_identifier("Match_Is_Keyboard") == "matchiskeyboard"
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        (None, True),
+        ("1", True),
+        ("on", True),
+        ("TRUE", True),
+        (" yes ", True),
+        ("0", False),
+        ("off", False),
+        ("False", False),
+        (" NO ", False),
+        ("", None),
+        ("maybe", None),
+        ("2", None),
+    ],
+)
+def test_parse_xorg_bool(raw: str | None, expected: bool | None) -> None:
+    assert parse_xorg_bool(raw) is expected
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("24", 24),
+        (" 250 ", 250),
+        ("0", 0),
+        ("-5", -5),
+        ("abc", None),
+        ("", None),
+        (None, None),
+    ],
+)
+def test_parse_xorg_int(raw: str | None, expected: int | None) -> None:
+    assert parse_xorg_int(raw) == expected
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("96 x 96", (96, 96)),
+        ("144 X 144", (144, 144)),
+        ("96 96", (96, 96)),
+        ("96x96", (96, 96)),
+        ("96", (96, 96)),
+        ("96 x 120", (96, 120)),
+        ("0 x 0", (0, 0)),
+        ("auto", None),
+        ("-96", None),
+        ("", None),
+        (None, None),
+    ],
+)
+def test_parse_xorg_dpi(raw: str | None, expected: tuple[int, int] | None) -> None:
+    assert parse_xorg_dpi(raw) == expected
 
 
 def test_parse_xorg_conf_keyboard_input_class() -> None:
@@ -134,7 +196,10 @@ def test_parse_xserverrc_default_and_custom() -> None:
 #!/bin/sh
 exec /usr/bin/X -nolisten tcp "$@"
 """
-    assert parse_xserverrc(default_script) == {"args": ["-nolisten", "tcp"]}
+    assert parse_xserverrc(default_script) == {
+        "args": ["-nolisten", "tcp"],
+        "listen_tcp": False,
+    }
 
     custom_script = """\
 #!/bin/sh
@@ -151,7 +216,34 @@ exec /usr/bin/Xorg -dpi 144 -ardelay 250 -arinterval 25 -listen tcp "$@"
             "25",
             "-listen",
             "tcp",
-        ]
+        ],
+        "dpi": 144,
+        "ardelay": 250,
+        "arinterval": 25,
+        "listen_tcp": True,
+    }
+
+
+def test_parse_xserverrc_flag_overrides_and_invalid_values() -> None:
+    script = """\
+#!/bin/sh
+exec /usr/bin/X -dpi 0 -ardelay invalid -listen tcp -nolisten tcp -dpi 120 "$@"
+"""
+    assert parse_xserverrc(script) == {
+        "args": [
+            "-dpi",
+            "0",
+            "-ardelay",
+            "invalid",
+            "-listen",
+            "tcp",
+            "-nolisten",
+            "tcp",
+            "-dpi",
+            "120",
+        ],
+        "dpi": 120,
+        "listen_tcp": False,
     }
 
 

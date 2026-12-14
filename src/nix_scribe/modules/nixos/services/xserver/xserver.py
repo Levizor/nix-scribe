@@ -22,7 +22,3 @@ class Xserver(NixModule, prefix="services.xserver"):
     enableCtrlAltBackspace: bool = option()
     enableTearFree: bool = option()
     defaultDepth: int = option()
-    deviceSection: str = option()
-    monitorSection: str = option()
-    serverFlagsSection: str = option()
-    inputClassSections: list[str] = option()
