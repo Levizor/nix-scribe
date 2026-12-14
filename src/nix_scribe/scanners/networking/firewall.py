@@ -1,3 +1,10 @@
+"""Scan firewalld and UFW configuration into NixOS networking.firewall.
+
+NixOS defaults networking.firewall.enable to true, so enable = false is emitted
+only when firewalld or UFW is explicitly disabled or default-accept. Active raw
+nftables/iptables units return None rather than misrepresenting custom rulesets.
+"""
+
 import posixpath
 from typing import Any
 
@@ -51,6 +58,7 @@ class _RuleSet:
             self.ports.setdefault(iface, {}).setdefault(proto, set()).add((start, end))
 
     def trust(self, iface: str) -> None:
+        # NixOS trusts loopback unconditionally, so omit lo from trustedInterfaces.
         if iface != "lo":
             self.trusted.add(iface)
 
@@ -80,6 +88,8 @@ def _scan_firewalld(context: SystemContext, kv_reader: ConfigReader) -> Firewall
     default_zone = _read_first(
         zone_reader, [f"{d}/zones/{default_zone_name}.xml" for d in FIREWALLD_DIRS]
     )
+    # Default zone target ACCEPT (e.g. trusted) allows all inbound traffic, matching
+    # an unfirewalled host in NixOS.
     if default_zone.get("target") == "ACCEPT":
         return Firewall(enable=False)
 
@@ -87,6 +97,7 @@ def _scan_firewalld(context: SystemContext, kv_reader: ConfigReader) -> Firewall
     service_cache: dict[str, list[dict[str, Any]]] = {}
 
     def _resolve_service(name: str, visiting: set[str]) -> list[dict[str, Any]]:
+        # NixOS opens UDP 546 for DHCPv6 automatically, so skip firewalld's entry.
         if name == "dhcpv6-client" or name in visiting:
             return []
         if name not in service_cache:
@@ -142,6 +153,8 @@ def _scan_firewalld(context: SystemContext, kv_reader: ConfigReader) -> Firewall
 
 
 def _ufw_unrestricted(r: dict[str, Any]) -> bool:
+    # Only match any-source/destination rules so scoped UFW rules aren't widened
+    # into global NixOS allowed*Ports entries.
     return (
         r["table"] == "filter"
         and not r["negated"]
@@ -151,6 +164,8 @@ def _ufw_unrestricted(r: dict[str, Any]) -> bool:
 
 
 def _ufw_blocks_ping(rules_reader: ConfigReader) -> bool:
+    # UFW permits ICMP echo-request in before.rules by default; dropping or removing
+    # that rule maps to allowPing = false.
     found_before = False
     for r in _read_first(rules_reader, [UFW_BEFORE_RULES_PATH]).get("rules", []):
         if r["table"] != "filter" or r["chain"] != "ufw-before-input":
@@ -222,6 +237,8 @@ def scan(context: SystemContext) -> Firewall | None:
     if any(context.systemctl.is_enabled(unit) for unit in RAW_FIREWALL_UNITS):
         return None
 
+    # Emit enable = false only when firewalld/UFW is explicitly disabled or masked,
+    # avoiding false disables on minimal containers or raw nftables/iptables hosts.
     disabled = ("ENABLED" in ufw_conf and not ufw_enabled) or any(
         context.systemctl.is_disabled(u) or context.systemctl.is_masked(u)
         for u in (FIREWALLD_UNIT, UFW_UNIT)
