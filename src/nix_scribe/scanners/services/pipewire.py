@@ -1,3 +1,11 @@
+"""Scanner for NixOS ``services.pipewire`` configuration.
+
+Detects PipeWire via system-wide or per-user systemd units, handles distro
+layout differences for ALSA, JACK, and 32-bit compatibility libraries, and
+exposes ``is_pipewire_audio_active`` so ``services.pulseaudio`` yields when
+PipeWire serves system audio while still allowing compositor-only coexistence.
+"""
+
 import posixpath
 from typing import Any
 
@@ -55,6 +63,8 @@ def _unit_state(ctl: Systemctl, units: tuple[str, str]) -> tuple[bool, bool, boo
 def _detect_pipewire_mode(
     context: SystemContext,
 ) -> tuple[Systemctl, bool, bool, bool] | None:
+    # Desktop distros run PipeWire via user units, whereas system-wide hosts
+    # enable system units; check system first so explicit systemWide wins.
     for system_wide, ctl in (
         (True, context.systemctl),
         (False, context.user_systemctl),
@@ -72,6 +82,8 @@ def _detect_alsa_enabled(context: SystemContext) -> bool:
 
 
 def _detect_jack_enabled(context: SystemContext) -> bool:
+    # NixOS jack.enable replaces libjack globally via LD_LIBRARY_PATH, so only
+    # match system-wide linker overrides and ignore standalone pw-jack wrappers.
     conf_files = context.list_files(LD_SO_CONF_DIR, suffix=CONF_SUFFIX)
     if any(posixpath.basename(p).startswith("pipewire-jack") for p in conf_files):
         return True
@@ -124,6 +136,8 @@ def scan(context: SystemContext) -> Pipewire | None:
     )
     if _detect_alsa_enabled(context):
         mod.alsa_enable = True
+        # Fedora splits 64-bit /usr/lib64 and 32-bit /usr/lib; check both so Arch
+        # (/usr/lib64 -> lib) and Ubuntu (loader-only /usr/lib64) do not match.
         if any(context.is_file(p) for p in ALSA_32BIT_PLUGIN_PATHS) or (
             context.has_separate_lib64()
             and all(context.is_file(p) for p in ALSA_FEDORA_PLUGINS)
@@ -138,10 +152,13 @@ def scan(context: SystemContext) -> Pipewire | None:
     }:
         mod.extraConfig = PipewireExtraConfig(**extra)
 
+    # NixOS enables WirePlumber by default with PipeWire, so only emit enable=false
+    # when explicitly masked or disabled.
     if ctl.is_masked(WIREPLUMBER_SERVICE) or ctl.is_disabled(WIREPLUMBER_SERVICE):
         mod.wireplumber = PipewireWireplumber(enable=False)
     else:
         mod.claim("wireplumber")
+        # NixOS wireplumber.extraConfig expects SPA-JSON; ignore legacy Lua scripts.
         if wp := _scan_spa_json_dropins(context, spa_reader, WIREPLUMBER_CONF_DIR):
             mod.wireplumber = PipewireWireplumber(extraConfig=wp)
 

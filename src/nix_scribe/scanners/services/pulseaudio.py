@@ -1,3 +1,11 @@
+"""Scanner for NixOS ``services.pulseaudio`` configuration.
+
+Detects PulseAudio via system-wide or per-user systemd units and handles
+cross-distro 32-bit library layouts. Yields when PipeWire already serves
+system audio so NixOS does not fail on conflicting sound servers, while
+still allowing compositor-only PipeWire to coexist with PulseAudio.
+"""
+
 import logging
 
 from nix_scribe.lib.context import SystemContext
@@ -40,6 +48,7 @@ PULSE_FEDORA_LIB_PAIRS = [
     ),
 ]
 
+# NixOS sets these daemon.config defaults via mkDefault; omit matching values.
 NIXOS_DAEMON_DEFAULTS: dict[str, str] = {
     "flat-volumes": "no",
     "resample-method": "speex-float-5",
@@ -61,6 +70,8 @@ def _detect_pulseaudio_mode(context: SystemContext) -> tuple[bool, bool]:
 
 
 def _detect_support_32bit(context: SystemContext) -> bool:
+    # Fedora splits 64-bit /usr/lib64 and 32-bit /usr/lib; require both paths so
+    # Arch (/usr/lib64 -> lib) and Ubuntu (loader-only /usr/lib64) do not match.
     return any(context.is_file(path) for path in PULSE_32BIT_LIB_PATHS) or (
         context.has_separate_lib64()
         and any(
@@ -88,6 +99,8 @@ def _apply_tcp_args(mod: Pulseaudio, args: dict[str, str]) -> None:
 
 @pulseaudio.scanner()
 def scan(context: SystemContext) -> Pulseaudio | None:
+    # NixOS forbids enabling both PipeWire audio and PulseAudio, whereas
+    # compositor-only PipeWire (no ALSA/Pulse/JACK shim) may coexist.
     if is_pipewire_audio_active(context):
         return None
 
@@ -123,6 +136,7 @@ def scan(context: SystemContext) -> Pulseaudio | None:
     client_conf = conf_reader.read_shadowed_configs(
         [CLIENT_CONF[1]], base_files=[CLIENT_CONF[0]]
     )
+    # NixOS manages PulseAudio via systemd and prepends autospawn=no to client.conf.
     client_conf.pop("autospawn", None)
     if client_conf:
         mod.extraClientConf = format_pulse_conf(client_conf)
