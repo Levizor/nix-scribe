@@ -56,6 +56,13 @@ This document defines the core patterns and standards for `nix-scribe`. Adhere t
 ## Git & Workflow
 - **Commit Messages**: Prefer concise, lowercase messages (e.g., `fix: ...`, `feat: ...`, `docs: ...`, `style: ...`, `refactor: ...`). Focus on the "what" and "why".
 - **Isolated Feature Branches & PRs**: Create separate git branches and PRs for each distinct feature or refactoring. Do not mix unrelated documentation or refactoring into module feature branches.
+- **PR Description Standard**: Keep PR descriptions short and scannable in ~15 seconds. Never include file-by-file change lists (already in GitHub's *Files changed* tab), test function name lists, pasted CLI/`pytest`/`ruff` stdout, or filler/intro paragraphs.
+    - For module PRs, use this structure:
+        1. 1-line summary + `claims` + issue link (`Part of #...` / `Closes #...`).
+        2. **Mapped Options** table (`Option | Source | Notes`).
+        3. **Decisions & Caveats** — only non-obvious trade-offs, omitted options, or guarded NixOS assertions (max 3 bullets; omit section if none).
+        4. **Example Output** — short 5–10 line generated `.nix` snippet.
+        5. 1-line **Checks** summary (`**Checks:** ruff ✓ | pytest (N passed) ✓ | meta ✓ | nix_eval (N passed) ✓`).
 - **Granular File Edits**: ALWAYS use targeted line edit tools (`replace_file_content`) to edit existing files and preserve diff views. NEVER use full-file overwrite tools (`write_to_file`) on existing files.
 - **Tooling**: Always use `ruff check --fix` and `ruff format` before finalizing changes. Run `pytest` inside the devShell to ensure all tests pass.
 - **Proactiveness**: If a bug is found in core libraries (like `ConfigReader`) during module development, fix it at the source rather than working around it in the module.

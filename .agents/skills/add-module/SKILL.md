@@ -66,9 +66,41 @@ nix-scribe ./test-root/<distro> -o /tmp/eval-check --confirm
 nix-scribe-eval /tmp/eval-check
 ```
 
-## Step 5: Handoff Summary
+## Step 5: PR Description & Handoff Summary
 
-Report concisely:
+Keep PR descriptions short and scannable in ~15 seconds. For module PRs, use this template:
+
+````markdown
+Add `<prefix>` module contract and scanner (claims: `<pkg>`). Part of #<issue> / Closes #<issue>
+
+### Mapped Options
+| Option | Source | Notes |
+| --- | --- | --- |
+| `<option>` | `<path or unit>` | `<concise mapping note>` |
+
+### Decisions & Caveats
+- <only non-obvious trade-offs, omitted options, or guarded NixOS assertions; max 3 bullets; omit section if none>
+
+### Example Output
+```nix
+{
+  <prefix> = {
+    enable = true;
+    # 5-10 lines of representative generated Nix
+  };
+}
+```
+
+**Checks:** ruff ✓ | pytest (N passed) ✓ | meta ✓ | nix_eval (N passed) ✓
+````
+
+Never include:
+- File-by-file change lists (already in GitHub's *Files changed* tab)
+- Test function name lists
+- Pasted CLI, `pytest`, or `ruff` stdout
+- Filler or intro paragraphs
+
+For non-PR handoff summaries, report concisely:
 - Contract path, scanner path, and mapped NixOS options
 - Distro paths/units verified (from `nix-scribe-probe`, nixpkgs source, and/or upstream docs)
 - Exact verification results for `ruff`, `pytest`, `pytest -m meta`, and `pytest -m nix_eval`
