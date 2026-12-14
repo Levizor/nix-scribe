@@ -1,3 +1,10 @@
+"""Scan UPower power-management daemon settings from `/etc/UPower/UPower.conf{,.d}`.
+
+Uses `upower.service` unit presence because UPower is D-Bus activated (static unit) on
+Ubuntu, Fedora, and Arch. Rounds fractional thresholds for NixOS's unsigned-int options
+and guards the NixOS `allowRiskyCriticalPowerAction` assertion.
+"""
+
 import logging
 import math
 from typing import Any
@@ -60,6 +67,7 @@ def _parse_uint(key: str, value: Any) -> int | None:
 
 @upower.scanner()
 def scan(context: SystemContext) -> Upower | None:
+    # upower.service is D-Bus activated (static) on most distros, so check presence rather than is_enabled.
     if not context.systemctl.exists(UPOWER_UNIT):
         return None
 
@@ -101,6 +109,7 @@ def scan(context: SystemContext) -> Upower | None:
         if action not in VALID_CRITICAL_POWER_ACTIONS:
             logger.warning("Ignoring invalid CriticalPowerAction value: %r", action)
         elif action != DEFAULT_CRITICAL_POWER_ACTION:
+            # NixOS asserts allowRiskyCriticalPowerAction = true when CriticalPowerAction is Suspend or Ignore.
             if (
                 action in RISKY_CRITICAL_POWER_ACTIONS
                 and mod.allowRiskyCriticalPowerAction is not True

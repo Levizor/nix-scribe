@@ -1,3 +1,9 @@
+"""Scan system timezone and hardware clock mode into NixOS `time`.
+
+Reads `/etc/localtime` symlinks across Ubuntu, Fedora, and Arch with fallback to
+Debian/Ubuntu `/etc/timezone`, and checks `/etc/adjtime` for local-time RTC mode.
+"""
+
 import logging
 
 from nix_scribe.lib.context import SystemContext
@@ -20,6 +26,7 @@ ADJTIME_PATH = "/etc/adjtime"
 
 def _detect_timezone(context: SystemContext) -> str | None:
     if context.is_symlink(LOCALTIME_PATH):
+        # Check the direct link first so zone aliases keep their configured name before following chained symlinks.
         direct_target = context.readlink(LOCALTIME_PATH)
         if direct_target:
             tz = parse_localtime_target(direct_target)

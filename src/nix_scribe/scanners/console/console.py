@@ -1,3 +1,10 @@
+"""Scan virtual console keymap, font, and early initrd setup across distros.
+
+Reads `/etc/vconsole.conf` (Arch/Fedora), Debian/Ubuntu `/etc/default/keyboard` and
+`/etc/default/console-setup`, plus Arch `mkinitcpio` hooks and Debian/Ubuntu
+`initramfs-tools` `KEYMAP` for `console.earlySetup`.
+"""
+
 import logging
 
 from nix_scribe.lib.context import SystemContext
@@ -71,9 +78,11 @@ def _detect_keymap(
     raw_keymap = vconsole.get("KEYMAP")
     if raw_keymap is not None:
         keymap = str(raw_keymap).strip()
+        # "@kernel" is systemd-vconsole-setup's sentinel for keeping the built-in kernel keymap.
         if keymap and keymap != "@kernel":
             return keymap
 
+    # Debian/Ubuntu store console keymaps as XKB layout/variant names that must be translated to kbd keymaps.
     raw_xkb_layout = keyboard.get("XKBLAYOUT")
     if raw_xkb_layout is not None:
         primary = str(raw_xkb_layout).split(",", 1)[0].strip()

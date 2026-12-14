@@ -1,3 +1,10 @@
+"""Scan zram swap configuration from systemd zram-generator or Debian/Ubuntu zram-tools.
+
+Reads shadowed `/etc`, `/usr/local/lib`, and `/usr/lib` `zram-generator.conf{,.d}` files
+(Fedora default, optional on Arch/Ubuntu) first, falling back to `zramswap.service` and
+`/etc/default/zramswap`. Non-swap zram mount sections are ignored.
+"""
+
 import logging
 import re
 
@@ -33,6 +40,7 @@ ZRAM_SECTION_RE = re.compile(r"^zram(\d+)$")
 
 
 def _is_swap_section(section: dict[str, str]) -> bool:
+    # systemd-zram-generator defaults [zramN] sections to swap when fs-type and mount-point are unset.
     fs_type = section.get("fs-type", "").strip().lower()
     mount_point = section.get("mount-point", "").strip()
     if fs_type:
@@ -149,6 +157,7 @@ def _scan_zram_generator(context: SystemContext) -> ZramSwap | None:
     if "writeback-device" in primary:
         device = primary["writeback-device"].strip()
         if device.startswith("/"):
+            # NixOS zramSwap asserts swapDevices <= 1 when writebackDevice is set.
             if len(swap_sections) <= 1:
                 mod.writebackDevice = device
             else:

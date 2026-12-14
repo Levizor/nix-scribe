@@ -1,3 +1,9 @@
+"""Scan persistent kernel sysctl parameters from `/etc/sysctl.conf` and `/etc/sysctl.d`.
+
+Coerces canonical integer strings to ints for NixOS `boot.kernel.sysctl` and omits
+truthy IPv6-disable keys that are owned by `networking.enableIPv6`.
+"""
+
 import re
 
 from nix_scribe.lib.context import SystemContext

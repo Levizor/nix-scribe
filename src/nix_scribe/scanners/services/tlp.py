@@ -1,3 +1,10 @@
+"""Scan TLP power management and `tlp-pd` settings from `/etc/tlp.d` and `/etc/tlp.conf`.
+
+Follows TLP's precedence order (`/etc/tlp.d/*.conf` then `/etc/tlp.conf`) and expands
+`+=` append directives against `/usr/share/tlp/defaults.conf` because NixOS
+`services.tlp.settings` only emits `=` assignments.
+"""
+
 import logging
 import re
 from typing import Any
@@ -79,6 +86,7 @@ def scan(context: SystemContext) -> Tlp | None:
     entries: list[dict[str, str]] = merged.get("entries", [])
 
     defaults: dict[str, str] | None = None
+    # NixOS services.tlp.settings only emits "=" lines, so resolve "+=" appends against vendor defaults here.
     if any(entry["op"] == "+=" for entry in entries) and context.path_exists(
         TLP_DEFAULTS_PATH
     ):

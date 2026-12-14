@@ -117,6 +117,7 @@ def scan(context: SystemContext) -> MyService | None:
   - Keep all string, token, flag, bool, and format parsing in `src/nix_scribe/lib/parsers/` — scanners should only read via `ConfigReader`/`SystemContext` and map parsed data to `NixModule` fields.
   - Aim to keep scanner files short and readable (under ~150 lines where practical); skip low-value exotic options and fragile raw-config text splicing.
 - **Execution phases**: Use `ScannerPhase.EARLY` (10), `ScannerPhase.NORMAL` (50, default), or `ScannerPhase.LATE` (100, aggregators like `environment.system_packages`).
+- **Domain *why* comments (no *what* comments)**: Give every non-trivial scanner a 3–6 line module docstring covering its distro sources (Ubuntu/Fedora/Arch differences) and key NixOS caveats/omissions. Never restate Python syntax or use numbered comments; add crisp 1–2 line inline *why* comments only for non-obvious distro quirks, NixOS assertions/type constraints, or cross-scanner ownership boundaries.
 - **Default-values policy**:
   1. Omit option values that match NixOS's own default.
   2. Emit `enable = false` only when NixOS defaults to `true` and the source system explicitly disabled it.

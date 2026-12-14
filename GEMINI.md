@@ -4,7 +4,12 @@ This document defines the core patterns and standards for `nix-scribe`. Adhere t
 
 ## Implementation Standards
 - **Tone & Language**: Write dead simple, clear developer English. Never use marketing fluff, AI buzzwords, or overly verbose explanations.
-- **Minimal Comments**: Do not write comments for obvious code. Write concise docstrings only for complex functions where the name is not self-explanatory. **Do not use numbers in comments** (e.g. avoid `# 1.`, `# 2.` section headers).
+- **Comments & Domain Context**:
+    - **No *what* comments**: Never restate Python syntax (`# Loop through files`, `# Return None if empty`). **Never use numbers in comments** (e.g. avoid `# 1.`, `# 2.` section headers).
+    - **Yes to *why* comments**: Every non-trivial scanner should have a short module docstring (3–6 lines) summarizing which distro files/units it reads (including Ubuntu/Fedora/Arch differences) plus key NixOS interactions or intentional omissions. Add crisp 1–2 line inline comments wherever a branch encodes a non-obvious domain fact:
+        - Cross-distro quirks (e.g. Arch `/usr/lib64 -> lib` vs Fedora split `lib64`, Ubuntu alternatives paths)
+        - NixOS module assertions, `mkDefault` interactions, or type quirks (e.g. `pkgs.formats.ini` rejecting empty lists, single-device assertions)
+        - Cross-scanner ownership or intentional skips (e.g. `boot.sysctl` skipping `disable_ipv6` owned by `networking`)
 - **Type Safety**: Use type hints for all function signatures and complex variables. Use modern lowercase types for collections (e.g., `list[str]`, `dict[str, Any]`, `tuple[int, ...]`) instead of importing from `typing` (e.g., `List`, `Dict`).
 - **Module & Scanner Pattern**:
     - **Declarative Contract (`NixModule`)**: Defined in `src/nix_scribe/modules/nixos/<category>/<name>.py` by subclassing `NixModule(prefix="<option.prefix>", claims={"<pkg>"})` and declaring options via `option(...)`.

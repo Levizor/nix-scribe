@@ -1,3 +1,10 @@
+"""Scan polkit authorization rules, `polkitd.conf`, and `pkexec` setuid state.
+
+Detects polkit via `polkit.service` unit presence (D-Bus activated across distros),
+D-Bus service files, `/etc/polkit-1/polkitd.conf`, and `/etc/polkit-1/rules.d/*.rules`.
+Also extracts custom `ExecStart` flags from systemd overrides into `extraArgs`.
+"""
+
 import logging
 import shlex
 from typing import Any
@@ -99,6 +106,7 @@ def scan(context: SystemContext) -> Polkit | None:
     admin_rules: list[list[str]] = parsed_rules.get("admin_rules", [])
     extra_rules: list[str] = parsed_rules.get("rules", [])
 
+    # polkit.service is D-Bus activated (static) on Ubuntu, Fedora, and Arch, so check presence instead of is_enabled.
     has_unit = context.systemctl.exists(POLKIT_UNIT)
     has_dbus = any(context.path_exists(p) for p in DBUS_SERVICE_PATHS)
     has_conf = any(context.path_exists(p) for p in POLKITD_CONF_PATHS)
@@ -112,6 +120,7 @@ def scan(context: SystemContext) -> Polkit | None:
     if any(context.is_setuid(p) for p in PKEXEC_PATHS):
         mod.enablePkexecWrapper = True
 
+    # Polkit evaluates addAdminRule callbacks in lexicographic order and applies the first match.
     if admin_rules and admin_rules[0] != DEFAULT_ADMIN_IDENTITIES:
         mod.adminIdentities = admin_rules[0]
 

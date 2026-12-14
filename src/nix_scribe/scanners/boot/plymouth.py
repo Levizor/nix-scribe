@@ -1,3 +1,10 @@
+"""Scan Plymouth boot splash configuration across distros.
+
+Reads `/etc/plymouth/plymouthd.conf`, Debian/Ubuntu `update-alternatives` theme symlinks,
+and Fedora/Arch `/usr/share/plymouth/plymouthd.defaults`. Emits non-default themes as
+comments on `enable` because NixOS requires a matching package in `themePackages`.
+"""
+
 import logging
 import math
 from pathlib import Path
@@ -98,6 +105,7 @@ def scan(context: SystemContext) -> Plymouth | None:
             defaults_daemon = _read_daemon_section(context, DEFAULTS_PATHS)
             theme = defaults_daemon.get("Theme", "").strip()
     if theme and theme != DEFAULT_THEME:
+        # NixOS build fails if boot.plymouth.theme is not provided by boot.plymouth.themePackages.
         mod.enable = nix_annotated(
             True,
             comment=(
@@ -117,6 +125,7 @@ def scan(context: SystemContext) -> Plymouth | None:
     for key, value in daemon.items():
         if key in ("Theme", "ShowDelay"):
             continue
+        # NixOS emits DeviceTimeout=8 by default; skip it to avoid redundant extraConfig.
         if key == "DeviceTimeout" and value.strip() == DEFAULT_DEVICE_TIMEOUT:
             continue
         extra_lines.append(f"{key}={value}")

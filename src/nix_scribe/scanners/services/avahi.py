@@ -1,3 +1,10 @@
+"""Scan Avahi mDNS daemon settings, static service files, and NSS mDNS config.
+
+Checks `avahi-daemon.service` and socket activation (`avahi-daemon.socket`), then reads
+`/etc/avahi/avahi-daemon.conf`, `/etc/avahi/services/*.service`, and `/etc/nsswitch.conf`.
+Coerces booleans, CSV lists, and integers to match NixOS `services.avahi.settings` types.
+"""
+
 import logging
 import os
 from typing import Any
@@ -138,6 +145,7 @@ def _parse_avahi_settings(
                 continue
 
             if section == "wide-area" and key == "enable-wide-area":
+                # NixOS models [wide-area].enable-wide-area as top-level services.avahi.wideArea.
                 parsed_wa = parse_bool(val)
                 if parsed_wa is None:
                     logger.warning(
@@ -152,6 +160,7 @@ def _parse_avahi_settings(
             if key in bool_keys:
                 parsed_bool = parse_bool(val)
                 if parsed_bool is None:
+                    # NixOS declares strict types.bool submodules for these keys; invalid strings fail evaluation.
                     if key in strict_bool_keys:
                         logger.warning(
                             "Ignoring invalid boolean value for %s.%s: %r",

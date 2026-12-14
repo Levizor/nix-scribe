@@ -1,3 +1,10 @@
+"""Scan `systemd-resolved` configuration and DNS delegate drop-ins.
+
+Reads `/etc/systemd/resolved.conf`, `/etc/systemd/resolved.conf.d/*.conf`, and
+`/etc/systemd/dns-delegate.d/*.dns-delegate` when `systemd-resolved.service` is enabled.
+Normalizes list and boolean options while preserving systemd tri-state strings.
+"""
+
 import configparser
 import logging
 import os
@@ -46,9 +53,11 @@ def _normalize_section(
     for key, value in raw.items():
         if key in list_options:
             items = str(value).split()
+            # NixOS unitOption drops empty lists; emit "" so systemd-resolved sees an explicit reset (e.g. FallbackDNS=).
             settings[key] = items if items else ""
         elif key in bool_options:
             parsed = parse_bool(value)
+            # Preserve systemd non-boolean modes like "opportunistic", "allow-downgrade", or "resolve".
             settings[key] = parsed if parsed is not None else value
         else:
             settings[key] = value

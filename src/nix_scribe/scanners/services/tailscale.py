@@ -1,3 +1,10 @@
+"""Scan Tailscale daemon configuration from `tailscaled.service` and env files.
+
+Reads Debian/Ubuntu `/etc/default/tailscaled` and Fedora `/etc/sysconfig/tailscaled`,
+lifting Go-style `FLAGS` and `TS_*` variables into dedicated `services.tailscale`
+options and preserving unrecognized daemon flags in `extraDaemonFlags`.
+"""
+
 import logging
 import shlex
 
@@ -147,6 +154,7 @@ def scan(context: SystemContext) -> Tailscale | None:
             extra_flags,
         ) = _parse_daemon_flags(raw_flags)
 
+    # Upstream tailscaled.service passes $FLAGS after --port=${PORT}, so FLAGS takes precedence.
     if flag_port is not None:
         port = flag_port
 

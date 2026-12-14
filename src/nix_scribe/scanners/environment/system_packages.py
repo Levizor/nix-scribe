@@ -1,3 +1,10 @@
+"""Aggregate unclaimed host packages into `environment.systemPackages` and `packages.log`.
+
+Runs in `ScannerPhase.LATE` after all module scanners have registered their package
+claims so module-managed software is not duplicated. Emits explicit user packages and
+keeps pre-installed distro utilities commented out for manual review.
+"""
+
 import logging
 from typing import Any
 
@@ -132,6 +139,7 @@ def scan(context: SystemContext) -> SystemPackages | None:
             items.append(_format_package_item(pkg))
 
     if preinstalled:
+        # Keep pre-installed distro base utilities commented out so systemPackages stays focused on explicit installs.
         prefix = "\n" if explicit else ""
         items.append(
             InlineComment(
