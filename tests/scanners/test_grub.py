@@ -74,3 +74,45 @@ def test_grub_scanner_bios(tmp_path, monkeypatch):
     assert isinstance(mod, Grub)
     assert mod.enable is True
     assert not mod.efiSupport
+
+
+def test_grub_scanner_non_grub_efi_system(tmp_path):
+    (tmp_path / "sys/firmware/efi").mkdir(parents=True)
+    (tmp_path / "boot/efi/EFI/limine").mkdir(parents=True)
+    (tmp_path / "boot/efi/EFI/limine/BOOTX64.EFI").touch()
+    (tmp_path / "boot/EFI/systemd").mkdir(parents=True)
+    (tmp_path / "boot/EFI/systemd/systemd-bootx64.efi").touch()
+    (tmp_path / "boot/grub").mkdir(parents=True)
+    (tmp_path / "etc/default").mkdir(parents=True)
+    (tmp_path / "etc/default/grub").write_text(MOCK_GRUB_DEFAULT)
+    (tmp_path / "usr/bin").mkdir(parents=True)
+    (tmp_path / "usr/bin/grub-install").touch()
+    (tmp_path / "usr/bin/grub-mkconfig").touch()
+
+    context = SystemContext(tmp_path)
+    assert grub.scan(context) is None
+
+
+def test_grub_scanner_grub2_config(tmp_path):
+    (tmp_path / "boot/grub2").mkdir(parents=True)
+    (tmp_path / "boot/grub2/grub.cfg").touch()
+
+    context = SystemContext(tmp_path)
+    mod = grub.scan(context)
+
+    assert isinstance(mod, Grub)
+    assert mod.enable is True
+    assert not mod.efiSupport
+
+
+def test_grub_scanner_efi_binary_only(tmp_path):
+    (tmp_path / "sys/firmware/efi").mkdir(parents=True)
+    (tmp_path / "boot/efi/EFI/arch").mkdir(parents=True)
+    (tmp_path / "boot/efi/EFI/arch/grubx64.efi").touch()
+
+    context = SystemContext(tmp_path)
+    mod = grub.scan(context)
+
+    assert isinstance(mod, Grub)
+    assert mod.enable is True
+    assert mod.efiSupport is True

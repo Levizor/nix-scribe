@@ -1,11 +1,11 @@
-from nix_scribe.export import nix_raw
+from nix_scribe.export import NixRenderer, nix_annotated, nix_raw
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.modules.nixos.users.users import Users
-from nix_scribe.scanners.users.users import users_module
+from nix_scribe.scanners.users.users import SHADOW_HASH_WARNING, users_module
 
 MOCK_PASSWD = """root:x:0:0:root:/root:/bin/bash
 alice:x:1000:1000:Alice,,,:/home/alice:/bin/bash
-bob:x:1001:1001:Bob,,,:/home/bob:/usr/bin/zsh
+bob:x:1001:1001::/home/bob:/usr/bin/zsh
 nixbld1:x:30001:30000:Nix build user 1,,,:/var/empty:/run/current-system/sw/bin/nologin
 """
 
@@ -45,11 +45,13 @@ def test_users_scanner(tmp_path):
     alice = mod.users["alice"]
     assert alice.isNormalUser is True
     assert alice.uid == 1000
+    assert alice.description == "Alice"
     assert alice.group == "alice"
     assert "wheel" in alice.extraGroups
-    assert alice.hashedPassword == "$6$hash"
+    assert alice.hashedPassword == nix_annotated("$6$hash", comment=SHADOW_HASH_WARNING)
 
     bob = mod.users["bob"]
+    assert bob.description is None
     assert bob.shell == nix_raw("pkgs.zsh")
     assert bob.hashedPassword is None
 
@@ -57,4 +59,14 @@ def test_users_scanner(tmp_path):
     assert "pkgs" in cfg.all_arguments()
     assert cfg.get(("users", "users", "alice", "isNormalUser")).value is True
     assert cfg.get(("users", "users", "alice", "uid")).value == 1000
+    assert cfg.get(("users", "users", "alice", "description")).value == "Alice"
     assert cfg.get(("users", "users", "alice", "extraGroups")).value == ["wheel"]
+    hashed_pw_rec = cfg.get(("users", "users", "alice", "hashedPassword"))
+    assert hashed_pw_rec is not None
+    assert hashed_pw_rec.value == "$6$hash"
+    assert hashed_pw_rec.comment == SHADOW_HASH_WARNING
+    assert ("users", "users", "bob", "description") not in cfg
+
+    rendered = NixRenderer().render_configuration(cfg)
+    assert f"# {SHADOW_HASH_WARNING}" in rendered
+    assert 'hashedPassword = "$6$hash";' in rendered
