@@ -45,14 +45,51 @@ def test_ssh_client_enabled_with_config_dir(tmp_path):
     assert cfg.get(("programs", "ssh", "startAgent")).value is True
 
 
-def test_ssh_client_enabled_via_binary(tmp_path):
+def test_ssh_client_binary_only_returns_none(tmp_path):
     bin_dir = tmp_path / "usr" / "bin"
     bin_dir.mkdir(parents=True)
     ssh_bin = bin_dir / "ssh"
     ssh_bin.touch(mode=0o755)
 
     ctx = SystemContext(root=tmp_path)
+    assert scan_ssh(ctx) is None
+
+
+def test_ssh_client_stock_defaults_return_none(tmp_path):
+    ssh_dir = tmp_path / "etc" / "ssh"
+    ssh_dir.mkdir(parents=True)
+    (ssh_dir / "ssh_config").write_text(
+        "Include /etc/ssh/ssh_config.d/*.conf\n"
+        "Include /nix/store/abc-ssh/ssh_config\n"
+        "Host *\n"
+        "    ForwardX11 no\n"
+        "    GlobalKnownHostsFile /etc/ssh/ssh_known_hosts\n"
+    )
+
+    ctx = SystemContext(root=tmp_path)
+    assert scan_ssh(ctx) is None
+
+
+def test_ssh_client_filters_includes_and_defaults_keeps_custom(tmp_path):
+    ssh_dir = tmp_path / "etc" / "ssh"
+    ssh_dir.mkdir(parents=True)
+    (ssh_dir / "ssh_config").write_text(
+        "Include /etc/ssh/ssh_config.d/*.conf\n"
+        "Host *\n"
+        "    ForwardX11 no\n"
+        "    GlobalKnownHostsFile /etc/ssh/ssh_known_hosts\n"
+        "    SendEnv LANG LC_*\n"
+    )
+
+    ctx = SystemContext(root=tmp_path)
     mod = scan_ssh(ctx)
 
     assert isinstance(mod, Ssh)
-    assert mod.resolve_claims() == {"openssh"}
+    assert mod.forwardX11 is None
+    assert mod.extraConfig == "Host *\nSendEnv LANG LC_*"
+
+    cfg = mod.to_config(source="programs.ssh")
+    assert cfg.get(("programs", "ssh", "forwardX11")) is None
+    assert (
+        cfg.get(("programs", "ssh", "extraConfig")).value == "Host *\nSendEnv LANG LC_*"
+    )
