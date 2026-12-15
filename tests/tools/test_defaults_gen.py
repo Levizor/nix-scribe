@@ -11,7 +11,8 @@ from nix_scribe.tools.defaults import cli as defaults_cli, extract
 from nix_scribe.tools.defaults.cli import app
 from nix_scribe.tools.defaults.extract import (
     DEFAULT_OUTPUT_PATH,
-    build_defaults_expression,
+    EXTRACT_NIX_PATH,
+    build_defaults_spec,
     collect_contract_option_paths,
     diff_defaults,
     extract_nixos_defaults,
@@ -66,7 +67,7 @@ def test_is_valid_primitive_and_flatten_default_entries() -> None:
     assert list(flattened.keys()) == sorted(flattened.keys())
 
 
-def test_collect_contract_option_paths_and_build_expression(tmp_path: Path) -> None:
+def test_collect_contract_option_paths_and_build_spec() -> None:
     concrete, wildcards = collect_contract_option_paths()
     assert ("console", "keyMap") in concrete
     assert ("services", "journald", "settings", "Journal") in concrete
@@ -74,21 +75,15 @@ def test_collect_contract_option_paths_and_build_expression(tmp_path: Path) -> N
     assert all("*" not in p and "<name>" not in p for p in concrete)
     assert all("<name>" in p and "*" not in p for p in wildcards)
 
-    fake_nixpkgs = tmp_path / "nixpkgs"
-    eval_cfg = fake_nixpkgs / "nixos" / "lib" / "eval-config.nix"
-    eval_cfg.parent.mkdir(parents=True)
-    eval_cfg.write_text("{ ... }: {}\n", encoding="utf-8")
-
-    expr = build_defaults_expression(
+    spec = build_defaults_spec(
         [("console", "keyMap")],
         [("users", "users", "<name>", "description")],
-        nixpkgs_path=fake_nixpkgs,
     )
-    assert "eval-config.nix" in expr
-    assert "modules = [];" in expr
-    assert "getSubOptions []" in expr
-    assert '"console.keyMap"' in expr
-    assert '"users.users.<name>.description"' in expr
+    assert spec == {
+        "concrete": [["console", "keyMap"]],
+        "wildcard": [["users", "users", "<name>", "description"]],
+    }
+    assert EXTRACT_NIX_PATH.is_file()
 
 
 def test_extract_nixos_defaults_mocked(
@@ -104,27 +99,55 @@ def test_extract_nixos_defaults_mocked(
         "services.logind.settings.Login": {"KillUserProcesses": False},
         "bad.store": "/nix/store/abc-foo",
     }
-    monkeypatch.setattr(
-        extract,
-        "run_nix_instantiate_json",
-        lambda _expr: subprocess.CompletedProcess(
+    captured_call: dict[str, object] = {}
+
+    def fake_eval(
+        expr: str | None = None,
+        *,
+        file: Path | None = None,
+        args: dict[str, str] | None = None,
+        argstrs: dict[str, str] | None = None,
+        json_output: bool = False,
+    ) -> subprocess.CompletedProcess[str]:
+        captured_call["expr"] = expr
+        captured_call["file"] = file
+        captured_call["args"] = args
+        captured_call["argstrs"] = argstrs
+        captured_call["json_output"] = json_output
+        assert argstrs is not None
+        spec_data = json.loads(Path(argstrs["specFile"]).read_text(encoding="utf-8"))
+        captured_call["spec"] = spec_data
+        return subprocess.CompletedProcess(
             args=["nix-instantiate"],
             returncode=0,
             stdout=json.dumps(payload),
             stderr="",
-        ),
-    )
+        )
+
+    monkeypatch.setattr(extract, "run_nix_instantiate_eval", fake_eval)
 
     result = extract_nixos_defaults(fake_nixpkgs)
     assert result == {
         "console.keyMap": "us",
         "services.logind.settings.Login.KillUserProcesses": False,
     }
+    assert captured_call["expr"] is None
+    assert captured_call["file"] == EXTRACT_NIX_PATH
+    assert captured_call["args"] == {"maxDepth": "4"}
+    assert captured_call["json_output"] is True
+    assert isinstance(captured_call["argstrs"], dict)
+    assert captured_call["argstrs"]["nixpkgs"] == str(fake_nixpkgs.resolve())
+    assert captured_call["argstrs"]["system"] == "x86_64-linux"
+    assert isinstance(captured_call["spec"], dict)
+    assert ["console", "keyMap"] in captured_call["spec"]["concrete"]
+    assert ["users", "users", "<name>", "description"] in captured_call["spec"][
+        "wildcard"
+    ]
 
     monkeypatch.setattr(
         extract,
-        "run_nix_instantiate_json",
-        lambda _expr: subprocess.CompletedProcess(
+        "run_nix_instantiate_eval",
+        lambda *_args, **_kwargs: subprocess.CompletedProcess(
             args=["nix-instantiate"],
             returncode=1,
             stdout="",

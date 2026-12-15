@@ -1,27 +1,42 @@
 """Offline extractor for NixOS default option values from pinned nixpkgs.
 
-Evaluates `eval-config.nix` with an empty module list against all option paths
-declared by `nix_scribe.modules.nixos` contracts, sanitizing out derivations,
-functions, paths, store references, nulls, and empty collections.
+Evaluates `extract.nix` against `eval-config.nix` with an empty module list for
+all option paths declared by `nix_scribe.modules.nixos` contracts, sanitizing
+out derivations, functions, paths, store references, nulls, and empty
+collections.
+
+Why this uses `nix-instantiate` against `eval-config.nix` instead of
+`options.json`:
+- `options.json` only inspects `options = { ... }` declarations and misses
+  defaults defined in `config = { ... }` (e.g. `journald.nix`'s
+  `Audit = lib.mkOptionDefault "keep"`) as well as sub-option defaults inside
+  freeform submodules (e.g. `logind.nix`'s
+  `settings.Login.KillUserProcesses = false`).
+- `options.json` stores defaults as raw Nix expression text rather than typed
+  JSON values.
+- Evaluating `eval-config.nix` runs dev-only against the pinned
+  `$NIX_SCRIBE_NIXPKGS_PATH` offline and emits typed JSON natively; end users
+  of `nix-scribe` never invoke Nix and only read the bundled
+  `nixos_defaults.json`.
 """
 
 from __future__ import annotations
 
 import json
-import subprocess
+import tempfile
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from nix_scribe.export import escape_nix_string
 from nix_scribe.export.ir import OptionPath, _values_equal
 from nix_scribe.lib.introspection import discover_contracts, inspect_contract
 from nix_scribe.tools.eval.nix_expr import (
     DEFAULT_SYSTEM,
-    find_nix_instantiate,
     resolve_nixpkgs_path,
+    run_nix_instantiate_eval,
 )
 
+EXTRACT_NIX_PATH = Path(__file__).resolve().with_name("extract.nix")
 DEFAULT_OUTPUT_PATH = (
     Path(__file__).resolve().parents[2] / "data" / "nixos_defaults.json"
 )
@@ -93,166 +108,43 @@ def flatten_default_entries(
     return {k: flattened[k] for k in sorted(flattened)}
 
 
-def _nix_path_entry(path: OptionPath) -> str:
-    key = escape_nix_string(".".join(path))
-    segs = " ".join(escape_nix_string(seg) for seg in path)
-    return f"{{ key = {key}; segs = [ {segs} ]; }}"
-
-
-def build_defaults_expression(
+def build_defaults_spec(
     concrete_paths: Sequence[OptionPath],
     wildcard_paths: Sequence[OptionPath],
-    *,
-    nixpkgs_path: Path,
-    system: str = DEFAULT_SYSTEM,
-    max_depth: int = MAX_ATTRSET_DEPTH,
-) -> str:
-    """Builds a Nix expression extracting JSON-safe defaults for concrete and wildcard paths."""
-    eval_config_nix = escape_nix_string(
-        str(nixpkgs_path / "nixos" / "lib" / "eval-config.nix")
-    )
-    sys_str = escape_nix_string(system)
-    concrete_lit = "[ " + " ".join(_nix_path_entry(p) for p in concrete_paths) + " ]"
-    wildcard_lit = "[ " + " ".join(_nix_path_entry(p) for p in wildcard_paths) + " ]"
-
-    return f"""
-let
-  eval = import {eval_config_nix} {{
-    system = {sys_str};
-    modules = [];
-  }};
-  lib = eval.pkgs.lib;
-
-  sanitizePrim = raw:
-    let
-      attempt = builtins.tryEval raw;
-      v = attempt.value;
-    in
-      if !attempt.success || v == null then null
-      else if builtins.isBool v || builtins.isInt v || builtins.isFloat v then v
-      else if builtins.isString v then
-        let
-          s = builtins.tryEval (builtins.unsafeDiscardStringContext v);
-        in
-          if !s.success || lib.hasInfix {escape_nix_string(STORE_PREFIX)} s.value then null
-          else s.value
-      else null;
-
-  sanitize = depth: raw:
-    let
-      attempt = builtins.tryEval raw;
-      v = attempt.value;
-    in
-      if !attempt.success || v == null then null
-      else if builtins.isBool v || builtins.isInt v || builtins.isFloat v || builtins.isString v then
-        sanitizePrim v
-      else if builtins.isFunction v || builtins.isPath v then
-        null
-      else if builtins.isList v then
-        if v == [] then null
-        else
-          let
-            items = map sanitizePrim v;
-          in
-            if builtins.all (x: x != null) items then items else null
-      else if builtins.isAttrs v then
-        if depth <= 0 then null
-        else
-          let
-            isDrv = builtins.tryEval (lib.isDerivation v);
-          in
-            if !isDrv.success || isDrv.value then null
-            else
-              let
-                names = builtins.tryEval (builtins.attrNames v);
-              in
-                if !names.success || names.value == [] then null
-                else
-                  let
-                    entries = builtins.foldl' (acc: k:
-                      let
-                        child = builtins.tryEval (sanitize (depth - 1) v.${{k}});
-                      in
-                        if child.success && child.value != null then
-                          acc // {{ ${{k}} = child.value; }}
-                        else
-                          acc
-                    ) {{}} names.value;
-                  in
-                    if entries == {{}} then null else entries
-      else null;
-
-  resolveConcrete = segs:
-    let
-      found = builtins.tryEval (lib.attrByPath segs null eval.config);
-    in
-      if found.success then sanitize {max_depth} found.value else null;
-
-  resolveWildcard = opts: segs:
-    if segs == [] then
-      let
-        hasDef = builtins.tryEval (builtins.isAttrs opts && builtins.hasAttr "default" opts);
-      in
-        if hasDef.success && hasDef.value then sanitize {max_depth} opts.default
-        else null
-    else
-      let
-        head = builtins.head segs;
-        tail = builtins.tail segs;
-      in
-        if head == "<name>" then
-          let
-            sub = builtins.tryEval (opts.type.getSubOptions []);
-          in
-            if sub.success then resolveWildcard sub.value tail else null
-        else
-          let
-            hasNext = builtins.tryEval (builtins.isAttrs opts && builtins.hasAttr head opts);
-          in
-            if hasNext.success && hasNext.value then resolveWildcard opts.${{head}} tail
-            else null;
-
-  collectEntries = resolver: entries:
-    builtins.foldl' (acc: entry:
-      let
-        val = resolver entry.segs;
-      in
-        if val != null then acc // {{ ${{entry.key}} = val; }} else acc
-    ) {{}} entries;
-
-  concreteResults = collectEntries resolveConcrete {concrete_lit};
-  wildcardResults = collectEntries (resolveWildcard eval.options) {wildcard_lit};
-in
-  concreteResults // wildcardResults
-""".strip()
-
-
-def run_nix_instantiate_json(expr: str) -> subprocess.CompletedProcess[str]:
-    """Runs nix-instantiate --eval --strict --json on a Nix expression."""
-    nix_bin = find_nix_instantiate()
-    return subprocess.run(
-        [nix_bin, "--eval", "--strict", "--json", "--expr", expr],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+) -> dict[str, list[list[str]]]:
+    """Builds the JSON spec payload consumed by extract.nix."""
+    return {
+        "concrete": [list(path) for path in concrete_paths],
+        "wildcard": [list(path) for path in wildcard_paths],
+    }
 
 
 def extract_nixos_defaults(
     nixpkgs_path: Path | None = None,
     *,
     system: str = DEFAULT_SYSTEM,
+    max_depth: int = MAX_ATTRSET_DEPTH,
 ) -> dict[str, Any]:
     """Extracts and flattens NixOS default values for all declared nix-scribe contracts."""
     resolved_nixpkgs = resolve_nixpkgs_path(nixpkgs_path)
     concrete_paths, wildcard_paths = collect_contract_option_paths()
-    expr = build_defaults_expression(
-        concrete_paths,
-        wildcard_paths,
-        nixpkgs_path=resolved_nixpkgs,
-        system=system,
-    )
-    proc = run_nix_instantiate_json(expr)
+    spec = build_defaults_spec(concrete_paths, wildcard_paths)
+
+    # Pass option paths via a temp JSON file rather than --argstr so extraction
+    # stays clear of OS argv length limits as contracts grow.
+    with tempfile.TemporaryDirectory(prefix="nix-scribe-defaults-") as tmp_dir:
+        spec_file = Path(tmp_dir) / "spec.json"
+        spec_file.write_text(json.dumps(spec), encoding="utf-8")
+        proc = run_nix_instantiate_eval(
+            file=EXTRACT_NIX_PATH,
+            args={"maxDepth": str(max_depth)},
+            argstrs={
+                "nixpkgs": str(resolved_nixpkgs),
+                "system": system,
+                "specFile": str(spec_file),
+            },
+            json_output=True,
+        )
     if proc.returncode != 0:
         detail = proc.stderr.strip() or proc.stdout.strip()
         raise RuntimeError(
@@ -264,7 +156,7 @@ def extract_nixos_defaults(
         raise RuntimeError(
             "Expected JSON object from nix-instantiate defaults extraction"
         )
-    return flatten_default_entries(raw)
+    return flatten_default_entries(raw, max_depth=max_depth)
 
 
 def format_defaults_json(defaults: Mapping[str, Any]) -> str:

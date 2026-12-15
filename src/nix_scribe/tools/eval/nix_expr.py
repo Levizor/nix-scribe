@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from nix_scribe.export import escape_nix_string
@@ -195,11 +195,36 @@ def run_nix_instantiate_parse(
     )
 
 
-def run_nix_instantiate_eval(expr: str) -> subprocess.CompletedProcess[str]:
-    """Runs nix-instantiate --eval --strict on a Nix expression."""
+def run_nix_instantiate_eval(
+    expr: str | None = None,
+    *,
+    file: Path | None = None,
+    args: Mapping[str, str] | None = None,
+    argstrs: Mapping[str, str] | None = None,
+    json_output: bool = False,
+) -> subprocess.CompletedProcess[str]:
+    """Runs nix-instantiate --eval --strict on a Nix expression or .nix file."""
+    if (expr is None) == (file is None):
+        raise ValueError("Specify exactly one of 'expr' or 'file'")
+
     nix_bin = find_nix_instantiate()
+    cmd = [nix_bin, "--eval", "--strict"]
+    if json_output:
+        cmd.append("--json")
+    if args:
+        for name, value in args.items():
+            cmd.extend(["--arg", name, value])
+    if argstrs:
+        for name, value in argstrs.items():
+            cmd.extend(["--argstr", name, value])
+    if expr is not None:
+        cmd.extend(["--expr", expr])
+    else:
+        assert file is not None
+        cmd.append(str(file))
+
     return subprocess.run(
-        [nix_bin, "--eval", "--strict", "--expr", expr],
+        cmd,
         capture_output=True,
         text=True,
         check=False,

@@ -18,6 +18,7 @@ from nix_scribe.tools.eval.nix_expr import (
     build_eval_expression,
     normalize_option_paths,
     resolve_nixpkgs_path,
+    run_nix_instantiate_eval,
 )
 from nix_scribe.tools.eval.verifier import (
     check_nix_syntax,
@@ -72,6 +73,58 @@ def test_resolve_nixpkgs_path_precedence_and_errors(
     )
     with pytest.raises(RuntimeError, match="Could not locate nixpkgs"):
         resolve_nixpkgs_path()
+
+
+def test_run_nix_instantiate_eval_command_construction(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        nix_expr, "find_nix_instantiate", lambda: "/usr/bin/nix-instantiate"
+    )
+    recorded_cmds: list[list[str]] = []
+
+    def fake_run(cmd: list[str], **_kwargs: Any) -> subprocess.CompletedProcess[str]:
+        recorded_cmds.append(cmd)
+        return subprocess.CompletedProcess(
+            args=cmd, returncode=0, stdout="true\n", stderr=""
+        )
+
+    monkeypatch.setattr(nix_expr.subprocess, "run", fake_run)
+
+    run_nix_instantiate_eval("1 + 1")
+    assert recorded_cmds[-1] == [
+        "/usr/bin/nix-instantiate",
+        "--eval",
+        "--strict",
+        "--expr",
+        "1 + 1",
+    ]
+
+    nix_file = tmp_path / "extract.nix"
+    run_nix_instantiate_eval(
+        file=nix_file,
+        args={"maxDepth": "4"},
+        argstrs={"system": "x86_64-linux"},
+        json_output=True,
+    )
+    assert recorded_cmds[-1] == [
+        "/usr/bin/nix-instantiate",
+        "--eval",
+        "--strict",
+        "--json",
+        "--arg",
+        "maxDepth",
+        "4",
+        "--argstr",
+        "system",
+        "x86_64-linux",
+        str(nix_file),
+    ]
+
+    with pytest.raises(ValueError, match="exactly one"):
+        run_nix_instantiate_eval()
+    with pytest.raises(ValueError, match="exactly one"):
+        run_nix_instantiate_eval("true", file=nix_file)
 
 
 def test_normalize_option_paths_and_build_eval_expression(tmp_path: Path) -> None:
