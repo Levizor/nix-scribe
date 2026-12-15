@@ -1,4 +1,8 @@
-from nix_scribe.lib.parsers.sudoers import parse_sudoers
+from nix_scribe.lib.parsers.sudoers import (
+    SudoersRule,
+    parse_sudoers,
+    parse_sudoers_rule,
+)
 
 
 def test_parse_sudoers_empty():
@@ -50,3 +54,64 @@ def test_parse_sudoers_custom_rules():
         result["raw_lines"][1]
         == "alice ALL=(ALL) NOPASSWD: /usr/bin/systemctl restart nginx"
     )
+
+
+def test_parse_sudoers_rule_tags_and_variants():
+    assert parse_sudoers_rule("%wheel ALL=(ALL:ALL) NOPASSWD: ALL") == SudoersRule(
+        principal="%wheel",
+        host="ALL",
+        runas="ALL:ALL",
+        tags=("NOPASSWD",),
+        command="ALL",
+    )
+    assert parse_sudoers_rule(
+        "%wheel  ALL=(ALL:ALL)    NOPASSWD:SETENV: ALL"
+    ) == SudoersRule(
+        principal="%wheel",
+        host="ALL",
+        runas="ALL:ALL",
+        tags=("NOPASSWD", "SETENV"),
+        command="ALL",
+    )
+    assert parse_sudoers_rule(
+        "%wheel ALL=(ALL:ALL) SETENV:NOPASSWD: ALL"
+    ) == SudoersRule(
+        principal="%wheel",
+        host="ALL",
+        runas="ALL:ALL",
+        tags=("SETENV", "NOPASSWD"),
+        command="ALL",
+    )
+    assert parse_sudoers_rule(
+        "%wheel ALL=(ALL:ALL) NOPASSWD: SETENV: ALL"
+    ) == SudoersRule(
+        principal="%wheel",
+        host="ALL",
+        runas="ALL:ALL",
+        tags=("NOPASSWD", "SETENV"),
+        command="ALL",
+    )
+    assert parse_sudoers_rule(
+        "alice ALL=(ALL) NOPASSWD: /usr/bin/systemctl restart nginx"
+    ) == SudoersRule(
+        principal="alice",
+        host="ALL",
+        runas="ALL",
+        tags=("NOPASSWD",),
+        command="/usr/bin/systemctl restart nginx",
+    )
+    assert parse_sudoers_rule("root ALL=(ALL:ALL) ALL") == SudoersRule(
+        principal="root",
+        host="ALL",
+        runas="ALL:ALL",
+        tags=(),
+        command="ALL",
+    )
+
+
+def test_parse_sudoers_rule_non_rules():
+    assert parse_sudoers_rule("") is None
+    assert parse_sudoers_rule("# %wheel ALL=(ALL:ALL) NOPASSWD: ALL") is None
+    assert parse_sudoers_rule("Defaults env_reset") is None
+    assert parse_sudoers_rule('Defaults secure_path="/usr/bin:/bin"') is None
+    assert parse_sudoers_rule("User_Alias ADMINS = alice, bob") is None

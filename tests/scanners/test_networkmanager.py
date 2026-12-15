@@ -14,7 +14,7 @@ plugins=keyfile,ifcfg-rh
 wifi.powersave=2
 
 [device]
-wifi.scan-rand-mac-address=yes
+wifi.scan-rand-mac-address=no
 wifi.backend=iwd
 """
 
@@ -59,7 +59,7 @@ def test_networkmanager_scanner(nm_test_root, monkeypatch):
     assert mod.dhcp is None
     assert mod.wifi is not None
     assert mod.wifi.powersave is False
-    assert mod.wifi.scanRandMacAddress is True
+    assert mod.wifi.scanRandMacAddress is False
     assert mod.wifi.backend == "iwd"
     assert mod.settings["main"]["plugins"] == "keyfile,ifcfg-rh"
     assert mod.settings["main"]["dhcp"] == "dhclient"
@@ -71,7 +71,7 @@ def test_networkmanager_scanner(nm_test_root, monkeypatch):
     assert cfg.get(("networking", "networkmanager", "wifi", "powersave")).value is False
     assert (
         cfg.get(("networking", "networkmanager", "wifi", "scanRandMacAddress")).value
-        is True
+        is False
     )
     assert cfg.get(("networking", "networkmanager", "wifi", "backend")).value == "iwd"
 
@@ -94,3 +94,77 @@ def test_networkmanager_scanner_unknown_enums(tmp_path, monkeypatch):
     assert mod.wifi is None
     assert mod.settings["main"]["dhcp"] == "dhclient"
     assert mod.settings["connection"]["wifi.powersave"] == 0
+
+
+def _enable_networkmanager_unit(root):
+    unit_dir = root / "usr/lib/systemd/system"
+    wants_dir = root / "etc/systemd/system/multi-user.target.wants"
+    unit_dir.mkdir(parents=True, exist_ok=True)
+    wants_dir.mkdir(parents=True, exist_ok=True)
+    unit_file = unit_dir / "NetworkManager.service"
+    unit_file.write_text("[Unit]\nDescription=Network Manager\n")
+    (wants_dir / "NetworkManager.service").symlink_to(
+        "/usr/lib/systemd/system/NetworkManager.service"
+    )
+
+
+def test_networkmanager_omits_defaults_and_managed_keys(tmp_path):
+    _enable_networkmanager_unit(tmp_path)
+    nm_dir = tmp_path / "etc/NetworkManager"
+    nm_dir.mkdir(parents=True)
+    (nm_dir / "NetworkManager.conf").write_text(
+        "[main]\n"
+        "dns=default\n"
+        "dhcp=internal\n"
+        "plugins=keyfile\n"
+        "rc-manager=unmanaged\n"
+        "\n"
+        "[keyfile]\n"
+        "path=/etc/NetworkManager/system-connections\n"
+        "unmanaged-devices=null\n"
+        "\n"
+        "[device]\n"
+        "wifi.backend=wpa_supplicant\n"
+        "wifi.scan-rand-mac-address=yes\n"
+    )
+
+    mod = networkmanager.scan(SystemContext(tmp_path))
+    assert isinstance(mod, NetworkManager)
+    assert mod.enable is True
+    assert mod.dns is None
+    assert mod.dhcp is None
+    assert mod.wifi is None
+    assert not mod.settings
+
+    cfg = mod.to_config()
+    assert cfg.get(("networking", "networkmanager", "enable")).value is True
+    assert ("networking", "networkmanager", "dns") not in cfg
+    assert ("networking", "networkmanager", "dhcp") not in cfg
+    assert ("networking", "networkmanager", "wifi") not in cfg
+    assert ("networking", "networkmanager", "settings") not in cfg
+
+
+def test_networkmanager_skips_empty_unmanaged_and_preserves_custom_keyfile(tmp_path):
+    _enable_networkmanager_unit(tmp_path)
+    nm_dir = tmp_path / "etc/NetworkManager"
+    nm_dir.mkdir(parents=True)
+    (nm_dir / "NetworkManager.conf").write_text(
+        "[keyfile]\n"
+        "path=/var/lib/NetworkManager/system-connections\n"
+        "unmanaged-devices=\n"
+    )
+
+    mod = networkmanager.scan(SystemContext(tmp_path))
+    assert isinstance(mod, NetworkManager)
+    assert mod.settings == {
+        "keyfile": {"path": "/var/lib/NetworkManager/system-connections"}
+    }
+
+    (nm_dir / "NetworkManager.conf").write_text(
+        "[keyfile]\n"
+        "path=/etc/NetworkManager/system-connections\n"
+        "unmanaged-devices=interface-name:eth0\n"
+    )
+    mod2 = networkmanager.scan(SystemContext(tmp_path))
+    assert isinstance(mod2, NetworkManager)
+    assert mod2.settings == {"keyfile": {"unmanaged-devices": "interface-name:eth0"}}
