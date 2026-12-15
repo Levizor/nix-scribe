@@ -168,9 +168,12 @@ def print_summary(
     grid.add_row("Modules:", build_modules_tree(configured))
 
     if skipped:
-        grid.add_row(
-            "", f"[dim]{len(skipped)} skipped (no configuration detected)[/dim]"
+        reason = (
+            "no non-default configuration"
+            if omitted_defaults > 0
+            else "no configuration detected"
         )
+        grid.add_row("", f"[dim]{len(skipped)} skipped ({reason})[/dim]")
 
     if omitted_defaults:
         noun = "option" if omitted_defaults == 1 else "options"

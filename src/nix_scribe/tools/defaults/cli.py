@@ -71,6 +71,13 @@ def main(
             )
             raise typer.Exit(code=1) from None
 
+        if not isinstance(existing, dict):
+            typer.echo(
+                f"Existing defaults file must contain a JSON object: {output}",
+                err=True,
+            )
+            raise typer.Exit(code=1)
+
         added, removed, changed = diff_defaults(generated, existing)
         if added or removed or changed:
             typer.echo(f"Defaults file is out of sync with nixpkgs: {output}", err=True)

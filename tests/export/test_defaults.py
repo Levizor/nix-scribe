@@ -23,6 +23,7 @@ from nix_scribe.export import (
 )
 from nix_scribe.export.defaults import DEFAULT_COMMENT
 from nix_scribe.lib.asset import Asset
+from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.nix_module import NixModule, option
 from nix_scribe.lib.registry import Scanner
 from nix_scribe.nixscribe import NixScribe
@@ -34,10 +35,25 @@ def test_load_nixos_defaults_bundled_and_custom(tmp_path: Path) -> None:
     bundled = load_nixos_defaults()
     assert isinstance(bundled, dict)
     assert bundled["console.keyMap"] == "us"
-    assert bundled["services.journald.settings.Journal.Audit"] == "keep"
+    assert bundled["services.printing.allowFrom"] == ["localhost"]
     assert bundled["services.logind.settings.Login.KillUserProcesses"] is False
     assert bundled["services.tailscale.port"] == 41641
-    assert bundled["users.users.<name>.description"] == ""
+    assert bundled["hardware.bluetooth.powerOnBoot"] is True
+    assert bundled["programs.ssh.forwardX11"] is False
+    assert bundled["security.sudo.wheelNeedsPassword"] is True
+    assert bundled["boot.plymouth.showDelay"] == 0
+    assert (
+        bundled['services.udisks2.settings."udisks2.conf".defaults.encryption']
+        == "luks2"
+    )
+    # Conditional, cross-module, and dynamic <name> entries must be excluded
+    assert "users.users.<name>.home" not in bundled
+    assert "users.users.<name>.group" not in bundled
+    assert "environment.variables.LANG" not in bundled
+    assert "environment.variables.EDITOR" not in bundled
+    assert 'networking.hosts."127.0.0.2"' not in bundled
+    assert "services.avahi.settings.server.host-name" not in bundled
+    assert not any("<name>" in k for k in bundled)
     assert not any(
         "/nix/store/" in str(k) or "/nix/store/" in str(v) for k, v in bundled.items()
     )
@@ -56,28 +72,24 @@ def test_load_nixos_defaults_bundled_and_custom(tmp_path: Path) -> None:
         load_nixos_defaults(bad_file)
 
 
-def test_match_default_exact_and_wildcards() -> None:
+def test_match_default_exact_and_dotted_segments() -> None:
     defaults = {
         "console.keyMap": "us",
-        "users.users.<name>.description": "",
-        "services.udisks2.settings.udisks2.conf.defaults.encryption": "luks2",
-        "services.nested.<name>.items.<name>.enabled": False,
-        "services.foo.<name>.a.b": "val",
+        'services.udisks2.settings."udisks2.conf".defaults.encryption': "luks2",
+        'a."b.c"': "quoted",
+        "a.b.c": "split",
     }
 
     assert match_default(("console", "keyMap"), defaults) == (True, "us")
-    assert match_default(("users", "users", "alice", "description"), defaults) == (
-        True,
-        "",
-    )
     assert match_default(
         ("services", "udisks2", "settings", "udisks2.conf", "defaults", "encryption"),
         defaults,
     ) == (True, "luks2")
-    assert match_default(
-        ("services", "nested", "first", "items", "second", "enabled"), defaults
-    ) == (True, False)
-    assert match_default(("services", "foo", "bar", "a.b"), defaults) == (True, "val")
+    # Dotted segment ("a", "b.c") and split path ("a", "b", "c") must never conflate
+    assert match_default(("a", "b.c"), defaults) == (True, "quoted")
+    assert match_default(("a", "b", "c"), defaults) == (True, "split")
+    assert match_default(("a", "b.c"), {"a.b.c": "split"}) == (False, None)
+    assert match_default(("a", "b", "c"), {'a."b.c"': "quoted"}) == (False, None)
     assert match_default(("users", "users", "alice", "uid"), defaults) == (False, None)
     assert match_default((), defaults) == (False, None)
 
@@ -90,14 +102,14 @@ def test_filter_defaults_strip_comment_keep_and_strict_bool() -> None:
         "services.demo.count": 1,
         "services.demo.zero": 0,
         "services.demo.off": False,
-        "users.users.<name>.description": "",
+        'services.udisks2.settings."udisks2.conf".defaults.encryption': "luks2",
     }
 
     cfg = SystemConfiguration()
     cfg.sources["console.console"] = "Console"
     cfg.sources["services.tailscale"] = "Tailscale"
     cfg.sources["services.demo"] = "Demo"
-    cfg.sources["users.users"] = "Users"
+    cfg.sources["services.udisks2"] = "Udisks2"
 
     cfg.set_option(("console", "keyMap"), "us", source="console.console")
     cfg.set_option(
@@ -111,9 +123,13 @@ def test_filter_defaults_strip_comment_keep_and_strict_bool() -> None:
     cfg.set_option(("services", "demo", "count"), True, source="services.demo")
     cfg.set_option(("services", "demo", "zero"), False, source="services.demo")
     cfg.set_option(("services", "demo", "off"), 0, source="services.demo")
-    cfg.set_option(("users", "users", "alice", "description"), "", source="users.users")
     cfg.set_option(
-        ("users", "users", "alice", "isNormalUser"), True, source="users.users"
+        ("services", "udisks2", "settings", "udisks2.conf", "defaults", "encryption"),
+        "luks2",
+        source="services.udisks2",
+    )
+    cfg.set_option(
+        ("services", "udisks2", "mountOnMedia"), True, source="services.udisks2"
     )
 
     kept_cfg, kept_matched = filter_defaults(
@@ -128,7 +144,7 @@ def test_filter_defaults_strip_comment_keep_and_strict_bool() -> None:
     assert {r.path for r in stripped_matched} == {
         ("console", "keyMap"),
         ("services", "tailscale", "port"),
-        ("users", "users", "alice", "description"),
+        ("services", "udisks2", "settings", "udisks2.conf", "defaults", "encryption"),
     }
     assert ("console", "keyMap") not in stripped_cfg
     assert "console.console" not in stripped_cfg.sources
@@ -139,8 +155,15 @@ def test_filter_defaults_strip_comment_keep_and_strict_bool() -> None:
     assert ("services", "demo", "count") in stripped_cfg
     assert ("services", "demo", "zero") in stripped_cfg
     assert ("services", "demo", "off") in stripped_cfg
-    assert ("users", "users", "alice", "description") not in stripped_cfg
-    assert ("users", "users", "alice", "isNormalUser") in stripped_cfg
+    assert (
+        "services",
+        "udisks2",
+        "settings",
+        "udisks2.conf",
+        "defaults",
+        "encryption",
+    ) not in stripped_cfg
+    assert ("services", "udisks2", "mountOnMedia") in stripped_cfg
 
     commented_cfg, commented_matched = filter_defaults(
         cfg, mode=DefaultsMode.COMMENT, defaults=defaults
@@ -156,12 +179,10 @@ def test_filter_defaults_strip_comment_keep_and_strict_bool() -> None:
 
 def test_filter_defaults_keep_enable_vs_strip() -> None:
     defaults = {
-        "boot.loader.grub.enable": True,
         "boot.loader.grub.timeoutStyle": "menu",
         "networking.firewall.enable": True,
         "security.sudo.enable": True,
         "services.pipewire.alsa.enable": False,
-        "security.pam.services.<name>.u2f.enable": False,
         "console.keyMap": "us",
         "services.tailscale.port": 41641,
     }
@@ -171,13 +192,9 @@ def test_filter_defaults_keep_enable_vs_strip() -> None:
     cfg.sources["networking.firewall"] = "Firewall"
     cfg.sources["security.sudo"] = "Sudo"
     cfg.sources["services.pipewire"] = "PipeWire"
-    cfg.sources["security.pam"] = "PAM"
     cfg.sources["console.console"] = "Console"
     cfg.sources["services.tailscale"] = "Tailscale"
 
-    cfg.set_option(
-        ("boot", "loader", "grub", "enable"), True, source="boot.loader.grub"
-    )
     cfg.set_option(
         ("boot", "loader", "grub", "timeoutStyle"), "menu", source="boot.loader.grub"
     )
@@ -187,11 +204,6 @@ def test_filter_defaults_keep_enable_vs_strip() -> None:
     cfg.set_option(("security", "sudo", "enable"), True, source="security.sudo")
     cfg.set_option(
         ("services", "pipewire", "alsa", "enable"), False, source="services.pipewire"
-    )
-    cfg.set_option(
-        ("security", "pam", "services", "login", "u2f", "enable"),
-        False,
-        source="security.pam",
     )
     cfg.set_option(("console", "keyMap"), "us", source="console.console")
     cfg.set_option(
@@ -205,15 +217,13 @@ def test_filter_defaults_keep_enable_vs_strip() -> None:
         ("console", "keyMap"),
         ("services", "tailscale", "port"),
     }
-    assert ("boot", "loader", "grub", "enable") in ke_cfg
     assert ("boot", "loader", "grub", "timeoutStyle") not in ke_cfg
     assert ("networking", "firewall", "enable") in ke_cfg
     assert ("security", "sudo", "enable") in ke_cfg
     assert ("services", "pipewire", "alsa", "enable") in ke_cfg
-    assert ("security", "pam", "services", "login", "u2f", "enable") in ke_cfg
     assert ("console", "keyMap") not in ke_cfg
     assert ("services", "tailscale", "port") not in ke_cfg
-    assert "boot.loader.grub" in ke_cfg.sources
+    assert "boot.loader.grub" not in ke_cfg.sources
     assert "networking.firewall" in ke_cfg.sources
     assert "console.console" not in ke_cfg.sources
     assert "services.tailscale" not in ke_cfg.sources
@@ -230,12 +240,10 @@ def test_filter_defaults_keep_enable_vs_strip() -> None:
         cfg, mode=DefaultsMode.STRIP, defaults=defaults
     )
     assert {r.path for r in stripped_matched} == {
-        ("boot", "loader", "grub", "enable"),
         ("boot", "loader", "grub", "timeoutStyle"),
         ("networking", "firewall", "enable"),
         ("security", "sudo", "enable"),
         ("services", "pipewire", "alsa", "enable"),
-        ("security", "pam", "services", "login", "u2f", "enable"),
         ("console", "keyMap"),
         ("services", "tailscale", "port"),
     }
@@ -333,13 +341,13 @@ def test_nixscribe_defaults_mode_and_summary(tmp_path: Path) -> None:
     console_scanner = Scanner("console.console", description="Console settings")
 
     @console_scanner.scanner()
-    def scan_console(context) -> ConsoleMod:
+    def scan_console(context: SystemContext) -> ConsoleMod:
         return ConsoleMod(keyMap="us")
 
     sudo_scanner = Scanner("security.sudo", description="Sudo settings")
 
     @sudo_scanner.scanner()
-    def scan_sudo(context) -> SudoMod:
+    def scan_sudo(context: SystemContext) -> SudoMod:
         return SudoMod(enable=True, wheelNeedsPassword=True)
 
     # Default mode is KEEP_ENABLE: preserves .enable, strips other defaults
@@ -383,7 +391,9 @@ def test_nixscribe_defaults_mode_and_summary(tmp_path: Path) -> None:
     )
     cfg_comment = scribe_comment.scan()
     assert ("console", "keyMap") in cfg_comment
-    assert cfg_comment.get(("console", "keyMap")).comment == DEFAULT_COMMENT
+    comment_rec = cfg_comment.get(("console", "keyMap"))
+    assert comment_rec is not None
+    assert comment_rec.comment == DEFAULT_COMMENT
     assert scribe_comment.configured_modules == ["console.console"]
     assert scribe_comment.stripped_defaults == []
 
@@ -394,7 +404,9 @@ def test_nixscribe_defaults_mode_and_summary(tmp_path: Path) -> None:
     )
     cfg_keep = scribe_keep.scan()
     assert ("console", "keyMap") in cfg_keep
-    assert cfg_keep.get(("console", "keyMap")).comment is None
+    keep_rec = cfg_keep.get(("console", "keyMap"))
+    assert keep_rec is not None
+    assert keep_rec.comment is None
     assert scribe_keep.stripped_defaults == []
 
     buf = StringIO()
@@ -409,6 +421,7 @@ def test_nixscribe_defaults_mode_and_summary(tmp_path: Path) -> None:
         omitted_defaults=len(scribe_strip.stripped_defaults),
     )
     summary_text = buf.getvalue()
+    assert "2 skipped (no non-default configuration)" in summary_text
     assert "3 default options omitted (use --defaults keep to include)" in summary_text
 
 
@@ -431,7 +444,7 @@ def test_cli_defaults_flag_modes(tmp_path: Path) -> None:
     )
     assert res_default.exit_code == 0, res_default.output
     default_nix = (default_dir / "configuration.nix").read_text(encoding="utf-8")
-    assert "boot.loader.grub.enable = true;" in default_nix
+    assert "security.sudo.enable = true;" in default_nix
     assert "boot.loader.grub.timeoutStyle = " not in default_nix
     assert f"# {DEFAULT_COMMENT}" not in default_nix
 
@@ -475,7 +488,7 @@ def test_cli_defaults_flag_modes(tmp_path: Path) -> None:
     )
     assert res_strip.exit_code == 0, res_strip.output
     strip_nix = (strip_dir / "configuration.nix").read_text(encoding="utf-8")
-    assert "boot.loader.grub.enable = true;" not in strip_nix
+    assert "security.sudo.enable = true;" not in strip_nix
     assert "boot.loader.grub.timeoutStyle = " not in strip_nix
 
     comment_dir = tmp_path / "comment"
@@ -496,7 +509,7 @@ def test_cli_defaults_flag_modes(tmp_path: Path) -> None:
     )
     assert res_comment.exit_code == 0, res_comment.output
     comment_nix = (comment_dir / "configuration.nix").read_text(encoding="utf-8")
-    assert "boot.loader.grub.enable = true;" in comment_nix
+    assert "security.sudo.enable = true;" in comment_nix
     assert f"# {DEFAULT_COMMENT}" in comment_nix
 
     keep_dir = tmp_path / "keep"
@@ -517,6 +530,6 @@ def test_cli_defaults_flag_modes(tmp_path: Path) -> None:
     )
     assert res_keep.exit_code == 0, res_keep.output
     keep_nix = (keep_dir / "configuration.nix").read_text(encoding="utf-8")
-    assert "boot.loader.grub.enable = true;" in keep_nix
+    assert "security.sudo.enable = true;" in keep_nix
     assert 'boot.loader.grub.timeoutStyle = "menu";' in keep_nix
     assert f"# {DEFAULT_COMMENT}" not in keep_nix

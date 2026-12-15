@@ -1,19 +1,19 @@
 """Offline extractor for NixOS default option values from pinned nixpkgs.
 
-Evaluates `extract.nix` against `eval-config.nix` with an empty module list for
-all option paths declared by `nix_scribe.modules.nixos` contracts, sanitizing
-out derivations, functions, paths, store references, nulls, and empty
-collections.
+Evaluates `extract.nix` against `eval.options` from `eval-config.nix` with an
+empty module list for all concrete option paths declared by
+`nix_scribe.modules.nixos` contracts, sanitizing out derivations, functions,
+internal module wrappers, paths, store references, nulls, and empty collections.
 
-Why this uses `nix-instantiate` against `eval-config.nix` instead of
-`options.json`:
-- `options.json` only inspects `options = { ... }` declarations and misses
-  defaults defined in `config = { ... }` (e.g. `journald.nix`'s
-  `Audit = lib.mkOptionDefault "keep"`) as well as sub-option defaults inside
-  freeform submodules (e.g. `logind.nix`'s
-  `settings.Login.KillUserProcesses = false`).
+Why this uses `nix-instantiate` against `eval.options` instead of `options.json`
+or `eval.config`:
 - `options.json` stores defaults as raw Nix expression text rather than typed
-  JSON values.
+  JSON values, requiring fragile expression parsing.
+- Inspecting `eval.options` directly yields native typed values for declared
+  defaults (including static submodule sub-options such as `logind.nix`'s
+  `settings.Login.KillUserProcesses = false`) while automatically excluding
+  `defaultText` expressions, `eval.config` cross-module injections, `apply`
+  transforms, and dynamic `<name>` / `*` submodules.
 - Evaluating `eval-config.nix` runs dev-only against the pinned
   `$NIX_SCRIBE_NIXPKGS_PATH` offline and emits typed JSON natively; end users
   of `nix-scribe` never invoke Nix and only read the bundled
@@ -28,7 +28,13 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from nix_scribe.export.ir import OptionPath, _values_equal
+from nix_scribe.export.ir import (
+    OptionPath,
+    _split_dots_outside_quotes,
+    _values_equal,
+    format_option_path,
+    parse_option_path,
+)
 from nix_scribe.lib.introspection import discover_contracts, inspect_contract
 from nix_scribe.tools.eval.nix_expr import (
     DEFAULT_SYSTEM,
@@ -46,23 +52,27 @@ STORE_PREFIX = "/nix/store/"
 
 def collect_contract_option_paths(
     package_name: str = "nix_scribe.modules.nixos",
-) -> tuple[list[OptionPath], list[OptionPath]]:
-    """Collects declared NixOS option paths split into concrete and <name> wildcard paths."""
-    concrete: set[OptionPath] = set()
-    wildcards: set[OptionPath] = set()
+) -> list[OptionPath]:
+    """Collects concrete declared NixOS option paths as segment tuples.
+
+    Uses `parse_option_path` so quoted dotted segments stay intact and skips
+    dynamic submodule paths containing `<name>` or `*` segments.
+    """
+    paths: set[OptionPath] = set()
 
     for contract_cls in discover_contracts(package_name):
         spec = inspect_contract(contract_cls)
         for raw_path in spec.option_paths:
-            segments = tuple(seg for seg in raw_path.split(".") if seg)
-            if not segments or "*" in segments:
+            if any(
+                part in ("<name>", "*") for part in _split_dots_outside_quotes(raw_path)
+            ):
                 continue
-            if "<name>" in segments:
-                wildcards.add(segments)
-            else:
-                concrete.add(segments)
+            segments = parse_option_path(raw_path)
+            if not segments or "<name>" in segments or "*" in segments:
+                continue
+            paths.add(segments)
 
-    return sorted(concrete), sorted(wildcards)
+    return sorted(paths)
 
 
 def is_valid_primitive(value: Any) -> bool:
@@ -75,22 +85,27 @@ def is_valid_primitive(value: Any) -> bool:
 
 
 def flatten_default_entries(
-    raw: Mapping[str, Any],
+    records: Sequence[Mapping[str, Any]],
     *,
     max_depth: int = MAX_ATTRSET_DEPTH,
 ) -> dict[str, Any]:
-    """Flattens plain attrsets up to max_depth and drops nulls, store paths, and empty collections."""
+    """Flattens `{segs, value}` records into segment-preserving Nix option keys.
+
+    Drops nulls, store paths, and empty collections, flattening nested mappings
+    up to `max_depth` and formatting every key via `format_option_path` so
+    dotted segments remain quoted.
+    """
     flattened: dict[str, Any] = {}
 
-    def _walk(prefix: str, value: Any, depth: int) -> None:
+    def _walk(segs: OptionPath, value: Any, depth: int) -> None:
         if value is None:
             return
         if is_valid_primitive(value):
-            flattened[prefix] = value
+            flattened[format_option_path(segs)] = value
             return
         if isinstance(value, list):
             if value and all(is_valid_primitive(item) for item in value):
-                flattened[prefix] = list(value)
+                flattened[format_option_path(segs)] = list(value)
             return
         if isinstance(value, Mapping):
             if depth <= 0 or not value:
@@ -98,25 +113,26 @@ def flatten_default_entries(
             for key, child in value.items():
                 if not isinstance(key, str) or STORE_PREFIX in key:
                     continue
-                _walk(f"{prefix}.{key}", child, depth - 1)
+                _walk((*segs, key), child, depth - 1)
 
-    for key, val in raw.items():
-        if not isinstance(key, str) or STORE_PREFIX in key:
+    for record in records:
+        raw_segs = record.get("segs")
+        if (
+            not isinstance(raw_segs, list)
+            or not raw_segs
+            or not all(isinstance(s, str) and STORE_PREFIX not in s for s in raw_segs)
+        ):
             continue
-        _walk(key, val, max_depth)
+        _walk(tuple(raw_segs), record.get("value"), max_depth)
 
     return {k: flattened[k] for k in sorted(flattened)}
 
 
 def build_defaults_spec(
-    concrete_paths: Sequence[OptionPath],
-    wildcard_paths: Sequence[OptionPath],
+    paths: Sequence[OptionPath],
 ) -> dict[str, list[list[str]]]:
     """Builds the JSON spec payload consumed by extract.nix."""
-    return {
-        "concrete": [list(path) for path in concrete_paths],
-        "wildcard": [list(path) for path in wildcard_paths],
-    }
+    return {"paths": [list(path) for path in paths]}
 
 
 def extract_nixos_defaults(
@@ -127,8 +143,8 @@ def extract_nixos_defaults(
 ) -> dict[str, Any]:
     """Extracts and flattens NixOS default values for all declared nix-scribe contracts."""
     resolved_nixpkgs = resolve_nixpkgs_path(nixpkgs_path)
-    concrete_paths, wildcard_paths = collect_contract_option_paths()
-    spec = build_defaults_spec(concrete_paths, wildcard_paths)
+    paths = collect_contract_option_paths()
+    spec = build_defaults_spec(paths)
 
     # Pass option paths via a temp JSON file rather than --argstr so extraction
     # stays clear of OS argv length limits as contracts grow.
@@ -152,9 +168,9 @@ def extract_nixos_defaults(
         )
 
     raw = json.loads(proc.stdout)
-    if not isinstance(raw, dict):
+    if not isinstance(raw, list):
         raise RuntimeError(
-            "Expected JSON object from nix-instantiate defaults extraction"
+            "Expected JSON list from nix-instantiate defaults extraction"
         )
     return flatten_default_entries(raw, max_depth=max_depth)
 

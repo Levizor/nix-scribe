@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
+from nix_scribe.lib.nix_module import NixModule, option
 from nix_scribe.tools.defaults import cli as defaults_cli, extract
 from nix_scribe.tools.defaults.cli import app
 from nix_scribe.tools.defaults.extract import (
@@ -33,55 +34,74 @@ def test_is_valid_primitive_and_flatten_default_entries() -> None:
     assert is_valid_primitive(None) is False
     assert is_valid_primitive(["a"]) is False
 
-    raw = {
-        "console.keyMap": "us",
-        "empty.null": None,
-        "empty.list": [],
-        "empty.dict": {},
-        "store.path": "/nix/store/deadbeef-pkg/share",
-        "mixed.list": ["ok", "/nix/store/deadbeef-pkg"],
-        "nested.list": [["nested"]],
-        "valid.list": [22, 443],
-        "services.journald.settings.Journal": {
-            "Audit": "keep",
-            "BadStore": "/nix/store/xyz-audit",
-            "Empty": [],
+    raw = [
+        {"segs": ["console", "keyMap"], "value": "us"},
+        {"segs": ["empty", "null"], "value": None},
+        {"segs": ["empty", "list"], "value": []},
+        {"segs": ["empty", "dict"], "value": {}},
+        {"segs": ["store", "path"], "value": "/nix/store/deadbeef-pkg/share"},
+        {"segs": ["mixed", "list"], "value": ["ok", "/nix/store/deadbeef-pkg"]},
+        {"segs": ["nested", "list"], "value": [["nested"]]},
+        {"segs": ["valid", "list"], "value": [22, 443]},
+        {
+            "segs": ["services", "logind", "settings", "Login", "KillUserProcesses"],
+            "value": False,
         },
-        "services.udisks2.settings": {
-            "udisks2.conf": {
-                "defaults": {"encryption": "luks2"},
-                "deep": {"a": {"b": {"too_deep": "dropped"}}},
-            }
+        {
+            "segs": ["services", "udisks2", "settings"],
+            "value": {
+                "udisks2.conf": {
+                    "defaults": {"encryption": "luks2"},
+                    "bad": "/nix/store/xyz-audit",
+                    "empty": [],
+                    "deep": {"a": {"b": {"too_deep": "dropped"}}},
+                }
+            },
         },
-        "users.users.<name>.description": "",
-    }
+        {"segs": ["a", "b.c"], "value": "quoted"},
+        {"segs": ["a", "b", "c"], "value": "split"},
+    ]
 
     flattened = flatten_default_entries(raw, max_depth=4)
     assert flattened == {
+        'a."b.c"': "quoted",
+        "a.b.c": "split",
         "console.keyMap": "us",
-        "services.journald.settings.Journal.Audit": "keep",
-        "services.udisks2.settings.udisks2.conf.defaults.encryption": "luks2",
-        "users.users.<name>.description": "",
+        "services.logind.settings.Login.KillUserProcesses": False,
+        'services.udisks2.settings."udisks2.conf".defaults.encryption': "luks2",
         "valid.list": [22, 443],
     }
     assert list(flattened.keys()) == sorted(flattened.keys())
 
 
-def test_collect_contract_option_paths_and_build_spec() -> None:
-    concrete, wildcards = collect_contract_option_paths()
-    assert ("console", "keyMap") in concrete
-    assert ("services", "journald", "settings", "Journal") in concrete
-    assert ("users", "users", "<name>", "description") in wildcards
-    assert all("*" not in p and "<name>" not in p for p in concrete)
-    assert all("<name>" in p and "*" not in p for p in wildcards)
+class _DemoSubMod(NixModule):
+    enable: bool = option()
+
+
+class _DemoContract(NixModule, prefix="services.demo"):
+    quoted: str = option('"foo.bar"')
+    dynamic: dict[str, _DemoSubMod] = option()
+    items: list[_DemoSubMod] = option()
+
+
+def test_collect_contract_option_paths_and_build_spec(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    paths = collect_contract_option_paths()
+    assert ("console", "keyMap") in paths
+    assert ("services", "logind", "settings", "Login") in paths
+    assert ("services", "printing", "allowFrom") in paths
+    assert all("*" not in p and "<name>" not in p for p in paths)
+    assert all(not any("<name>" in s or "*" in s for s in p) for p in paths)
+
+    monkeypatch.setattr(extract, "discover_contracts", lambda _pkg: [_DemoContract])
+    assert collect_contract_option_paths() == [("services", "demo", "foo.bar")]
 
     spec = build_defaults_spec(
-        [("console", "keyMap")],
-        [("users", "users", "<name>", "description")],
+        [("console", "keyMap"), ("services", "demo", "foo.bar")],
     )
     assert spec == {
-        "concrete": [["console", "keyMap"]],
-        "wildcard": [["users", "users", "<name>", "description"]],
+        "paths": [["console", "keyMap"], ["services", "demo", "foo.bar"]],
     }
     assert EXTRACT_NIX_PATH.is_file()
 
@@ -94,11 +114,25 @@ def test_extract_nixos_defaults_mocked(
     eval_cfg.parent.mkdir(parents=True)
     eval_cfg.write_text("{ ... }: {}\n", encoding="utf-8")
 
-    payload = {
-        "console.keyMap": "us",
-        "services.logind.settings.Login": {"KillUserProcesses": False},
-        "bad.store": "/nix/store/abc-foo",
-    }
+    payload = [
+        {"segs": ["console", "keyMap"], "value": "us"},
+        {
+            "segs": ["services", "logind", "settings", "Login", "KillUserProcesses"],
+            "value": False,
+        },
+        {
+            "segs": [
+                "services",
+                "udisks2",
+                "settings",
+                "udisks2.conf",
+                "defaults",
+                "encryption",
+            ],
+            "value": "luks2",
+        },
+        {"segs": ["bad", "store"], "value": "/nix/store/abc-foo"},
+    ]
     captured_call: dict[str, object] = {}
 
     def fake_eval(
@@ -130,6 +164,7 @@ def test_extract_nixos_defaults_mocked(
     assert result == {
         "console.keyMap": "us",
         "services.logind.settings.Login.KillUserProcesses": False,
+        'services.udisks2.settings."udisks2.conf".defaults.encryption': "luks2",
     }
     assert captured_call["expr"] is None
     assert captured_call["file"] == EXTRACT_NIX_PATH
@@ -139,10 +174,11 @@ def test_extract_nixos_defaults_mocked(
     assert captured_call["argstrs"]["nixpkgs"] == str(fake_nixpkgs.resolve())
     assert captured_call["argstrs"]["system"] == "x86_64-linux"
     assert isinstance(captured_call["spec"], dict)
-    assert ["console", "keyMap"] in captured_call["spec"]["concrete"]
-    assert ["users", "users", "<name>", "description"] in captured_call["spec"][
-        "wildcard"
-    ]
+    assert ["console", "keyMap"] in captured_call["spec"]["paths"]
+    assert all(
+        "<name>" not in segs and "*" not in segs
+        for segs in captured_call["spec"]["paths"]
+    )
 
     monkeypatch.setattr(
         extract,
@@ -180,6 +216,11 @@ def test_diff_defaults_and_cli_write_and_check(
     res_missing = runner.invoke(app, ["--check", "--output", str(out_file)])
     assert res_missing.exit_code == 1
     assert "does not exist" in res_missing.output
+
+    out_file.write_text("[1, 2, 3]\n", encoding="utf-8")
+    res_non_dict = runner.invoke(app, ["--check", "--output", str(out_file)])
+    assert res_non_dict.exit_code == 1
+    assert "JSON object" in res_non_dict.output
 
     res_write = runner.invoke(app, ["--output", str(out_file)])
     assert res_write.exit_code == 0, res_write.output

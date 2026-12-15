@@ -22,10 +22,10 @@ from nix_scribe.export.ir import (
     SystemConfiguration,
     _merge_comments,
     _values_equal,
+    format_option_path,
 )
 
 DEFAULT_COMMENT = "matches NixOS default"
-WILDCARD_SEGMENT = "<name>"
 
 
 class DefaultsMode(StrEnum):
@@ -62,30 +62,13 @@ def match_default(
     path: OptionPath,
     defaults: Mapping[str, Any],
 ) -> tuple[bool, Any]:
-    """Looks up a NixOS default value for path via exact match then <name> wildcards."""
+    """Looks up a NixOS default value for path using segment-preserving key formatting."""
     if not path:
         return False, None
 
-    exact_key = ".".join(path)
-    if exact_key in defaults:
-        return True, defaults[exact_key]
-
-    for idx in range(len(path)):
-        candidate = ".".join((*path[:idx], WILDCARD_SEGMENT, *path[idx + 1 :]))
-        if candidate in defaults:
-            return True, defaults[candidate]
-
-    for key, val in defaults.items():
-        if WILDCARD_SEGMENT not in key:
-            continue
-        parts = key.split(".")
-        if len(parts) != len(path):
-            continue
-        if all(
-            part == WILDCARD_SEGMENT or part == seg
-            for part, seg in zip(parts, path, strict=True)
-        ):
-            return True, val
+    key = format_option_path(path)
+    if key in defaults:
+        return True, defaults[key]
 
     return False, None
 
