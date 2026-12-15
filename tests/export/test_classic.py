@@ -300,7 +300,7 @@ def test_cli_format_and_flat_options(tmp_path: Path):
     conf_path = out_dir / "configuration.nix"
     assert conf_path.exists()
     rendered = conf_path.read_text(encoding="utf-8")
-    assert "boot.loader.grub.enableCryptodisk = true;" in rendered
+    assert "boot.loader.grub.enable = true;" in rendered
     assert "boot.loader.grub = {" not in rendered
 
     bad_dir = tmp_path / "bad-out"

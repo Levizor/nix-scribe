@@ -47,7 +47,7 @@ class NixScribe:
         root_path: Path = Path("/"),
         use_sudo: bool | None = None,
         prompt_sudo: Callable[[], bool] | None = None,
-        defaults_mode: DefaultsMode = DefaultsMode.STRIP,
+        defaults_mode: DefaultsMode = DefaultsMode.KEEP_ENABLE,
     ) -> None:
         resolved_sudo = use_sudo if use_sudo is not None else (os.geteuid() == 0)
         self.context = SystemContext(root_path, use_sudo=resolved_sudo)
@@ -103,7 +103,7 @@ class NixScribe:
         system_config, matched_defaults = filter_defaults(
             system_config, mode=self.defaults_mode
         )
-        if self.defaults_mode == DefaultsMode.STRIP:
+        if self.defaults_mode in (DefaultsMode.KEEP_ENABLE, DefaultsMode.STRIP):
             self.stripped_defaults = matched_defaults
             if matched_defaults:
                 logger.info(

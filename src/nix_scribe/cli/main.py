@@ -77,9 +77,9 @@ def main(
         typer.Option(
             "--defaults",
             case_sensitive=False,
-            help="How to handle options matching NixOS defaults: strip, comment, or keep",
+            help="How to handle options matching NixOS defaults: keep-enable, strip, comment, or keep",
         ),
-    ] = DefaultsMode.STRIP,
+    ] = DefaultsMode.KEEP_ENABLE,
     no_comment: Annotated[
         bool,
         typer.Option("--no-comment", help="Don't write comments to the output files"),

@@ -16,7 +16,7 @@ class CLIArguments:
     modularization: ModularizationLevel = ModularizationLevel.SINGLE_FILE
     format: str = "classic"
     flat: bool = False
-    defaults_mode: DefaultsMode = DefaultsMode.STRIP
+    defaults_mode: DefaultsMode = DefaultsMode.KEEP_ENABLE
     confirm: bool = False
     verbosity: int = 1
     mod_verbosity: int = 1

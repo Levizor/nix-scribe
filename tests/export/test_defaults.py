@@ -154,6 +154,95 @@ def test_filter_defaults_strip_comment_keep_and_strict_bool() -> None:
     assert f"# {DEFAULT_COMMENT}" in rendered
 
 
+def test_filter_defaults_keep_enable_vs_strip() -> None:
+    defaults = {
+        "boot.loader.grub.enable": True,
+        "boot.loader.grub.timeoutStyle": "menu",
+        "networking.firewall.enable": True,
+        "security.sudo.enable": True,
+        "services.pipewire.alsa.enable": False,
+        "security.pam.services.<name>.u2f.enable": False,
+        "console.keyMap": "us",
+        "services.tailscale.port": 41641,
+    }
+
+    cfg = SystemConfiguration()
+    cfg.sources["boot.loader.grub"] = "GRUB"
+    cfg.sources["networking.firewall"] = "Firewall"
+    cfg.sources["security.sudo"] = "Sudo"
+    cfg.sources["services.pipewire"] = "PipeWire"
+    cfg.sources["security.pam"] = "PAM"
+    cfg.sources["console.console"] = "Console"
+    cfg.sources["services.tailscale"] = "Tailscale"
+
+    cfg.set_option(
+        ("boot", "loader", "grub", "enable"), True, source="boot.loader.grub"
+    )
+    cfg.set_option(
+        ("boot", "loader", "grub", "timeoutStyle"), "menu", source="boot.loader.grub"
+    )
+    cfg.set_option(
+        ("networking", "firewall", "enable"), True, source="networking.firewall"
+    )
+    cfg.set_option(("security", "sudo", "enable"), True, source="security.sudo")
+    cfg.set_option(
+        ("services", "pipewire", "alsa", "enable"), False, source="services.pipewire"
+    )
+    cfg.set_option(
+        ("security", "pam", "services", "login", "u2f", "enable"),
+        False,
+        source="security.pam",
+    )
+    cfg.set_option(("console", "keyMap"), "us", source="console.console")
+    cfg.set_option(
+        ("services", "tailscale", "port"), 41641, source="services.tailscale"
+    )
+
+    # Default mode of filter_defaults is KEEP_ENABLE
+    ke_cfg, ke_matched = filter_defaults(cfg, defaults=defaults)
+    assert {r.path for r in ke_matched} == {
+        ("boot", "loader", "grub", "timeoutStyle"),
+        ("console", "keyMap"),
+        ("services", "tailscale", "port"),
+    }
+    assert ("boot", "loader", "grub", "enable") in ke_cfg
+    assert ("boot", "loader", "grub", "timeoutStyle") not in ke_cfg
+    assert ("networking", "firewall", "enable") in ke_cfg
+    assert ("security", "sudo", "enable") in ke_cfg
+    assert ("services", "pipewire", "alsa", "enable") in ke_cfg
+    assert ("security", "pam", "services", "login", "u2f", "enable") in ke_cfg
+    assert ("console", "keyMap") not in ke_cfg
+    assert ("services", "tailscale", "port") not in ke_cfg
+    assert "boot.loader.grub" in ke_cfg.sources
+    assert "networking.firewall" in ke_cfg.sources
+    assert "console.console" not in ke_cfg.sources
+    assert "services.tailscale" not in ke_cfg.sources
+
+    # Explicit KEEP_ENABLE matches default behavior
+    ke_explicit_cfg, ke_explicit_matched = filter_defaults(
+        cfg, mode=DefaultsMode.KEEP_ENABLE, defaults=defaults
+    )
+    assert set(ke_explicit_cfg.options) == set(ke_cfg.options)
+    assert {r.path for r in ke_explicit_matched} == {r.path for r in ke_matched}
+
+    # STRIP mode removes matching .enable defaults as well
+    stripped_cfg, stripped_matched = filter_defaults(
+        cfg, mode=DefaultsMode.STRIP, defaults=defaults
+    )
+    assert {r.path for r in stripped_matched} == {
+        ("boot", "loader", "grub", "enable"),
+        ("boot", "loader", "grub", "timeoutStyle"),
+        ("networking", "firewall", "enable"),
+        ("security", "sudo", "enable"),
+        ("services", "pipewire", "alsa", "enable"),
+        ("security", "pam", "services", "login", "u2f", "enable"),
+        ("console", "keyMap"),
+        ("services", "tailscale", "port"),
+    }
+    assert not stripped_cfg.options
+    assert not stripped_cfg.sources
+
+
 def test_filter_defaults_preserves_comments_conflicts_and_nix_exprs() -> None:
     defaults = {
         "console.keyMap": "us",
@@ -237,27 +326,58 @@ def test_nixscribe_defaults_mode_and_summary(tmp_path: Path) -> None:
     class ConsoleMod(NixModule, prefix="console"):
         keyMap: str = option()
 
-    scanner = Scanner("console.console", description="Console settings")
+    class SudoMod(NixModule, prefix="security.sudo"):
+        enable: bool = option()
+        wheelNeedsPassword: bool = option()
 
-    @scanner.scanner()
+    console_scanner = Scanner("console.console", description="Console settings")
+
+    @console_scanner.scanner()
     def scan_console(context) -> ConsoleMod:
         return ConsoleMod(keyMap="us")
 
+    sudo_scanner = Scanner("security.sudo", description="Sudo settings")
+
+    @sudo_scanner.scanner()
+    def scan_sudo(context) -> SudoMod:
+        return SudoMod(enable=True, wheelNeedsPassword=True)
+
+    # Default mode is KEEP_ENABLE: preserves .enable, strips other defaults
+    scribe_default = NixScribe(
+        modules={"console.console": console_scanner, "security.sudo": sudo_scanner},
+        root_path=tmp_path,
+    )
+    assert scribe_default.defaults_mode == DefaultsMode.KEEP_ENABLE
+    cfg_default = scribe_default.scan()
+    assert ("security", "sudo", "enable") in cfg_default
+    assert ("security", "sudo", "wheelNeedsPassword") not in cfg_default
+    assert ("console", "keyMap") not in cfg_default
+    assert scribe_default.configured_modules == ["security.sudo"]
+    assert scribe_default.skipped_modules == ["console.console"]
+    assert {r.path for r in scribe_default.stripped_defaults} == {
+        ("console", "keyMap"),
+        ("security", "sudo", "wheelNeedsPassword"),
+    }
+
     scribe_strip = NixScribe(
-        modules={"console.console": scanner},
+        modules={"console.console": console_scanner, "security.sudo": sudo_scanner},
         root_path=tmp_path,
         defaults_mode=DefaultsMode.STRIP,
     )
     cfg_strip = scribe_strip.scan()
     assert not cfg_strip.options
     assert "console.console" not in cfg_strip.sources
+    assert "security.sudo" not in cfg_strip.sources
     assert scribe_strip.configured_modules == []
-    assert scribe_strip.skipped_modules == ["console.console"]
-    assert len(scribe_strip.stripped_defaults) == 1
-    assert scribe_strip.stripped_defaults[0].path == ("console", "keyMap")
+    assert scribe_strip.skipped_modules == ["console.console", "security.sudo"]
+    assert {r.path for r in scribe_strip.stripped_defaults} == {
+        ("console", "keyMap"),
+        ("security", "sudo", "enable"),
+        ("security", "sudo", "wheelNeedsPassword"),
+    }
 
     scribe_comment = NixScribe(
-        modules={"console.console": scanner},
+        modules={"console.console": console_scanner},
         root_path=tmp_path,
         defaults_mode=DefaultsMode.COMMENT,
     )
@@ -268,7 +388,7 @@ def test_nixscribe_defaults_mode_and_summary(tmp_path: Path) -> None:
     assert scribe_comment.stripped_defaults == []
 
     scribe_keep = NixScribe(
-        modules={"console.console": scanner},
+        modules={"console.console": console_scanner},
         root_path=tmp_path,
         defaults_mode=DefaultsMode.KEEP,
     )
@@ -289,11 +409,53 @@ def test_nixscribe_defaults_mode_and_summary(tmp_path: Path) -> None:
         omitted_defaults=len(scribe_strip.stripped_defaults),
     )
     summary_text = buf.getvalue()
-    assert "1 default option omitted (use --defaults keep to include)" in summary_text
+    assert "3 default options omitted (use --defaults keep to include)" in summary_text
 
 
 def test_cli_defaults_flag_modes(tmp_path: Path) -> None:
     runner = CliRunner()
+
+    default_dir = tmp_path / "default"
+    res_default = runner.invoke(
+        app,
+        [
+            str(GENERIC_SYSTEM_ROOT),
+            "-o",
+            str(default_dir),
+            "--flat",
+            "--no-log-file",
+            "--confirm",
+            "-v",
+            "0",
+        ],
+    )
+    assert res_default.exit_code == 0, res_default.output
+    default_nix = (default_dir / "configuration.nix").read_text(encoding="utf-8")
+    assert "boot.loader.grub.enable = true;" in default_nix
+    assert "boot.loader.grub.timeoutStyle = " not in default_nix
+    assert f"# {DEFAULT_COMMENT}" not in default_nix
+
+    keep_enable_dir = tmp_path / "keep-enable"
+    res_keep_enable = runner.invoke(
+        app,
+        [
+            str(GENERIC_SYSTEM_ROOT),
+            "-o",
+            str(keep_enable_dir),
+            "--flat",
+            "--defaults",
+            "keep-enable",
+            "--no-log-file",
+            "--confirm",
+            "-v",
+            "0",
+        ],
+    )
+    assert res_keep_enable.exit_code == 0, res_keep_enable.output
+    keep_enable_nix = (keep_enable_dir / "configuration.nix").read_text(
+        encoding="utf-8"
+    )
+    assert keep_enable_nix == default_nix
 
     strip_dir = tmp_path / "strip"
     res_strip = runner.invoke(
@@ -314,6 +476,7 @@ def test_cli_defaults_flag_modes(tmp_path: Path) -> None:
     assert res_strip.exit_code == 0, res_strip.output
     strip_nix = (strip_dir / "configuration.nix").read_text(encoding="utf-8")
     assert "boot.loader.grub.enable = true;" not in strip_nix
+    assert "boot.loader.grub.timeoutStyle = " not in strip_nix
 
     comment_dir = tmp_path / "comment"
     res_comment = runner.invoke(
@@ -355,4 +518,5 @@ def test_cli_defaults_flag_modes(tmp_path: Path) -> None:
     assert res_keep.exit_code == 0, res_keep.output
     keep_nix = (keep_dir / "configuration.nix").read_text(encoding="utf-8")
     assert "boot.loader.grub.enable = true;" in keep_nix
+    assert 'boot.loader.grub.timeoutStyle = "menu";' in keep_nix
     assert f"# {DEFAULT_COMMENT}" not in keep_nix

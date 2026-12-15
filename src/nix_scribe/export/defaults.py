@@ -31,6 +31,7 @@ WILDCARD_SEGMENT = "<name>"
 class DefaultsMode(StrEnum):
     """Strategy for handling emitted options that match NixOS defaults."""
 
+    KEEP_ENABLE = "keep-enable"
     STRIP = "strip"
     COMMENT = "comment"
     KEEP = "keep"
@@ -92,14 +93,16 @@ def match_default(
 def filter_defaults(
     config: SystemConfiguration,
     *,
-    mode: DefaultsMode = DefaultsMode.STRIP,
+    mode: DefaultsMode = DefaultsMode.KEEP_ENABLE,
     defaults: Mapping[str, Any] | None = None,
 ) -> tuple[SystemConfiguration, list[OptionRecord]]:
     """Filters or annotates OptionRecords matching NixOS defaults.
 
     Returns (filtered_config, matched_records). Records holding NixExpr values
     are never matched, and records carrying an explicit comment or conflict are
-    preserved in STRIP mode so scanner hints and warnings are not lost.
+    preserved when stripping so scanner hints and warnings are not lost. In
+    KEEP_ENABLE mode, options whose final path segment is ``enable`` are also
+    preserved.
     """
     if mode == DefaultsMode.KEEP:
         return config, []
@@ -118,8 +121,12 @@ def filter_defaults(
             kept_records.append(record)
             continue
 
-        if mode == DefaultsMode.STRIP:
-            if record.comment or record.conflicts:
+        if mode in (DefaultsMode.KEEP_ENABLE, DefaultsMode.STRIP):
+            if (
+                record.comment
+                or record.conflicts
+                or (mode == DefaultsMode.KEEP_ENABLE and record.path[-1] == "enable")
+            ):
                 kept_records.append(record)
             else:
                 matched_records.append(record)
