@@ -70,3 +70,61 @@ def test_users_scanner(tmp_path):
     rendered = NixRenderer().render_configuration(cfg)
     assert f"# {SHADOW_HASH_WARNING}" in rendered
     assert 'hashedPassword = "$6$hash";' in rendered
+
+
+def test_users_scanner_omits_default_subid_ranges(tmp_path):
+    (tmp_path / "etc").mkdir()
+    (tmp_path / "etc/passwd").write_text(MOCK_PASSWD)
+    (tmp_path / "etc/subuid").write_text("alice:100000:65536\nbob:165536:65536\n")
+    (tmp_path / "etc/subgid").write_text("alice:100000:65536\nbob:165536:65536\n")
+
+    mod = users_module.scan(SystemContext(tmp_path))
+
+    assert isinstance(mod, Users)
+    assert mod.users["alice"].subUidRanges == []
+    assert mod.users["alice"].subGidRanges == []
+    assert mod.users["bob"].subUidRanges == []
+    assert mod.users["bob"].subGidRanges == []
+
+    cfg = mod.to_config()
+    assert ("users", "users", "alice", "subUidRanges") not in cfg
+    assert ("users", "users", "alice", "subGidRanges") not in cfg
+    assert ("users", "users", "bob", "subUidRanges") not in cfg
+    assert ("users", "users", "bob", "subGidRanges") not in cfg
+
+
+def test_users_scanner_emits_custom_subid_ranges(tmp_path):
+    (tmp_path / "etc").mkdir()
+    (tmp_path / "etc/passwd").write_text(
+        "alice:x:1000:1000:Alice,,,:/home/alice:/bin/bash\n"
+        "bob:x:1001:1001:Bob,,,:/home/bob:/bin/bash\n"
+        "carol:x:1002:1002:Carol,,,:/home/carol:/bin/bash\n"
+    )
+    (tmp_path / "etc/subuid").write_text(
+        "alice:100000:65536\nalice:200000:65536\nbob:100000:131072\ncarol:50000:65536\n"
+    )
+    (tmp_path / "etc/subgid").write_text(
+        "alice:100000:65536\nalice:200000:65536\nbob:100000:131072\ncarol:50000:65536\n"
+    )
+
+    mod = users_module.scan(SystemContext(tmp_path))
+
+    assert isinstance(mod, Users)
+    assert len(mod.users["alice"].subUidRanges) == 2
+    assert len(mod.users["alice"].subGidRanges) == 2
+    assert len(mod.users["bob"].subUidRanges) == 1
+    assert mod.users["bob"].subUidRanges[0].count == 131072
+    assert len(mod.users["carol"].subUidRanges) == 1
+    assert mod.users["carol"].subUidRanges[0].startUid == 50000
+
+    cfg = mod.to_config()
+    assert cfg.get(("users", "users", "alice", "subUidRanges")).value == [
+        {"startUid": 100000, "count": 65536},
+        {"startUid": 200000, "count": 65536},
+    ]
+    assert cfg.get(("users", "users", "bob", "subGidRanges")).value == [
+        {"startGid": 100000, "count": 131072},
+    ]
+    assert cfg.get(("users", "users", "carol", "subUidRanges")).value == [
+        {"startUid": 50000, "count": 65536},
+    ]

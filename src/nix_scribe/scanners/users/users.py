@@ -99,6 +99,16 @@ def _add_sub_ids(text: str, users_ir: dict[str, dict[str, Any]], key: str):
             )
 
 
+def _is_default_subid_ranges(ranges: list[dict[str, int]]) -> bool:
+    # useradd allocates a 65536-ID range starting at >=100000 by default across distros;
+    # NixOS handles this via autoSubUidGidRange = mkDefault true when subUidRanges/subGidRanges are omitted.
+    return (
+        len(ranges) == 1
+        and ranges[0]["start"] >= 100000
+        and ranges[0]["count"] == 65536
+    )
+
+
 @users_module.scanner()
 def scan(context: SystemContext) -> Users | None:
     if not context.path_exists("/etc/passwd"):
@@ -160,6 +170,25 @@ def scan(context: SystemContext) -> Users | None:
             else None
         )
 
+        sub_uid_ranges = (
+            [
+                SubUidRange(startUid=r["start"], count=r["count"])
+                for r in info["subUidRanges"]
+            ]
+            if info["subUidRanges"]
+            and not _is_default_subid_ranges(info["subUidRanges"])
+            else []
+        )
+        sub_gid_ranges = (
+            [
+                SubGidRange(startGid=r["start"], count=r["count"])
+                for r in info["subGidRanges"]
+            ]
+            if info["subGidRanges"]
+            and not _is_default_subid_ranges(info["subGidRanges"])
+            else []
+        )
+
         mod.users[username] = UserEntry(
             isNormalUser=True,
             uid=info["uid"],
@@ -171,14 +200,8 @@ def scan(context: SystemContext) -> Users | None:
             expires=info.get("expires"),
             shell=shell_val,
             authorized_keys=auth_keys,
-            subUidRanges=[
-                SubUidRange(startUid=r["start"], count=r["count"])
-                for r in info["subUidRanges"]
-            ],
-            subGidRanges=[
-                SubGidRange(startGid=r["start"], count=r["count"])
-                for r in info["subGidRanges"]
-            ],
+            subUidRanges=sub_uid_ranges,
+            subGidRanges=sub_gid_ranges,
         )
 
     return mod
