@@ -107,6 +107,7 @@ def test_sysctl_scanner_skips_ignored_host_path_and_conflicting_keys(
                 "kernel.core_pattern = |/usr/share/apport/apport -p%p -s%s -c%c",
                 "kernel.modprobe = /sbin/modprobe",
                 "kernel.hotplug = /sbin/hotplug",
+                "net.ipv6.conf.default.use_tempaddr = 2",
                 "net.ipv6.conf.all.disable_ipv6 = 0",
                 "net.ipv6.conf.default.disable_ipv6 = 0",
             ]
@@ -156,6 +157,7 @@ def test_sysctl_evaluates_against_nixos(
     (sysctl_d / "99-host-paths.conf").write_text(
         "kernel.poweroff_cmd = /sbin/poweroff\n"
         "kernel.core_pattern = |/usr/share/apport/apport\n"
+        "net.ipv6.conf.default.use_tempaddr = 2\n"
         "net.ipv6.conf.all.disable_ipv6 = 0\n",
         encoding="utf-8",
     )

@@ -22,13 +22,16 @@ SYSCTL_PATHS = [
 ]
 
 # Keys that embed host distro binary paths (breaking coredumps/modprobe/hotplug
-# on NixOS) or conflict unconditionally with NixOS's shutdown.nix definitions.
+# on NixOS) or conflict unconditionally with NixOS definitions (shutdown.nix;
+# nixos/modules/tasks/network-interfaces.nix defines use_tempaddr via
+# networking.tempAddresses without mkDefault, failing NixOS evaluation).
 IGNORED_SYSCTL_KEYS = frozenset(
     {
         "kernel.core_pattern",
         "kernel.poweroff_cmd",
         "kernel.modprobe",
         "kernel.hotplug",
+        "net.ipv6.conf.default.use_tempaddr",
     }
 )
 
