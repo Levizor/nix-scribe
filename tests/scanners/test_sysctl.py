@@ -95,6 +95,52 @@ def test_sysctl_scanner_keeps_float_like_values_as_strings(tmp_path: Path) -> No
     assert isinstance(mod.sysctl["custom.version"], str)
 
 
+def test_sysctl_scanner_skips_ignored_host_path_and_conflicting_keys(
+    tmp_path: Path,
+) -> None:
+    etc_dir = tmp_path / "etc"
+    etc_dir.mkdir(parents=True)
+    (etc_dir / "sysctl.conf").write_text(
+        "\n".join(
+            [
+                "kernel.poweroff_cmd = /sbin/poweroff",
+                "kernel.core_pattern = |/usr/share/apport/apport -p%p -s%s -c%c",
+                "kernel.modprobe = /sbin/modprobe",
+                "kernel.hotplug = /sbin/hotplug",
+                "net.ipv6.conf.all.disable_ipv6 = 0",
+                "net.ipv6.conf.default.disable_ipv6 = 0",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    assert sysctl.scan(SystemContext(tmp_path)) is None
+
+
+def test_sysctl_scanner_filters_ignored_keys_while_keeping_valid_ones(
+    tmp_path: Path,
+) -> None:
+    etc_dir = tmp_path / "etc"
+    etc_dir.mkdir(parents=True)
+    (etc_dir / "sysctl.conf").write_text(
+        "\n".join(
+            [
+                "kernel.poweroff_cmd = /sbin/poweroff",
+                "kernel.core_pattern = |/usr/lib/systemd/systemd-coredump %P %u %g %s %t %c %h",
+                "net.ipv6.conf.all.disable_ipv6 = 0",
+                "vm.swappiness = 10",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    mod = sysctl.scan(SystemContext(tmp_path))
+    assert mod is not None
+    assert mod.sysctl == {"vm.swappiness": 10}
+
+
 @pytest.mark.nix_eval
 def test_sysctl_evaluates_against_nixos(
     tmp_path: Path,
@@ -107,6 +153,12 @@ def test_sysctl_evaluates_against_nixos(
     (etc_dir / "sysctl.conf").write_text(MOCK_SYSCTL_CONF, encoding="utf-8")
     (sysctl_d / "10-tuning.conf").write_text(MOCK_SYSCTL_DROPIN_10, encoding="utf-8")
     (sysctl_d / "99-custom.conf").write_text(MOCK_SYSCTL_DROPIN_99, encoding="utf-8")
+    (sysctl_d / "99-host-paths.conf").write_text(
+        "kernel.poweroff_cmd = /sbin/poweroff\n"
+        "kernel.core_pattern = |/usr/share/apport/apport\n"
+        "net.ipv6.conf.all.disable_ipv6 = 0\n",
+        encoding="utf-8",
+    )
 
     mod = sysctl.scan(SystemContext(tmp_path))
     assert mod is not None

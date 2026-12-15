@@ -1,7 +1,8 @@
 """Scan persistent kernel sysctl parameters from `/etc/sysctl.conf` and `/etc/sysctl.d`.
 
-Coerces canonical integer strings to ints for NixOS `boot.kernel.sysctl` and omits
-truthy IPv6-disable keys that are owned by `networking.enableIPv6`.
+Coerces canonical integer strings to ints for NixOS `boot.kernel.sysctl`, skips
+host-path or NixOS-conflicting kernel keys, and omits IPv6-disable keys that are
+either owned by `networking.enableIPv6` or already at the default `0`.
 """
 
 import re
@@ -19,6 +20,17 @@ SYSCTL_PATHS = [
     "/etc/sysctl.conf",
     "/etc/sysctl.d",
 ]
+
+# Keys that embed host distro binary paths (breaking coredumps/modprobe/hotplug
+# on NixOS) or conflict unconditionally with NixOS's shutdown.nix definitions.
+IGNORED_SYSCTL_KEYS = frozenset(
+    {
+        "kernel.core_pattern",
+        "kernel.poweroff_cmd",
+        "kernel.modprobe",
+        "kernel.hotplug",
+    }
+)
 
 IPV6_DISABLE_KEYS = frozenset(
     {
@@ -43,10 +55,11 @@ def scan(context: SystemContext) -> Sysctl | None:
 
     settings: dict[str, int | str] = {}
     for key, value in raw_config.items():
-        # Skip truthy IPv6 disable keys: the networking scanner maps them to
-        # networking.enableIPv6 = false, which already sets these sysctl keys
-        # in NixOS (emitting them here would duplicate or conflict with it).
-        if key in IPV6_DISABLE_KEYS and is_truthy(value):
+        if key in IGNORED_SYSCTL_KEYS:
+            continue
+        # Skip IPv6 disable keys: truthy values are mapped to networking.enableIPv6 = false
+        # by the networking scanner, and 0 already matches the NixOS default.
+        if key in IPV6_DISABLE_KEYS and (is_truthy(value) or value.strip() == "0"):
             continue
         settings[key] = _coerce_sysctl_value(value)
 

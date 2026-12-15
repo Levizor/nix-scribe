@@ -117,3 +117,19 @@ def test_scanner_registration():
     assert scanner.name == "programs.git"
     assert scanner.description == "Git version control"
     assert ScannerRegistry().get_all()["programs.git"] == scanner
+
+
+def test_scanner_default_enabled_false():
+    registry = ScannerRegistry()
+    mock_modules = {
+        "virtualisation": Scanner("virtualisation", default_enabled=False),
+        "virtualisation.docker": Scanner("virtualisation.docker"),
+    }
+
+    filtered_default = registry.filter(modules=mock_modules)
+    assert "virtualisation" not in filtered_default
+    assert "virtualisation.docker" in filtered_default
+
+    filtered_enabled = registry.filter(modules=mock_modules, enable=["virtualisation"])
+    assert "virtualisation" in filtered_enabled
+    assert "virtualisation.docker" in filtered_enabled

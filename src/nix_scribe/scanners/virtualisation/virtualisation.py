@@ -5,7 +5,9 @@ from nix_scribe.modules.nixos.virtualisation.virtualisation import (
     VmVariantVirtualisation,
 )
 
-virtualisation = Scanner("virtualisation")
+# Disabled by default so users do not get an unsolicited hardcoded vmVariant
+# block unless they explicitly opt in via `-e virtualisation`.
+virtualisation = Scanner("virtualisation", default_enabled=False)
 
 
 @virtualisation.scanner()

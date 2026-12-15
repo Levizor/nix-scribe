@@ -3,6 +3,10 @@ from nix_scribe.modules.nixos.virtualisation.virtualisation import Virtualisatio
 from nix_scribe.scanners.virtualisation.virtualisation import virtualisation
 
 
+def test_virtualisation_scanner_disabled_by_default():
+    assert virtualisation.default_enabled is False
+
+
 def test_virtualisation_scanner(tmp_path):
     context = SystemContext(tmp_path)
     mod = virtualisation.scan(context)
