@@ -6,7 +6,7 @@ import typer
 from rich.console import Console
 from rich.prompt import Confirm
 
-from nix_scribe.export import ModularizationLevel
+from nix_scribe.export import DefaultsMode, ModularizationLevel
 
 
 @dataclass
@@ -16,6 +16,7 @@ class CLIArguments:
     modularization: ModularizationLevel = ModularizationLevel.SINGLE_FILE
     format: str = "classic"
     flat: bool = False
+    defaults_mode: DefaultsMode = DefaultsMode.STRIP
     confirm: bool = False
     verbosity: int = 1
     mod_verbosity: int = 1

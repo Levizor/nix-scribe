@@ -135,6 +135,7 @@ def print_summary(
     output_path: Path,
     written_paths: list[Path] | None = None,
     log_file: Path | None = None,
+    omitted_defaults: int = 0,
 ) -> None:
     """Renders the end-of-run Rich execution summary panel."""
     grid = Table.grid(padding=(0, 2))
@@ -169,6 +170,13 @@ def print_summary(
     if skipped:
         grid.add_row(
             "", f"[dim]{len(skipped)} skipped (no configuration detected)[/dim]"
+        )
+
+    if omitted_defaults:
+        noun = "option" if omitted_defaults == 1 else "options"
+        grid.add_row(
+            "",
+            f"[dim]{omitted_defaults} default {noun} omitted (use --defaults keep to include)[/dim]",
         )
 
     pkg_state = context._packages

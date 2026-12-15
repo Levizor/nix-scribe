@@ -7,6 +7,12 @@ from nix_scribe.export.ast import (
     NixNode,
 )
 from nix_scribe.export.classic import ClassicExporter
+from nix_scribe.export.defaults import (
+    DefaultsMode,
+    filter_defaults,
+    load_nixos_defaults,
+    match_default,
+)
 from nix_scribe.export.exporter import (
     EXPORTER_REGISTRY,
     ConfigExporter,
@@ -70,6 +76,7 @@ __all__ = [
     "CommentNode",
     "ConfigExporter",
     "Conflict",
+    "DefaultsMode",
     "EmptyLineNode",
     "ExportOptions",
     "ExporterRegistry",
@@ -92,10 +99,13 @@ __all__ = [
     "WithExpr",
     "collect_expr_assets",
     "escape_nix_string",
+    "filter_defaults",
     "format_option_path",
     "format_segment",
     "get_exporter",
     "list_exporters",
+    "load_nixos_defaults",
+    "match_default",
     "nix_annotated",
     "nix_call",
     "nix_raw",

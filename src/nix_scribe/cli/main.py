@@ -14,6 +14,7 @@ from nix_scribe.cli.ui import (
     prompt_for_sudo,
 )
 from nix_scribe.export import (
+    DefaultsMode,
     ExportOptions,
     ModularizationLevel,
     UnknownExporterError,
@@ -71,6 +72,14 @@ def main(
             help="Emit flat dotted option paths instead of folded attribute sets",
         ),
     ] = False,
+    defaults: Annotated[
+        DefaultsMode,
+        typer.Option(
+            "--defaults",
+            case_sensitive=False,
+            help="How to handle options matching NixOS defaults: strip, comment, or keep",
+        ),
+    ] = DefaultsMode.STRIP,
     no_comment: Annotated[
         bool,
         typer.Option("--no-comment", help="Don't write comments to the output files"),
@@ -158,6 +167,7 @@ def main(
     args.modularization = ModularizationLevel(modularization)
     args.format = export_format
     args.flat = flat
+    args.defaults_mode = defaults
     args.verbosity = verbosity
     args.mod_verbosity = verbosity if not mod_verbosity else mod_verbosity
     args.no_comment = no_comment
@@ -224,6 +234,7 @@ def main(
             modules=active_modules,
             root_path=args.root_path,
             prompt_sudo=lambda: prompt_for_sudo(console),
+            defaults_mode=args.defaults_mode,
         )
 
         with create_scan_progress(console) as progress:
@@ -252,6 +263,7 @@ def main(
             output_path=args.output_path,
             written_paths=written_files,
             log_file=args.log_file,
+            omitted_defaults=len(scribe.stripped_defaults),
         )
     except (InvalidModuleError, UnknownExporterError) as e:
         raise typer.BadParameter(str(e)) from e

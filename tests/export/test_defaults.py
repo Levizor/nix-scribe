@@ -1,0 +1,358 @@
+from __future__ import annotations
+
+import json
+from io import StringIO
+from pathlib import Path
+
+import pytest
+from rich.console import Console
+from typer.testing import CliRunner
+
+from nix_scribe.cli.main import app
+from nix_scribe.cli.ui import print_summary
+from nix_scribe.export import (
+    DefaultsMode,
+    NixRenderer,
+    SystemConfiguration,
+    filter_defaults,
+    load_nixos_defaults,
+    match_default,
+    nix_call,
+    nix_raw,
+    nix_with_expr,
+)
+from nix_scribe.export.defaults import DEFAULT_COMMENT
+from nix_scribe.lib.asset import Asset
+from nix_scribe.lib.nix_module import NixModule, option
+from nix_scribe.lib.registry import Scanner
+from nix_scribe.nixscribe import NixScribe
+
+GENERIC_SYSTEM_ROOT = Path(__file__).parent.parent / "systems" / "generic"
+
+
+def test_load_nixos_defaults_bundled_and_custom(tmp_path: Path) -> None:
+    bundled = load_nixos_defaults()
+    assert isinstance(bundled, dict)
+    assert bundled["console.keyMap"] == "us"
+    assert bundled["services.journald.settings.Journal.Audit"] == "keep"
+    assert bundled["services.logind.settings.Login.KillUserProcesses"] is False
+    assert bundled["services.tailscale.port"] == 41641
+    assert bundled["users.users.<name>.description"] == ""
+    assert not any(
+        "/nix/store/" in str(k) or "/nix/store/" in str(v) for k, v in bundled.items()
+    )
+
+    # Returned copy must not mutate the cached bundled mapping
+    bundled["console.keyMap"] = "fr"
+    assert load_nixos_defaults()["console.keyMap"] == "us"
+
+    custom_file = tmp_path / "custom.json"
+    custom_file.write_text(json.dumps({"services.demo.port": 8080}), encoding="utf-8")
+    assert load_nixos_defaults(custom_file) == {"services.demo.port": 8080}
+
+    bad_file = tmp_path / "bad.json"
+    bad_file.write_text("[1, 2, 3]", encoding="utf-8")
+    with pytest.raises(ValueError, match="JSON object"):
+        load_nixos_defaults(bad_file)
+
+
+def test_match_default_exact_and_wildcards() -> None:
+    defaults = {
+        "console.keyMap": "us",
+        "users.users.<name>.description": "",
+        "services.udisks2.settings.udisks2.conf.defaults.encryption": "luks2",
+        "services.nested.<name>.items.<name>.enabled": False,
+        "services.foo.<name>.a.b": "val",
+    }
+
+    assert match_default(("console", "keyMap"), defaults) == (True, "us")
+    assert match_default(("users", "users", "alice", "description"), defaults) == (
+        True,
+        "",
+    )
+    assert match_default(
+        ("services", "udisks2", "settings", "udisks2.conf", "defaults", "encryption"),
+        defaults,
+    ) == (True, "luks2")
+    assert match_default(
+        ("services", "nested", "first", "items", "second", "enabled"), defaults
+    ) == (True, False)
+    assert match_default(("services", "foo", "bar", "a.b"), defaults) == (True, "val")
+    assert match_default(("users", "users", "alice", "uid"), defaults) == (False, None)
+    assert match_default((), defaults) == (False, None)
+
+
+def test_filter_defaults_strip_comment_keep_and_strict_bool() -> None:
+    defaults = {
+        "console.keyMap": "us",
+        "services.tailscale.port": 41641,
+        "services.demo.flag": True,
+        "services.demo.count": 1,
+        "services.demo.zero": 0,
+        "services.demo.off": False,
+        "users.users.<name>.description": "",
+    }
+
+    cfg = SystemConfiguration()
+    cfg.sources["console.console"] = "Console"
+    cfg.sources["services.tailscale"] = "Tailscale"
+    cfg.sources["services.demo"] = "Demo"
+    cfg.sources["users.users"] = "Users"
+
+    cfg.set_option(("console", "keyMap"), "us", source="console.console")
+    cfg.set_option(
+        ("services", "tailscale", "port"), 41641, source="services.tailscale"
+    )
+    cfg.set_option(
+        ("services", "tailscale", "enable"), True, source="services.tailscale"
+    )
+    # Strict bool vs int: integers must not match booleans
+    cfg.set_option(("services", "demo", "flag"), 1, source="services.demo")
+    cfg.set_option(("services", "demo", "count"), True, source="services.demo")
+    cfg.set_option(("services", "demo", "zero"), False, source="services.demo")
+    cfg.set_option(("services", "demo", "off"), 0, source="services.demo")
+    cfg.set_option(("users", "users", "alice", "description"), "", source="users.users")
+    cfg.set_option(
+        ("users", "users", "alice", "isNormalUser"), True, source="users.users"
+    )
+
+    kept_cfg, kept_matched = filter_defaults(
+        cfg, mode=DefaultsMode.KEEP, defaults=defaults
+    )
+    assert kept_cfg is cfg
+    assert kept_matched == []
+
+    stripped_cfg, stripped_matched = filter_defaults(
+        cfg, mode=DefaultsMode.STRIP, defaults=defaults
+    )
+    assert {r.path for r in stripped_matched} == {
+        ("console", "keyMap"),
+        ("services", "tailscale", "port"),
+        ("users", "users", "alice", "description"),
+    }
+    assert ("console", "keyMap") not in stripped_cfg
+    assert "console.console" not in stripped_cfg.sources
+    assert ("services", "tailscale", "port") not in stripped_cfg
+    assert ("services", "tailscale", "enable") in stripped_cfg
+    assert "services.tailscale" in stripped_cfg.sources
+    assert ("services", "demo", "flag") in stripped_cfg
+    assert ("services", "demo", "count") in stripped_cfg
+    assert ("services", "demo", "zero") in stripped_cfg
+    assert ("services", "demo", "off") in stripped_cfg
+    assert ("users", "users", "alice", "description") not in stripped_cfg
+    assert ("users", "users", "alice", "isNormalUser") in stripped_cfg
+
+    commented_cfg, commented_matched = filter_defaults(
+        cfg, mode=DefaultsMode.COMMENT, defaults=defaults
+    )
+    assert len(commented_matched) == 3
+    keymap_rec = commented_cfg.get(("console", "keyMap"))
+    assert keymap_rec is not None
+    assert keymap_rec.comment == DEFAULT_COMMENT
+    assert "console.console" in commented_cfg.sources
+    rendered = NixRenderer().render_configuration(commented_cfg)
+    assert f"# {DEFAULT_COMMENT}" in rendered
+
+
+def test_filter_defaults_preserves_comments_conflicts_and_nix_exprs() -> None:
+    defaults = {
+        "console.keyMap": "us",
+        "services.demo.shell": "pkgs.bash",
+        "services.demo.pkg": "pkgs.foo",
+        "services.demo.list": ["a"],
+        "services.demo.conflicted": "same",
+    }
+
+    cfg = SystemConfiguration()
+    cfg.sources["console.console"] = "Console"
+    cfg.sources["services.demo"] = "Demo"
+
+    cfg.set_option(
+        ("console", "keyMap"),
+        "us",
+        comment="explicitly configured in vconsole.conf",
+        source="console.console",
+    )
+    cfg.set_option(
+        ("services", "demo", "shell"), nix_raw("pkgs.bash"), source="services.demo"
+    )
+    cfg.set_option(
+        ("services", "demo", "pkg"),
+        nix_call("builtins.readFile", "x"),
+        source="services.demo",
+    )
+    cfg.set_option(
+        ("services", "demo", "list"),
+        nix_with_expr("pkgs", ["a"]),
+        source="services.demo",
+    )
+    cfg.set_option(("services", "demo", "conflicted"), "same", source="services.demo")
+    cfg.set_option(("services", "demo", "conflicted"), "other", source="other.scanner")
+
+    stripped, matched = filter_defaults(cfg, mode=DefaultsMode.STRIP, defaults=defaults)
+    assert matched == []
+    assert ("console", "keyMap") in stripped
+    assert ("services", "demo", "shell") in stripped
+    assert ("services", "demo", "pkg") in stripped
+    assert ("services", "demo", "list") in stripped
+    assert ("services", "demo", "conflicted") in stripped
+
+    commented, c_matched = filter_defaults(
+        cfg, mode=DefaultsMode.COMMENT, defaults=defaults
+    )
+    assert [r.path for r in c_matched] == [
+        ("console", "keyMap"),
+        ("services", "demo", "conflicted"),
+    ]
+    rec = commented.get(("console", "keyMap"))
+    assert rec is not None
+    assert rec.comment == f"explicitly configured in vconsole.conf | {DEFAULT_COMMENT}"
+    # NixExpr values remain untouched even in COMMENT mode
+    shell_rec = commented.get(("services", "demo", "shell"))
+    assert shell_rec is not None
+    assert shell_rec.comment is None
+
+
+def test_filter_defaults_drops_empty_source_but_keeps_source_with_asset() -> None:
+    defaults = {
+        "console.keyMap": "us",
+        "services.tailscale.port": 41641,
+    }
+    cfg = SystemConfiguration()
+    cfg.sources["console.console"] = "Console"
+    cfg.sources["services.tailscale"] = "Tailscale"
+    cfg.set_option(("console", "keyMap"), "us", source="console.console")
+    cfg.set_option(
+        ("services", "tailscale", "port"), 41641, source="services.tailscale"
+    )
+    cfg.add_asset(Asset("tailscale.txt", "note"), source="services.tailscale")
+
+    stripped, matched = filter_defaults(cfg, mode=DefaultsMode.STRIP, defaults=defaults)
+    assert len(matched) == 2
+    assert "console.console" not in stripped.sources
+    assert "services.tailscale" in stripped.sources
+
+
+def test_nixscribe_defaults_mode_and_summary(tmp_path: Path) -> None:
+    class ConsoleMod(NixModule, prefix="console"):
+        keyMap: str = option()
+
+    scanner = Scanner("console.console", description="Console settings")
+
+    @scanner.scanner()
+    def scan_console(context) -> ConsoleMod:
+        return ConsoleMod(keyMap="us")
+
+    scribe_strip = NixScribe(
+        modules={"console.console": scanner},
+        root_path=tmp_path,
+        defaults_mode=DefaultsMode.STRIP,
+    )
+    cfg_strip = scribe_strip.scan()
+    assert not cfg_strip.options
+    assert "console.console" not in cfg_strip.sources
+    assert scribe_strip.configured_modules == []
+    assert scribe_strip.skipped_modules == ["console.console"]
+    assert len(scribe_strip.stripped_defaults) == 1
+    assert scribe_strip.stripped_defaults[0].path == ("console", "keyMap")
+
+    scribe_comment = NixScribe(
+        modules={"console.console": scanner},
+        root_path=tmp_path,
+        defaults_mode=DefaultsMode.COMMENT,
+    )
+    cfg_comment = scribe_comment.scan()
+    assert ("console", "keyMap") in cfg_comment
+    assert cfg_comment.get(("console", "keyMap")).comment == DEFAULT_COMMENT
+    assert scribe_comment.configured_modules == ["console.console"]
+    assert scribe_comment.stripped_defaults == []
+
+    scribe_keep = NixScribe(
+        modules={"console.console": scanner},
+        root_path=tmp_path,
+        defaults_mode=DefaultsMode.KEEP,
+    )
+    cfg_keep = scribe_keep.scan()
+    assert ("console", "keyMap") in cfg_keep
+    assert cfg_keep.get(("console", "keyMap")).comment is None
+    assert scribe_keep.stripped_defaults == []
+
+    buf = StringIO()
+    console = Console(file=buf, force_terminal=False, color_system=None)
+    print_summary(
+        console,
+        context=scribe_strip.context,
+        configured=scribe_strip.configured_modules,
+        skipped=scribe_strip.skipped_modules,
+        total_duration=0.1,
+        output_path=tmp_path,
+        omitted_defaults=len(scribe_strip.stripped_defaults),
+    )
+    summary_text = buf.getvalue()
+    assert "1 default option omitted (use --defaults keep to include)" in summary_text
+
+
+def test_cli_defaults_flag_modes(tmp_path: Path) -> None:
+    runner = CliRunner()
+
+    strip_dir = tmp_path / "strip"
+    res_strip = runner.invoke(
+        app,
+        [
+            str(GENERIC_SYSTEM_ROOT),
+            "-o",
+            str(strip_dir),
+            "--flat",
+            "--defaults",
+            "strip",
+            "--no-log-file",
+            "--confirm",
+            "-v",
+            "0",
+        ],
+    )
+    assert res_strip.exit_code == 0, res_strip.output
+    strip_nix = (strip_dir / "configuration.nix").read_text(encoding="utf-8")
+    assert "boot.loader.grub.enable = true;" not in strip_nix
+
+    comment_dir = tmp_path / "comment"
+    res_comment = runner.invoke(
+        app,
+        [
+            str(GENERIC_SYSTEM_ROOT),
+            "-o",
+            str(comment_dir),
+            "--flat",
+            "--defaults",
+            "comment",
+            "--no-log-file",
+            "--confirm",
+            "-v",
+            "0",
+        ],
+    )
+    assert res_comment.exit_code == 0, res_comment.output
+    comment_nix = (comment_dir / "configuration.nix").read_text(encoding="utf-8")
+    assert "boot.loader.grub.enable = true;" in comment_nix
+    assert f"# {DEFAULT_COMMENT}" in comment_nix
+
+    keep_dir = tmp_path / "keep"
+    res_keep = runner.invoke(
+        app,
+        [
+            str(GENERIC_SYSTEM_ROOT),
+            "-o",
+            str(keep_dir),
+            "--flat",
+            "--defaults",
+            "keep",
+            "--no-log-file",
+            "--confirm",
+            "-v",
+            "0",
+        ],
+    )
+    assert res_keep.exit_code == 0, res_keep.output
+    keep_nix = (keep_dir / "configuration.nix").read_text(encoding="utf-8")
+    assert "boot.loader.grub.enable = true;" in keep_nix
+    assert f"# {DEFAULT_COMMENT}" not in keep_nix

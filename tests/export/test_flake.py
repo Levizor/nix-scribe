@@ -265,4 +265,7 @@ def test_cli_flake_format(tmp_path: Path):
     assert (out_dir / "configuration.nix").exists()
     assert (out_dir / "boot.nix").exists()
     assert "nixpkgs.lib.nixosSystem" in (out_dir / "flake.nix").read_text()
-    assert "boot.loader.grub.enable = true;" in (out_dir / "boot.nix").read_text()
+    assert (
+        "boot.loader.grub.enableCryptodisk = true;"
+        in (out_dir / "boot.nix").read_text()
+    )
