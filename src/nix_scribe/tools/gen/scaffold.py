@@ -6,7 +6,8 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
-from nix_scribe.lib.nix_module import NixModule
+from nix_scribe.lib.nix_module import UNSET, NixModule
+from nix_scribe.lib.nixpkgs_data import extract_option_default
 from nix_scribe.tools.gen.types import map_nix_type
 
 DEFAULT_MIN_SUBMODULE_OPTIONS = 3
@@ -116,6 +117,7 @@ def _format_option_call(
     inline: bool = False,
     requires_pkgs: bool = False,
     comment: str | None = None,
+    nix_default: Any = UNSET,
 ) -> str:
     args: list[str] = []
     if explicit_path is not None:
@@ -124,6 +126,8 @@ def _format_option_call(
         args.append("inline=True")
     if requires_pkgs:
         args.append('arguments={"pkgs"}')
+    if nix_default is not UNSET:
+        args.append(f"nix_default={nix_default!r}")
     if comment:
         args.append(f"comment={json.dumps(comment)}")
     return f"option({', '.join(args)})"
@@ -144,6 +148,7 @@ class _ClassFields:
         inline: bool = False,
         requires_pkgs: bool = False,
         comment: str | None = None,
+        nix_default: Any = UNSET,
     ) -> None:
         py_name, needs_path = _to_field_name(nix_path)
         base = py_name
@@ -160,6 +165,7 @@ class _ClassFields:
             inline=inline,
             requires_pkgs=requires_pkgs,
             comment=comment,
+            nix_default=nix_default,
         )
         self.lines.append(f"    {py_name}: {type_annotation} = {opt_call}")
 
@@ -227,15 +233,26 @@ class _ModuleEmitter:
         return self.max_depth is not None and depth >= self.max_depth
 
     def _emit_leaf(
-        self, cls_fields: _ClassFields, nix_path: str, meta: dict[str, Any]
+        self,
+        cls_fields: _ClassFields,
+        nix_path: str,
+        meta: dict[str, Any],
+        *,
+        in_wildcard: bool = False,
     ) -> None:
         mapped = map_nix_type(meta.get("type", ""))
         self.uses_any = self.uses_any or mapped.requires_any
+        nix_default: Any = UNSET
+        if not in_wildcard:
+            default_val = extract_option_default(meta)
+            if default_val is not None:
+                nix_default = default_val
         cls_fields.add(
             nix_path,
             mapped.annotation,
             requires_pkgs=mapped.requires_pkgs,
             comment=self._comment_for(meta),
+            nix_default=nix_default,
         )
 
     def _emit_wildcard_field(
@@ -257,7 +274,9 @@ class _ModuleEmitter:
             return
 
         sub_cls = self._allocate_class_name(cls_name, seg, suffix)
-        if self._emit_class(child.children[wildcard], sub_cls, depth + 1):
+        if self._emit_class(
+            child.children[wildcard], sub_cls, depth + 1, in_wildcard=True
+        ):
             cls_fields.add(seg, container_tpl.format(cls=sub_cls), comment=comment)
 
     def _emit_namespace(
@@ -267,21 +286,30 @@ class _ModuleEmitter:
         seg: str,
         child: _OptionNode,
         depth: int,
+        *,
+        in_wildcard: bool = False,
     ) -> None:
         if self._at_depth_limit(depth):
             if child.option_meta is not None:
-                self._emit_leaf(cls_fields, seg, child.option_meta)
+                self._emit_leaf(
+                    cls_fields, seg, child.option_meta, in_wildcard=in_wildcard
+                )
             return
 
         leaves = _collect_flattenable_leaves(child, [seg])
         if leaves is not None and len(leaves) < self.min_submodule_options:
             for leaf_path, leaf_node in leaves:
                 if leaf_node.option_meta is not None:
-                    self._emit_leaf(cls_fields, leaf_path, leaf_node.option_meta)
+                    self._emit_leaf(
+                        cls_fields,
+                        leaf_path,
+                        leaf_node.option_meta,
+                        in_wildcard=in_wildcard,
+                    )
             return
 
         sub_cls = self._allocate_class_name(cls_name, seg)
-        if self._emit_class(child, sub_cls, depth + 1):
+        if self._emit_class(child, sub_cls, depth + 1, in_wildcard=in_wildcard):
             cls_fields.add(seg, sub_cls, comment=self._comment_for(child.option_meta))
 
     def _emit_class(
@@ -291,12 +319,15 @@ class _ModuleEmitter:
         depth: int,
         *,
         is_root: bool = False,
+        in_wildcard: bool = False,
     ) -> bool:
         cls_fields = _ClassFields()
 
         if is_root and list(node.children.keys()) == ["<name>"]:
             entry_cls = self._allocate_class_name(cls_name, "", "Entry")
-            if self._emit_class(node.children["<name>"], entry_cls, depth + 1):
+            if self._emit_class(
+                node.children["<name>"], entry_cls, depth + 1, in_wildcard=True
+            ):
                 cls_fields.add(
                     self.prefix.split(".")[-1],
                     f"dict[str, {entry_cls}]",
@@ -307,7 +338,9 @@ class _ModuleEmitter:
                 if seg in _WILDCARD_SPECS:
                     continue
                 if _is_open_submodule(child.option_meta) and child.option_meta:
-                    self._emit_leaf(cls_fields, seg, child.option_meta)
+                    self._emit_leaf(
+                        cls_fields, seg, child.option_meta, in_wildcard=in_wildcard
+                    )
                 elif "<name>" in child.children:
                     self._emit_wildcard_field(
                         cls_fields, cls_name, seg, child, "<name>", depth
@@ -317,9 +350,18 @@ class _ModuleEmitter:
                         cls_fields, cls_name, seg, child, "*", depth
                     )
                 elif child.children:
-                    self._emit_namespace(cls_fields, cls_name, seg, child, depth)
+                    self._emit_namespace(
+                        cls_fields,
+                        cls_name,
+                        seg,
+                        child,
+                        depth,
+                        in_wildcard=in_wildcard,
+                    )
                 elif child.option_meta is not None:
-                    self._emit_leaf(cls_fields, seg, child.option_meta)
+                    self._emit_leaf(
+                        cls_fields, seg, child.option_meta, in_wildcard=in_wildcard
+                    )
 
         if not cls_fields.lines:
             return False

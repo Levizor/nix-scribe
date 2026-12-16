@@ -10,8 +10,8 @@ class Sddm(
 ):
     """Simple Desktop Display Manager"""
 
-    enable: bool = option()
-    wayland_enable: bool = option("wayland.enable")
-    autoNumlock: bool = option()
-    theme: str = option()
+    enable: bool = option(nix_default=False)
+    wayland_enable: bool = option("wayland.enable", nix_default=False)
+    autoNumlock: bool = option(nix_default=False)
+    theme: str = option(nix_default="")
     settings: dict[str, Any] = option()

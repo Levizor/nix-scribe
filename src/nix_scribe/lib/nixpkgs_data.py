@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import time
 import urllib.request
 from pathlib import Path
 from typing import Any
+
+from nix_scribe.lib.parsers.nix_literal import NixLiteral, parse_nix_literal
 
 DEFAULT_CHANNEL = "nixos-unstable"
 DEFAULT_CACHE_TTL_SECONDS = 86400
@@ -46,6 +49,60 @@ def _download_brotli(artifact: str, channel: str) -> bytes:
         return brotli.decompress(resp.read())
 
 
+def _has_nix_store_path(value: Any) -> bool:
+    if isinstance(value, str):
+        return "/nix/store/" in value
+    if isinstance(value, list):
+        return any(_has_nix_store_path(item) for item in value)
+    return False
+
+
+def extract_option_default(meta: dict[str, Any]) -> NixLiteral | None:
+    """Extracts a static NixOS default value from an options.json metadata dict.
+
+    Returns ``None`` when the option uses ``defaultText``, has no ``default``,
+    or evaluates to a dynamic/non-literal/empty-collection value.
+    """
+    if "defaultText" in meta or "default" not in meta:
+        return None
+
+    raw = meta["default"]
+    if raw is None:
+        return None
+
+    if isinstance(raw, dict):
+        if raw.get("_type") == "literalMD":
+            return None
+        text = raw.get("text")
+        if isinstance(text, str):
+            return parse_nix_literal(text)
+        return None
+
+    if isinstance(raw, str):
+        return parse_nix_literal(raw)
+
+    if isinstance(raw, (bool, int)):
+        return raw
+
+    if isinstance(raw, float):
+        return raw if math.isfinite(raw) else None
+
+    if isinstance(raw, list):
+        if not raw:
+            return None
+        if not all(
+            isinstance(item, (bool, int, float, str))
+            and (not isinstance(item, float) or math.isfinite(item))
+            for item in raw
+        ):
+            return None
+        if _has_nix_store_path(raw):
+            return None
+        return list(raw)
+
+    return None
+
+
 class NixpkgsOptionsIndex:
     """Lookup index over NixOS options.json."""
 
@@ -74,20 +131,20 @@ class NixpkgsOptionsIndex:
 
     def has_option(self, path: str) -> bool:
         """Checks whether a NixOS option path exists in options.json."""
+        return self.get(path) is not None
+
+    def get(self, path: str) -> dict[str, Any] | None:
+        """Returns raw option metadata if present, resolving submodule fallbacks."""
         if path in self._options:
-            return True
+            return self._options[path]
 
         idx = path.rfind(".")
         while idx != -1:
             if path[:idx] in self._submodules and path[idx + 1 :] in self._options:
-                return True
+                return self._options[path[idx + 1 :]]
             idx = path.rfind(".", 0, idx)
 
-        return False
-
-    def get(self, path: str) -> dict[str, Any] | None:
-        """Returns raw option metadata if present."""
-        return self._options.get(path)
+        return None
 
     def by_prefix(self, prefix: str) -> dict[str, dict[str, Any]]:
         """Returns all options equal to or nested under the given prefix."""

@@ -5,6 +5,7 @@ from dataclasses import MISSING, Field, dataclass, field, fields
 from typing import TYPE_CHECKING, Any, ClassVar, cast, dataclass_transform, get_origin
 
 from nix_scribe.export.expr import AnnotatedExpr, collect_expr_assets
+from nix_scribe.export.ir import UNSET
 from nix_scribe.lib.asset import Asset
 
 if TYPE_CHECKING:
@@ -25,6 +26,8 @@ class OptionMetadata:
     root: bool = False
     # Inlines dictionary fields directly under the parent prefix.
     inline: bool = False
+    # Upstream NixOS default value (or nested dict of leaf defaults) for post-scan filtering.
+    nix_default: Any = UNSET
 
 
 _DEFAULT_OPTION_METADATA = OptionMetadata()
@@ -43,6 +46,7 @@ def option(
     arguments: set[str] | None = None,
     root: bool = False,
     inline: bool = False,
+    nix_default: Any = UNSET,
     **kwargs: Any,
 ) -> Any:
     """Declares a NixModule field with Nix option metadata."""
@@ -54,6 +58,7 @@ def option(
         arguments=set(arguments) if arguments else set(),
         root=root,
         inline=inline,
+        nix_default=nix_default,
     )
     return field(default=None, metadata=metadata, **kwargs)
 

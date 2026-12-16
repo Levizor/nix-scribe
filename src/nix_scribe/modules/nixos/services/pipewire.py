@@ -22,12 +22,12 @@ class Pipewire(
 ):
     """PipeWire multimedia and audio server configuration."""
 
-    enable: bool = option()
-    systemWide: bool = option()
-    socketActivation: bool = option()
-    alsa_enable: bool = option("alsa.enable")
-    alsa_support32Bit: bool = option("alsa.support32Bit")
-    pulse_enable: bool = option("pulse.enable")
-    jack_enable: bool = option("jack.enable")
+    enable: bool = option(nix_default=False)
+    systemWide: bool = option(nix_default=False)
+    socketActivation: bool = option(nix_default=True)
+    alsa_enable: bool = option("alsa.enable", nix_default=False)
+    alsa_support32Bit: bool = option("alsa.support32Bit", nix_default=False)
+    pulse_enable: bool = option("pulse.enable", nix_default=False)
+    jack_enable: bool = option("jack.enable", nix_default=False)
     extraConfig: PipewireExtraConfig = option()
     wireplumber: PipewireWireplumber = option()

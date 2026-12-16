@@ -4,12 +4,14 @@ from pathlib import Path
 
 import pytest
 
+from nix_scribe.export.ir import _values_equal
 from nix_scribe.lib.introspection import discover_contracts, inspect_contract
 from nix_scribe.lib.nix_module import NixModule
 from nix_scribe.lib.nixpkgs_data import (
     DEFAULT_CHANNEL,
     NixpkgsOptionsIndex,
     NixpkgsPackagesIndex,
+    extract_option_default,
 )
 
 
@@ -88,10 +90,26 @@ def test_contract_against_nixpkgs(
         if not packages_index.has_package(pkg)
     ]
 
+    default_mismatches: list[str] = []
+    for opt_path, declared_default in spec.option_defaults.items():
+        meta = options_index.get(opt_path)
+        if meta is None:
+            continue
+        upstream_def = extract_option_default(meta)
+        if upstream_def is not None and not _values_equal(
+            declared_default, upstream_def
+        ):
+            default_mismatches.append(
+                f"{opt_path}: contract declares {declared_default!r}, "
+                f"nixpkgs default is {upstream_def!r}"
+            )
+
     errors: list[str] = []
     if missing_options:
         errors.append(f"options not found in nixpkgs: {missing_options}")
     if missing_packages:
         errors.append(f"claimed packages not found in nixpkgs: {missing_packages}")
+    if default_mismatches:
+        errors.append(f"nix_default mismatches against nixpkgs: {default_mismatches}")
 
     assert not errors, f"[{contract_cls.__name__}] " + "; ".join(errors)

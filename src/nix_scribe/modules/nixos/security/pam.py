@@ -13,9 +13,9 @@ class PamService(NixModule):
 class Pam(NixModule, prefix="security.pam"):
     """PAM (Pluggable Authentication Modules) Configuration"""
 
-    ssh_agent_auth_enable: bool = option("sshAgentAuth.enable")
-    u2f_enable: bool = option("u2f.enable")
-    yubico_enable: bool = option("yubico.enable")
-    mount_enable: bool = option("mount.enable")
+    ssh_agent_auth_enable: bool = option("sshAgentAuth.enable", nix_default=False)
+    u2f_enable: bool = option("u2f.enable", nix_default=False)
+    yubico_enable: bool = option("yubico.enable", nix_default=False)
+    mount_enable: bool = option("mount.enable", nix_default=False)
     howdy_enable: bool = option("howdy.enable")
     services: dict[str, PamService] = option()

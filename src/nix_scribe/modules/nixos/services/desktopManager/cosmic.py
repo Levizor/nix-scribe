@@ -44,4 +44,4 @@ class Cosmic(
 ):
     """Cosmic desktop environment"""
 
-    enable: bool = option()
+    enable: bool = option(nix_default=False)

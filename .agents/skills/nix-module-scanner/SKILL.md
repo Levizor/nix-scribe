@@ -47,8 +47,8 @@ class MyService(
 ):
     """My Service NixOS configuration."""
 
-    enable: bool = option()
-    port: int = option()
+    enable: bool = option(nix_default=False)
+    port: int = option(nix_default=8080)
     settings: dict[str, Any] = option()
     extraPackage: Any = option(arguments={"pkgs"})
 ```
@@ -56,6 +56,7 @@ class MyService(
 ### Contract Rules
 - **Slim, scanner-scoped contracts (current convention)**: Keep only the options the scanner actually populates (plus `enable`), pruning unused scaffolded fields and NixOS-only plumbing (`package`, `user`, `group` unless scanned). This keeps contracts small and readable, gives a 1-to-1 view of what `nix-scribe` maps, and avoids `pytest -m meta` breakage when upstream nixpkgs removes unused options. Additional options can always be added later as scanner coverage grows.
 - **Natural Python types only**: Use `bool`, `int`, `str`, `list[str]`, `dict[str, Any]`. Never use `| None` in option annotations — all options are presence-driven and default implicitly until set.
+- **Contract `nix_default` metadata**: Declare static upstream NixOS defaults directly on options via `option(..., nix_default=...)` (or a nested dict for freeform `settings` options, e.g. `nix_default={"KillUserProcesses": False}`). `nix-scribe-gen` scaffolds static defaults automatically from `options.json`, `pytest -m meta` cross-checks them against nixpkgs, and `--defaults keep-enable|strip|comment|keep` filters matching defaults post-scan. Never populate Python attributes from `nix_default`, and skip dynamic `<name>` submodule options or options using `defaultText`.
 - **Package claims**: Declare claimed nixpkgs package names via `claims={"<pkg>"}` on the class, conditionally on an option (`option(..., claims={"<pkg>"})`), or dynamically via `mod.claim("<pkg>")` so claimed packages are not duplicated in `environment.systemPackages`. Determine exact claim names from multiple sources (never guess or rely on a single heuristic):
   1. **Upstream NixOS module source (primary)**: Check `<prefix>.package` in `nix-scribe-gen <prefix> --inspect` and inspect `environment.systemPackages` / `cfg.package` in `$NIX_SCRIBE_NIXPKGS_PATH/<declaration>` to see which nixpkgs package(s) the NixOS module actually installs (e.g. `services.printing` -> `cups`, `hardware.bluetooth` -> `bluez`).
   2. **`pkgmap` CLI (cross-check against host resolution)**: Run `pkgmap resolve <distro-pkg> --from <ubuntu|fedora|arch> --to nixpkgs --fallback` (available on `PATH` in the devShell) to check what nixpkgs name `nix-scribe`'s package resolver emits for the host package(s). Treat `pkgmap` as a supplementary hint — it can occasionally miss or mis-map split packages.
@@ -119,6 +120,6 @@ def scan(context: SystemContext) -> MyService | None:
 - **Execution phases**: Use `ScannerPhase.EARLY` (10), `ScannerPhase.NORMAL` (50, default), or `ScannerPhase.LATE` (100, aggregators like `environment.system_packages`).
 - **Domain *why* comments (no *what* comments)**: Give every non-trivial scanner a 3–6 line module docstring covering its distro sources (Ubuntu/Fedora/Arch differences) and key NixOS caveats/omissions. Never restate Python syntax or use numbered comments; add crisp 1–2 line inline *why* comments only for non-obvious distro quirks, NixOS assertions/type constraints, or cross-scanner ownership boundaries.
 - **Default-values policy**:
-  1. Omit option values that match NixOS's own default.
+  1. Declare static upstream NixOS defaults on the contract via `option(..., nix_default=...)` and rely on the post-scan `--defaults keep-enable|strip|comment|keep` filter rather than duplicating `DEFAULT_*` constants in scanners.
   2. Emit `enable = false` only when NixOS defaults to `true` and the source system explicitly disabled it.
   3. Do not try to deduplicate indirect NixOS `mkDefault` chains across unrelated scanners.

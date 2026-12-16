@@ -10,6 +10,18 @@ from nix_scribe.lib.asset import Asset
 
 OptionPath = tuple[str, ...]
 
+
+class _UnsetType:
+    """Sentinel marking an undeclared optional value (distinct from None)."""
+
+    __slots__ = ()
+
+    def __repr__(self) -> str:
+        return "UNSET"
+
+
+UNSET: Any = _UnsetType()
+
 _VALID_IDENT_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_\-]*$")
 _UNESCAPED_QUOTE_SEGMENT_RE = re.compile(r'^"(?:[^"\\]|\\.)*"$')
 
@@ -186,6 +198,7 @@ class OptionRecord:
     arguments: frozenset[str] = frozenset()
     source: str | None = None
     conflicts: tuple[Conflict, ...] = ()
+    nix_default: Any = UNSET
 
     @property
     def key(self) -> str:
@@ -290,6 +303,7 @@ class SystemConfiguration:
         comment: str | None = None,
         arguments: Iterable[str] = (),
         source: str | None = None,
+        nix_default: Any = UNSET,
     ) -> Conflict | None:
         """Inserts or merges a leaf option, returning a Conflict if values disagree."""
         norm_path = self._to_path(path)
@@ -304,12 +318,16 @@ class SystemConfiguration:
                 comment=comment,
                 arguments=arg_set,
                 source=source,
+                nix_default=nix_default,
             )
             return None
 
         existing = self.options[norm_path]
         merged_comment = _merge_comments(existing.comment, comment)
         merged_args = existing.arguments | arg_set
+        merged_default = (
+            existing.nix_default if existing.nix_default is not UNSET else nix_default
+        )
 
         if isinstance(existing.value, list) and isinstance(value, list):
             merged_val = _dedupe_list([*existing.value, *value])
@@ -320,6 +338,7 @@ class SystemConfiguration:
                 arguments=merged_args,
                 source=existing.source,
                 conflicts=existing.conflicts,
+                nix_default=merged_default,
             )
             return None
 
@@ -331,6 +350,7 @@ class SystemConfiguration:
                 arguments=merged_args,
                 source=existing.source,
                 conflicts=existing.conflicts,
+                nix_default=merged_default,
             )
             return None
 
@@ -342,6 +362,7 @@ class SystemConfiguration:
             arguments=existing.arguments,
             source=existing.source,
             conflicts=(*existing.conflicts, conflict),
+            nix_default=merged_default,
         )
         return conflict
 
@@ -364,6 +385,7 @@ class SystemConfiguration:
                 comment=record.comment,
                 arguments=record.arguments,
                 source=record.source,
+                nix_default=record.nix_default,
             )
             if conflict is not None:
                 conflicts.append(conflict)
@@ -376,6 +398,7 @@ class SystemConfiguration:
                     arguments=curr.arguments,
                     source=curr.source,
                     conflicts=(*curr.conflicts, *record.conflicts),
+                    nix_default=curr.nix_default,
                 )
 
         for asset_record in other.assets:
@@ -417,6 +440,7 @@ class SystemConfiguration:
                             arguments=first.arguments,
                             source=first.source,
                             conflicts=first.conflicts,
+                            nix_default=first.nix_default,
                         )
                 else:
                     config.set_option(path, v, comment=comment, source=source)
