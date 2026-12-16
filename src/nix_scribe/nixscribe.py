@@ -9,7 +9,13 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Protocol
 
-from nix_scribe.export import SystemConfiguration, SystemMetadata
+from nix_scribe.export import (
+    DefaultsMode,
+    OptionRecord,
+    SystemConfiguration,
+    SystemMetadata,
+    filter_defaults,
+)
 from nix_scribe.lib.context import ElevationRequest, SystemContext
 from nix_scribe.lib.emitter import emit_config
 from nix_scribe.lib.nix_module import NixModule
@@ -41,12 +47,15 @@ class NixScribe:
         root_path: Path = Path("/"),
         use_sudo: bool | None = None,
         prompt_sudo: Callable[[], bool] | None = None,
+        defaults_mode: DefaultsMode = DefaultsMode.KEEP_ENABLE,
     ) -> None:
         resolved_sudo = use_sudo if use_sudo is not None else (os.geteuid() == 0)
         self.context = SystemContext(root_path, use_sudo=resolved_sudo)
         self.modules = ScannerScheduler.schedule(modules)
         self.results: dict[str, NixModule | None] = dict.fromkeys(self.modules)
         self.config: SystemConfiguration | None = None
+        self.defaults_mode: DefaultsMode = defaults_mode
+        self.stripped_defaults: list[OptionRecord] = []
         self._prompt_sudo = prompt_sudo
 
     @property
@@ -81,6 +90,7 @@ class NixScribe:
 
         scan_start = time.perf_counter()
         self.results = dict.fromkeys(self.modules)
+        self.stripped_defaults = []
         system_config = SystemConfiguration(metadata=self._collect_metadata())
 
         for scanner in self.modules.values():
@@ -89,6 +99,30 @@ class NixScribe:
             self._scan_module(scanner, system_config, observer=observer)
             if observer is not None:
                 observer.on_scanner_done(scanner.name)
+
+        system_config, matched_defaults = filter_defaults(
+            system_config, mode=self.defaults_mode
+        )
+        if self.defaults_mode in (DefaultsMode.KEEP_ENABLE, DefaultsMode.STRIP):
+            self.stripped_defaults = matched_defaults
+            if matched_defaults:
+                logger.info(
+                    "Omitted %d option(s) matching NixOS defaults",
+                    len(matched_defaults),
+                )
+                for rec in matched_defaults:
+                    logger.debug("Omitted default option: %s = %r", rec.key, rec.value)
+            # Clear modules whose emitted options were all stripped and have no standalone assets
+            for mod_name, mod_result in list(self.results.items()):
+                if mod_result is not None and mod_name not in system_config.sources:
+                    self.results[mod_name] = None
+        elif self.defaults_mode == DefaultsMode.COMMENT and matched_defaults:
+            logger.info(
+                "Annotated %d option(s) matching NixOS defaults",
+                len(matched_defaults),
+            )
+            for rec in matched_defaults:
+                logger.debug("Annotated default option: %s = %r", rec.key, rec.value)
 
         total_modules = len(self.modules)
         scan_duration = time.perf_counter() - scan_start
