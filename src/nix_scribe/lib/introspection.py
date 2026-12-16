@@ -6,11 +6,12 @@ import inspect
 import types
 import typing
 from collections.abc import Sequence
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, field, fields
 from pathlib import Path
 from typing import Any, Union, get_args, get_origin
 
-from nix_scribe.lib.nix_module import NixModule, get_option_metadata
+from nix_scribe.export.ir import format_segment, normalize_literal_segment
+from nix_scribe.lib.nix_module import UNSET, NixModule, get_option_metadata
 
 
 @dataclass(frozen=True)
@@ -21,6 +22,7 @@ class ContractSpec:
     prefix: str | None
     option_paths: list[str]
     package_claims: set[str]
+    option_defaults: dict[str, Any] = field(default_factory=dict)
 
 
 def _unwrap_optional(ann: Any) -> Any:
@@ -71,11 +73,25 @@ def _get_resolved_annotations(cls: type[Any]) -> dict[str, Any]:
         return inspect.get_annotations(cls, eval_str=False)
 
 
+def _flatten_option_defaults(
+    base_path: str,
+    value: Any,
+    out: dict[str, Any],
+) -> None:
+    if isinstance(value, dict):
+        for k, v in value.items():
+            seg = format_segment(normalize_literal_segment(str(k)))
+            _flatten_option_defaults(_join_path(base_path, seg), v, out)
+    elif base_path:
+        out[base_path] = value
+
+
 def _collect_contract_details(
     mod_cls: type[NixModule],
     current_prefix: str,
     option_paths: list[str],
     package_claims: set[str],
+    option_defaults: dict[str, Any],
 ) -> None:
     package_claims.update(mod_cls._declared_claims)
     annotations = _get_resolved_annotations(mod_cls)
@@ -97,22 +113,32 @@ def _collect_contract_details(
         if submodule is not None:
             sub_cls, wildcard = submodule
             _collect_contract_details(
-                sub_cls, _join_path(full_path, wildcard), option_paths, package_claims
+                sub_cls,
+                _join_path(full_path, wildcard),
+                option_paths,
+                package_claims,
+                option_defaults,
             )
         elif full_path:
             option_paths.append(full_path)
+            if meta.nix_default is not UNSET:
+                _flatten_option_defaults(full_path, meta.nix_default, option_defaults)
 
 
 def inspect_contract(cls: type[NixModule]) -> ContractSpec:
-    """Extracts declared NixOS option paths and package claims from a NixModule class."""
+    """Extracts declared NixOS option paths, defaults, and package claims from a NixModule class."""
     option_paths: list[str] = []
     package_claims: set[str] = set()
-    _collect_contract_details(cls, cls.prefix or "", option_paths, package_claims)
+    option_defaults: dict[str, Any] = {}
+    _collect_contract_details(
+        cls, cls.prefix or "", option_paths, package_claims, option_defaults
+    )
     return ContractSpec(
         module_class=cls,
         prefix=cls.prefix,
         option_paths=option_paths,
         package_claims=package_claims,
+        option_defaults=option_defaults,
     )
 
 

@@ -33,10 +33,10 @@ Follow [nix-module-scanner](../nix-module-scanner/SKILL.md) for templates and ru
    ```bash
    nix-scribe-gen <prefix> -o src/nix_scribe/modules/nixos/<category>/<name>.py
    ```
-2. Trim the contract to the scanner-populated options (slim-contract convention), add verified `claims={...}` (from upstream declaration + `pkgmap` cross-check + `pytest -m meta`), and declare `arguments={...}` on any raw Nix expressions.
+2. Trim the contract to the scanner-populated options (slim-contract convention), keep/add verified `nix_default=...` values on static options (scaffolded by `nix-scribe-gen`, validated by `pytest -m meta`), add verified `claims={...}` (from upstream declaration + `pkgmap` cross-check + `pytest -m meta`), and declare `arguments={...}` on any raw Nix expressions.
 3. Check `src/nix_scribe/lib/` and `src/nix_scribe/lib/parsers/` before writing new helpers. Keep all string, token, flag, bool, and format parsing in format-pure, scanner-agnostic parsers under `src/nix_scribe/lib/parsers/<name>.py` (+ `tests/lib/test_<name>_parser.py`), returning format-native values rather than NixOS-mapped booleans.
 4. Implement the pure-filesystem `Scanner` in `src/nix_scribe/scanners/<category>/<name>.py` (creating `src/nix_scribe/scanners/<category>/__init__.py` for any new category) using `SystemContext` (`list_files`, `has_separate_lib64`, etc.) and `ConfigReader` (`read_merge_configs_from_paths_list`, `read_shadowed_configs` / `collect_shadowed_files`), returning `None` when unconfigured. Let `ConfigReader` handle I/O and parse errors internally (never `import configparser` or catch parse/I/O errors in scanners). Keep scanners concise (under ~150 lines where practical; skip low-value exotic options and fragile raw-config text splicing) and follow the 3-rule default-values policy:
-   - Omit option values that match NixOS's own default.
+   - Rely on contract `nix_default=...` declarations (and `--defaults keep-enable|strip|comment|keep`) instead of duplicating `DEFAULT_*` constants in scanners.
    - Emit `enable = false` only when NixOS defaults to `true` and the source system explicitly disabled it.
    - Do not try to deduplicate indirect NixOS `mkDefault` chains across unrelated scanners.
 

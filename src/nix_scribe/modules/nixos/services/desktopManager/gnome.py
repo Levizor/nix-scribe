@@ -63,4 +63,4 @@ class Gnome(
 ):
     """Gnome desktop environment"""
 
-    enable: bool = option()
+    enable: bool = option(nix_default=False)

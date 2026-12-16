@@ -10,8 +10,8 @@ class Bluetooth(
 ):
     """Bluetooth hardware configuration."""
 
-    enable: bool = option()
-    powerOnBoot: bool = option()
+    enable: bool = option(nix_default=False)
+    powerOnBoot: bool = option(nix_default=True)
     settings: dict[str, Any] = option()
     input: dict[str, Any] = option()
     network: dict[str, Any] = option()

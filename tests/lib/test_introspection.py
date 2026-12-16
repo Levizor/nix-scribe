@@ -7,12 +7,15 @@ from nix_scribe.lib.nixpkgs_data import NixpkgsOptionsIndex, NixpkgsPackagesInde
 
 def test_inspect_contract_flat_and_nested() -> None:
     class Child(NixModule, claims={"child-pkg"}):
-        enabled: bool = option("enable")
+        enabled: bool = option("enable", nix_default=False)
 
     class Parent(NixModule, prefix="programs.demo", claims={"demo-pkg"}):
-        enable: bool = option()
-        custom_path: str = option("nested.key", claims={"extra-pkg"})
-        root_opt: bool = option("services.demo.enable", root=True)
+        enable: bool = option(nix_default=True)
+        custom_path: str = option("nested.key", claims={"extra-pkg"}, nix_default="us")
+        root_opt: bool = option("services.demo.enable", root=True, nix_default=False)
+        settings: dict[str, Any] = option(
+            nix_default={"app.conf": {"defaults": {"mode": "fast"}}}
+        )
         child: Child = option()
 
     spec = inspect_contract(Parent)
@@ -21,9 +24,17 @@ def test_inspect_contract_flat_and_nested() -> None:
         "programs.demo.enable",
         "programs.demo.nested.key",
         "services.demo.enable",
+        "programs.demo.settings",
         "programs.demo.child.enable",
     ]
     assert spec.package_claims == {"demo-pkg", "extra-pkg", "child-pkg"}
+    assert spec.option_defaults == {
+        "programs.demo.enable": True,
+        "programs.demo.nested.key": "us",
+        "services.demo.enable": False,
+        'programs.demo.settings."app.conf".defaults.mode': "fast",
+        "programs.demo.child.enable": False,
+    }
 
 
 def test_inspect_contract_collections_and_inline() -> None:
@@ -85,8 +96,12 @@ def test_nixpkgs_options_index_lookup_and_submodule_fallback() -> None:
     assert index.has_option("programs.git.enable") is True
     assert index.has_option("users.users.<name>.uid") is True
     assert index.has_option("virtualisation.vmVariant.virtualisation.cores") is True
+    assert index.get("virtualisation.vmVariant.virtualisation.cores") == {
+        "type": "signed integer"
+    }
     assert index.has_option("programs.git.nonexistent") is False
     assert index.has_option("virtualisation.vmVariant.virtualisation.fake") is False
+    assert index.get("virtualisation.vmVariant.virtualisation.fake") is None
 
 
 def test_nixpkgs_packages_index_lookup() -> None:

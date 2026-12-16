@@ -10,8 +10,6 @@ from nix_scribe.export.classic import ClassicExporter
 from nix_scribe.export.defaults import (
     DefaultsMode,
     filter_defaults,
-    load_nixos_defaults,
-    match_default,
 )
 from nix_scribe.export.exporter import (
     EXPORTER_REGISTRY,
@@ -43,6 +41,7 @@ from nix_scribe.export.flake import FlakeExporter
 from nix_scribe.export.flake_parts import FlakePartsExporter
 from nix_scribe.export.folder import NixAttrFolder
 from nix_scribe.export.ir import (
+    UNSET,
     AssetRecord,
     Conflict,
     OptionPath,
@@ -95,6 +94,7 @@ __all__ = [
     "RawExpr",
     "SystemConfiguration",
     "SystemMetadata",
+    "UNSET",
     "UnknownExporterError",
     "WithExpr",
     "collect_expr_assets",
@@ -104,8 +104,6 @@ __all__ = [
     "format_segment",
     "get_exporter",
     "list_exporters",
-    "load_nixos_defaults",
-    "match_default",
     "nix_annotated",
     "nix_call",
     "nix_raw",

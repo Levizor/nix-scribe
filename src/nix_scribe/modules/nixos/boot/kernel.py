@@ -7,4 +7,4 @@ class Kernel(NixModule, prefix="boot"):
     kernelModules: list[str] = option()
     blacklistedKernelModules: list[str] = option()
     kernelParams: list[str] = option()
-    extraModprobeConfig: str = option()
+    extraModprobeConfig: str = option(nix_default="")

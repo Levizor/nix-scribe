@@ -6,10 +6,10 @@ class Grub(NixModule, prefix="boot.loader.grub", claims={"grub2"}):
     """GRUB Bootloader Configuration"""
 
     enable: bool = option()
-    efiSupport: bool = option()
-    zfsSupport: bool = option()
-    default: str = option()
-    timeoutStyle: str = option()
-    useOSProber: bool = option()
-    enableCryptodisk: bool = option()
+    efiSupport: bool = option(nix_default=False)
+    zfsSupport: bool = option(nix_default=False)
+    default: str = option(nix_default="0")
+    timeoutStyle: str = option(nix_default="menu")
+    useOSProber: bool = option(nix_default=False)
+    enableCryptodisk: bool = option(nix_default=False)
     splashImage: Asset = option()

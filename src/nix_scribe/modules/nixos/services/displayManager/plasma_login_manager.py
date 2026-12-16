@@ -10,5 +10,5 @@ class PlasmaLoginManager(
 ):
     """Plasma Login Manager (Greeter)"""
 
-    enable: bool = option()
+    enable: bool = option(nix_default=False)
     settings: dict[str, Any] = option()

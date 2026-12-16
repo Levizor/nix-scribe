@@ -72,4 +72,4 @@ class Plasma6(
 ):
     """KDE Plasma 6 Desktop Environment"""
 
-    enable: bool = option()
+    enable: bool = option(nix_default=False)

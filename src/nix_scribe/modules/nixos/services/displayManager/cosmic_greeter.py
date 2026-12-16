@@ -8,4 +8,4 @@ class CosmicGreeter(
 ):
     """cosmic-greeter displayManager"""
 
-    enable: bool = option()
+    enable: bool = option(nix_default=False)

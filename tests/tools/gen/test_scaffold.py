@@ -215,3 +215,66 @@ def test_generate_module_source_with_comments() -> None:
 def test_generate_module_source_missing_prefix_raises() -> None:
     with pytest.raises(ValueError, match="No writable NixOS options"):
         generate_module_source("services.nonexistent", SAMPLE_OPTIONS)
+
+
+def test_generate_module_source_scaffolds_static_nix_defaults() -> None:
+    opts: dict[str, dict[str, Any]] = {
+        "services.widget.enable": {
+            "type": "boolean",
+            "default": {"_type": "literalExpression", "text": "false"},
+            "readOnly": False,
+        },
+        "services.widget.port": {
+            "type": "port",
+            "default": {"_type": "literalExpression", "text": "8080"},
+            "readOnly": False,
+        },
+        "services.widget.allowFrom": {
+            "type": "list of string",
+            "default": {"_type": "literalExpression", "text": '[ "localhost" ]'},
+            "readOnly": False,
+        },
+        "services.widget.dynamicFlag": {
+            "type": "boolean",
+            "default": {"_type": "literalExpression", "text": "true"},
+            "defaultText": {
+                "_type": "literalExpression",
+                "text": "!config.isContainer",
+            },
+            "readOnly": False,
+        },
+        "services.widget.package": {
+            "type": "package",
+            "default": {"_type": "literalExpression", "text": "pkgs.widget"},
+            "readOnly": False,
+        },
+        "services.widget.entries": {
+            "type": "attribute set of (submodule)",
+            "readOnly": False,
+        },
+        "services.widget.entries.<name>.enabled": {
+            "type": "boolean",
+            "default": {"_type": "literalExpression", "text": "true"},
+            "readOnly": False,
+        },
+    }
+
+    source = generate_module_source("services.widget", opts)
+    assert "enable: bool = option(nix_default=False)" in source
+    assert "port: int = option(nix_default=8080)" in source
+    assert "allowFrom: list[str] = option(nix_default=['localhost'])" in source
+    assert "dynamicFlag: bool = option()" in source
+    assert 'package: Any = option(arguments={"pkgs"})' in source
+    # Wildcard submodule fields must not emit nix_default
+    assert "enabled: bool = option()" in source
+
+    mod = _exec_generated_module(source, "_test_gen_defaults")
+    try:
+        spec = inspect_contract(mod.Widget)
+        assert spec.option_defaults == {
+            "services.widget.enable": False,
+            "services.widget.port": 8080,
+            "services.widget.allowFrom": ["localhost"],
+        }
+    finally:
+        sys.modules.pop("_test_gen_defaults", None)

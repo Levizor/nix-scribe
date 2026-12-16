@@ -11,6 +11,7 @@ from nix_scribe.export.ir import (
     parse_option_path,
 )
 from nix_scribe.lib.nix_module import (
+    UNSET,
     NixModule,
     get_option_metadata,
 )
@@ -132,6 +133,7 @@ def _emit_value_records(
     source: str | None,
     records: list[OptionRecord],
     root_records: list[OptionRecord],
+    nix_default: Any = UNSET,
 ) -> None:
     """Recursively collects leaf OptionRecord instances from a configured option value."""
     if isinstance(val, AnnotatedExpr) and not val.inline:
@@ -143,6 +145,7 @@ def _emit_value_records(
             source,
             records,
             root_records,
+            nix_default=nix_default,
         )
         return
 
@@ -164,6 +167,7 @@ def _emit_value_records(
                 comment=_combine_comments(comment, first.comment),
                 arguments=first.arguments,
                 source=first.source,
+                nix_default=first.nix_default,
             )
         return
 
@@ -173,6 +177,11 @@ def _emit_value_records(
         before = len(records)
         for k, v in val.items():
             seg = normalize_literal_segment(str(k))
+            child_default = (
+                nix_default.get(seg, nix_default.get(str(k), UNSET))
+                if isinstance(nix_default, dict)
+                else UNSET
+            )
             _emit_value_records(
                 v,
                 (*path, seg),
@@ -181,6 +190,7 @@ def _emit_value_records(
                 source,
                 records,
                 root_records,
+                nix_default=child_default,
             )
         if comment and len(records) > before:
             first = records[before]
@@ -190,6 +200,7 @@ def _emit_value_records(
                 comment=_combine_comments(comment, first.comment),
                 arguments=first.arguments,
                 source=first.source,
+                nix_default=first.nix_default,
             )
         return
 
@@ -208,6 +219,7 @@ def _emit_value_records(
                 comment=comment,
                 arguments=field_args | frozenset(list_args),
                 source=source,
+                nix_default=nix_default,
             )
         )
         return
@@ -222,6 +234,7 @@ def _emit_value_records(
             comment=comment,
             arguments=field_args,
             source=source,
+            nix_default=nix_default,
         )
     )
 
@@ -273,6 +286,7 @@ def _collect_module_records(
             source,
             target,
             root_records,
+            nix_default=meta.nix_default,
         )
 
 
@@ -321,6 +335,7 @@ def emit_config(
             comment=rec.comment,
             arguments=rec.arguments,
             source=rec.source,
+            nix_default=rec.nix_default,
         )
 
     for asset in assets:

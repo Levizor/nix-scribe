@@ -10,7 +10,7 @@ class Graphics(
 ):
     """Hardware-accelerated graphics NixOS configuration."""
 
-    enable: bool = option()
-    enable32Bit: bool = option()
+    enable: bool = option(nix_default=False)
+    enable32Bit: bool = option(nix_default=False)
     extraPackages: list[Any] = option(arguments={"pkgs"})
     extraPackages32: list[Any] = option(arguments={"pkgs"})

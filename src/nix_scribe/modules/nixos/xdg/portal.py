@@ -10,8 +10,10 @@ class XdgPortal(
 ):
     """XDG desktop portal NixOS configuration."""
 
-    enable: bool = option()
+    enable: bool = option(nix_default=False)
     config: dict[str, dict[str, list[str]]] = option()
     extraPortals: list[Any] = option(arguments={"pkgs"})
-    wlr_enable: bool = option("wlr.enable", claims={"xdg-desktop-portal-wlr"})
+    wlr_enable: bool = option(
+        "wlr.enable", claims={"xdg-desktop-portal-wlr"}, nix_default=False
+    )
     wlr_settings: dict[str, Any] = option("wlr.settings")
