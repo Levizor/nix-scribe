@@ -244,8 +244,8 @@ class _ModuleEmitter:
         self.uses_any = self.uses_any or mapped.requires_any
         nix_default: Any = UNSET
         if not in_wildcard:
-            has_default, default_val = extract_option_default(meta)
-            if has_default:
+            default_val = extract_option_default(meta)
+            if default_val is not None:
                 nix_default = default_val
         cls_fields.add(
             nix_path,

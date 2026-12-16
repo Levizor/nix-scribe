@@ -8,7 +8,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-from nix_scribe.lib.parsers.nix_literal import parse_nix_literal
+from nix_scribe.lib.parsers.nix_literal import NixLiteral, parse_nix_literal
 
 DEFAULT_CHANNEL = "nixos-unstable"
 DEFAULT_CACHE_TTL_SECONDS = 86400
@@ -57,53 +57,50 @@ def _has_nix_store_path(value: Any) -> bool:
     return False
 
 
-def extract_option_default(meta: dict[str, Any]) -> tuple[bool, Any]:
+def extract_option_default(meta: dict[str, Any]) -> NixLiteral | None:
     """Extracts a static NixOS default value from an options.json metadata dict.
 
-    Returns ``(False, None)`` when the option uses ``defaultText``, has no
-    ``default``, or evaluates to a dynamic/non-literal/empty-collection value.
+    Returns ``None`` when the option uses ``defaultText``, has no ``default``,
+    or evaluates to a dynamic/non-literal/empty-collection value.
     """
     if "defaultText" in meta or "default" not in meta:
-        return False, None
+        return None
 
     raw = meta["default"]
     if raw is None:
-        return False, None
+        return None
 
     if isinstance(raw, dict):
         if raw.get("_type") == "literalMD":
-            return False, None
+            return None
         text = raw.get("text")
         if isinstance(text, str):
             return parse_nix_literal(text)
-        return False, None
+        return None
 
     if isinstance(raw, str):
         return parse_nix_literal(raw)
 
-    if isinstance(raw, bool):
-        return True, raw
-
-    if isinstance(raw, int):
-        return True, raw
+    if isinstance(raw, (bool, int)):
+        return raw
 
     if isinstance(raw, float):
-        return (True, raw) if math.isfinite(raw) else (False, None)
+        return raw if math.isfinite(raw) else None
 
     if isinstance(raw, list):
         if not raw:
-            return False, None
+            return None
         if not all(
             isinstance(item, (bool, int, float, str))
             and (not isinstance(item, float) or math.isfinite(item))
             for item in raw
         ):
-            return False, None
+            return None
         if _has_nix_store_path(raw):
-            return False, None
-        return True, list(raw)
+            return None
+        return list(raw)
 
-    return False, None
+    return None
 
 
 class NixpkgsOptionsIndex:

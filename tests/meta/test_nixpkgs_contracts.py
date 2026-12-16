@@ -95,8 +95,10 @@ def test_contract_against_nixpkgs(
         meta = options_index.get(opt_path)
         if meta is None:
             continue
-        has_def, upstream_def = extract_option_default(meta)
-        if has_def and not _values_equal(declared_default, upstream_def):
+        upstream_def = extract_option_default(meta)
+        if upstream_def is not None and not _values_equal(
+            declared_default, upstream_def
+        ):
             default_mismatches.append(
                 f"{opt_path}: contract declares {declared_default!r}, "
                 f"nixpkgs default is {upstream_def!r}"
