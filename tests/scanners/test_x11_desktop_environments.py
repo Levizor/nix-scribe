@@ -8,8 +8,10 @@ from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.emitter import emit_config
 from nix_scribe.lib.loader import ScannerLoader
 from nix_scribe.lib.registry import Scanner
-from nix_scribe.modules.nixos.services.cinnamon import CINNAMON_APPS_PACKAGES
-from nix_scribe.modules.nixos.services.desktopManager.cinnamon import CINNAMON_PACKAGES
+from nix_scribe.modules.nixos.services.desktopManager.cinnamon import (
+    CINNAMON_APPS_PACKAGES,
+    CINNAMON_PACKAGES,
+)
 from nix_scribe.modules.nixos.services.xserver.desktopManager.lxqt import LXQT_PACKAGES
 from nix_scribe.modules.nixos.services.xserver.desktopManager.mate import MATE_PACKAGES
 from nix_scribe.modules.nixos.services.xserver.desktopManager.xfce import (
@@ -18,7 +20,6 @@ from nix_scribe.modules.nixos.services.xserver.desktopManager.xfce import (
     XFCE_SCREENSAVER_PACKAGES,
     XFCE_XFWM_PACKAGES,
 )
-from nix_scribe.scanners.services.cinnamon import cinnamon_apps
 from nix_scribe.scanners.services.desktopManager.cinnamon import cinnamon
 from nix_scribe.scanners.services.xserver.desktopManager.lxqt import lxqt
 from nix_scribe.scanners.services.xserver.desktopManager.mate import mate
@@ -95,43 +96,46 @@ def test_xfce_wayland_session(
 
 def test_cinnamon_scanner(tmp_path: Path) -> None:
     context = SystemContext(tmp_path)
-    assert cinnamon.scan(context) is None
-
-    bin_dir = tmp_path / "usr/bin"
-    bin_dir.mkdir(parents=True)
-    (bin_dir / "cinnamon-session").touch()
-
-    mod = cinnamon.scan(context)
-    assert mod is not None
-    assert mod.enable is True
-    assert mod.resolve_claims() == CINNAMON_PACKAGES
-    assert {"cinnamon", "cinnamon-session", "muffin", "nemo"} <= mod.resolve_claims()
-
-    cfg = emit_config(mod, source=cinnamon.name, prefix=mod.prefix)
-    assert isinstance(cfg, SystemConfiguration)
-    assert cfg.get(("services", "desktopManager", "cinnamon", "enable")).value is True
-
-
-def test_cinnamon_apps_scanner(tmp_path: Path) -> None:
-    context = SystemContext(tmp_path)
     bin_dir = tmp_path / "usr/bin"
     bin_dir.mkdir(parents=True)
     (bin_dir / "xed").touch()
 
-    # Do not enable services.cinnamon.apps for standalone Mint apps without Cinnamon.
-    assert cinnamon_apps.scan(context) is None
+    # Do not enable Cinnamon or services.cinnamon.apps for standalone Mint apps.
+    assert cinnamon.scan(context) is None
 
     (bin_dir / "cinnamon-session").touch()
-    with_apps = cinnamon_apps.scan(context)
+    with_apps = cinnamon.scan(context)
     assert with_apps is not None
     assert with_apps.enable is True
-    assert with_apps.resolve_claims() == CINNAMON_APPS_PACKAGES
+    assert with_apps.apps_enable is True
+    assert with_apps.resolve_claims() == CINNAMON_PACKAGES | CINNAMON_APPS_PACKAGES
+    assert {"cinnamon", "cinnamon-session", "muffin", "nemo"} <= (
+        with_apps.resolve_claims()
+    )
+
+    cfg_with_apps = emit_config(
+        with_apps, source=cinnamon.name, prefix=with_apps.prefix
+    )
+    assert isinstance(cfg_with_apps, SystemConfiguration)
+    assert (
+        cfg_with_apps.get(("services", "desktopManager", "cinnamon", "enable")).value
+        is True
+    )
+    assert cfg_with_apps.get(("services", "cinnamon", "apps", "enable")).value is True
 
     (bin_dir / "xed").unlink()
-    without_apps = cinnamon_apps.scan(context)
+    without_apps = cinnamon.scan(context)
     assert without_apps is not None
-    assert without_apps.enable is False
-    assert without_apps.resolve_claims() == set()
+    assert without_apps.enable is True
+    assert without_apps.apps_enable is False
+    assert without_apps.resolve_claims() == CINNAMON_PACKAGES
+
+    cfg_without_apps = emit_config(
+        without_apps, source=cinnamon.name, prefix=without_apps.prefix
+    )
+    assert (
+        cfg_without_apps.get(("services", "cinnamon", "apps", "enable")).value is False
+    )
 
 
 def test_mate_scanner(tmp_path: Path) -> None:
@@ -201,7 +205,6 @@ def test_x11_desktop_environment_scanners_discovered() -> None:
     assert {
         "services.xserver.desktopManager.xfce",
         "services.desktopManager.cinnamon",
-        "services.cinnamon.apps",
         "services.xserver.desktopManager.mate",
         "services.xserver.desktopManager.lxqt",
     } <= set(discovered)
@@ -279,17 +282,9 @@ def test_cinnamon_and_apps_evaluate_against_nixos(
     if with_apps:
         (bin_dir / "xed").touch()
 
-    context = SystemContext(tmp_path)
-    merged = SystemConfiguration()
-    for name, scanner in (
-        ("services.desktopManager.cinnamon", cinnamon),
-        ("services.cinnamon.apps", cinnamon_apps),
-    ):
-        mod = scanner.scan(context)
-        assert mod is not None
-        merged.merge(emit_config(mod, source=name, prefix=mod.prefix))
-
-    assert assert_nix_evaluates(merged).ok
+    mod = cinnamon.scan(SystemContext(tmp_path))
+    assert mod is not None
+    assert assert_nix_evaluates(mod).ok
 
 
 @pytest.mark.nix_eval

@@ -32,6 +32,24 @@ CINNAMON_PACKAGES: set[str] = {
     "xdg-desktop-portal-gtk",
 }
 
+CINNAMON_APPS_PACKAGES: set[str] = {
+    "bulky",
+    "warpinator",
+    "clockenstein",
+    "xepub",
+    "xviewer",
+    "xreader",
+    "xed-editor",
+    "pix",
+    "superlight",
+    "unfold",
+    "celluloid",
+    "gnome-calculator",
+    "gucharmap",
+    "velocitty",
+    "gnome-disk-utility",
+}
+
 
 class Cinnamon(
     NixModule,
@@ -41,3 +59,6 @@ class Cinnamon(
     """Cinnamon desktop environment"""
 
     enable: bool = option(nix_default=False)
+    apps_enable: bool = option(
+        "services.cinnamon.apps.enable", root=True, nix_default=False
+    )
