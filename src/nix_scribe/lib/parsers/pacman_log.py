@@ -59,8 +59,9 @@ def parse_pacman_cmdline(cmdline: str) -> tuple[str | None, set[str]]:
         return None, set()
 
     is_pacstrap = any("pacstrap" in t.lower() for t in tokens)
+    # Calamares and similar installers run chroot `pacman -S --noconfirm --noprogressbar ...` without --root.
     is_bootstrap = is_pacstrap or any(
-        t in ("-r", "--root", "--sysroot")
+        t in ("-r", "--root", "--sysroot", "--noprogressbar")
         or t.startswith(("-r/", "--root=", "--sysroot="))
         for t in tokens
     )

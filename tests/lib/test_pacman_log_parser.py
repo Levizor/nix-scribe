@@ -103,6 +103,12 @@ def test_parse_pacman_cmdline_bootstrap():
     assert action == "bootstrap"
     assert pkgs == {"base", "linux-firmware"}
 
+    action, pkgs = parse_pacman_cmdline(
+        "pacman -S --noconfirm --noprogressbar --needed --disable-download-timeout firefox"
+    )
+    assert action == "bootstrap"
+    assert pkgs == {"firefox"}
+
 
 def test_parse_pacman_cmdline_query():
     action, pkgs = parse_pacman_cmdline("pacman -Qdt")

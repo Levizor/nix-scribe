@@ -97,6 +97,40 @@ def test_package_state_query_and_claim():
     assert state.unclaimed == []
 
 
+def test_package_state_by_attribute_prefers_higher_install_reason():
+    kitty_explicit = ResolvedPackage(
+        name="kitty",
+        original=DiscoveredPackage(
+            name="kitty", repository="arch", reason=InstallReason.EXPLICIT
+        ),
+    )
+    kitty_terminfo = ResolvedPackage(
+        name="kitty",
+        original=DiscoveredPackage(
+            name="kitty-terminfo", repository="arch", reason=InstallReason.DEPENDENCY
+        ),
+    )
+    preinstalled_dep = ResolvedPackage(
+        name="curl",
+        original=DiscoveredPackage(
+            name="libcurl", repository="arch", reason=InstallReason.DEPENDENCY
+        ),
+    )
+    preinstalled_main = ResolvedPackage(
+        name="curl",
+        original=DiscoveredPackage(
+            name="curl", repository="arch", reason=InstallReason.PREINSTALLED
+        ),
+    )
+
+    state = PackageState(
+        packages=[kitty_explicit, kitty_terminfo, preinstalled_dep, preinstalled_main]
+    )
+
+    assert state.by_attribute["kitty"] == kitty_explicit
+    assert state.by_attribute["curl"] == preinstalled_main
+
+
 def test_package_state_empty():
     state = PackageState.empty()
     assert state.resolved == []

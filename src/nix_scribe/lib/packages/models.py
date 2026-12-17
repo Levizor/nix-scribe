@@ -14,6 +14,13 @@ class InstallReason(str, Enum):
     DEPENDENCY = "dependency"
 
 
+_REASON_PRIORITY = {
+    InstallReason.EXPLICIT: 3,
+    InstallReason.PREINSTALLED: 2,
+    InstallReason.DEPENDENCY: 1,
+}
+
+
 @dataclass(frozen=True)
 class DiscoveredPackage:
     name: str
@@ -95,7 +102,15 @@ class PackageState:
 
     @cached_property
     def by_attribute(self) -> dict[str, ResolvedPackage]:
-        return {pkg.name: pkg for pkg in self._packages}
+        result: dict[str, ResolvedPackage] = {}
+        for pkg in self._packages:
+            existing = result.get(pkg.name)
+            if (
+                existing is None
+                or _REASON_PRIORITY[pkg.reason] > _REASON_PRIORITY[existing.reason]
+            ):
+                result[pkg.name] = pkg
+        return result
 
     @property
     def unclaimed(self) -> list[ResolvedPackage]:
