@@ -153,6 +153,22 @@ class Systemctl:
         logger.debug("systemctl.is_enabled(%s) -> %s", unit, res)
         return res
 
+    def enabled_instances(self, template: str) -> list[str]:
+        """Return sorted enabled, non-masked instances of a template unit."""
+        base = self._get_template_base(self._normalize_unit_name(template))
+        if "@" not in base:
+            return []
+        prefix, suffix = base.split("@", 1)
+        prefix_at = f"{prefix}@"
+        return sorted(
+            name
+            for name in self._enabled
+            if name.startswith(prefix_at)
+            and name.endswith(suffix)
+            and name != base
+            and self.is_enabled(name)
+        )
+
     def is_disabled(self, unit: str) -> bool:
         if not self.exists(unit):
             return False
