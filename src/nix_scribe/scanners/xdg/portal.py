@@ -2,7 +2,8 @@
 
 Discovers installed backends from `/usr/share/xdg-desktop-portal/portals/*.portal`,
 maps `*portals.conf` into `xdg.portal.config`, and handles `xdg-desktop-portal-wlr`
-through `xdg.portal.wlr.enable`.
+through `xdg.portal.wlr.enable` and `xdg-desktop-portal-lxqt` through
+`xdg.portal.lxqt.enable`.
 """
 
 import configparser
@@ -163,9 +164,14 @@ def scan(context: SystemContext) -> XdgPortal | None:
         if wlr_settings:
             mod.wlr_settings = wlr_settings
 
-    # Omit wlr from extraPortals because xdg.portal.wlr.enable adds xdg-desktop-portal-wlr automatically.
+    if "lxqt" in installed_portals:
+        mod.lxqt_enable = True
+
+    # Omit wlr and lxqt from extraPortals because their dedicated enable options add them automatically.
     extra_pkg_attrs = sorted(
-        PORTAL_PACKAGES[name] for name in installed_portals if name != "wlr"
+        PORTAL_PACKAGES[name]
+        for name in installed_portals
+        if name not in ("wlr", "lxqt")
     )
     if extra_pkg_attrs:
         mod.extraPortals = [nix_raw(f"pkgs.{attr}") for attr in extra_pkg_attrs]
