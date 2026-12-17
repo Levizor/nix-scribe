@@ -6,7 +6,7 @@ compatibilitytools.d tools for extraCompatPackages, gamescope/mangohud for
 extraPackages, and /usr/bin/protontricks.
 """
 
-from nix_scribe.export.expr import nix_raw
+from nix_scribe.export.expr import nix_raw, nix_with_expr
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.registry import Scanner
 from nix_scribe.modules.nixos.programs.steam import Steam
@@ -61,7 +61,9 @@ def scan(context: SystemContext) -> Steam | None:
         compat_attrs.add("steamtinkerlaunch")
     if compat_attrs:
         sorted_compat = sorted(compat_attrs)
-        mod.extraCompatPackages = [nix_raw(f"pkgs.{attr}") for attr in sorted_compat]
+        mod.extraCompatPackages = nix_with_expr(
+            "pkgs", [nix_raw(attr) for attr in sorted_compat]
+        )
         # Claim Steam-only compatibility tools so they are not duplicated in systemPackages.
         mod.claim(*sorted_compat)
 
@@ -72,6 +74,8 @@ def scan(context: SystemContext) -> Steam | None:
     )
     if extra_attrs:
         # Leave unclaimed: extraPackages only exposes binaries inside Steam's FHS sandbox.
-        mod.extraPackages = [nix_raw(f"pkgs.{attr}") for attr in extra_attrs]
+        mod.extraPackages = nix_with_expr(
+            "pkgs", [nix_raw(attr) for attr in extra_attrs]
+        )
 
     return mod

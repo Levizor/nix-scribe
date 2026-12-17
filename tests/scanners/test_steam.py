@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from nix_scribe.export.expr import nix_raw
+from nix_scribe.export.expr import nix_raw, nix_with_expr
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.emitter import emit_config
 from nix_scribe.lib.loader import ScannerLoader
@@ -97,7 +97,9 @@ def test_steam_extra_compat_packages(tmp_path: Path) -> None:
         "steam-play-none",
         "steamtinkerlaunch",
     ]
-    assert mod.extraCompatPackages == [nix_raw(f"pkgs.{attr}") for attr in expected]
+    assert mod.extraCompatPackages == nix_with_expr(
+        "pkgs", [nix_raw(attr) for attr in expected]
+    )
     assert mod.resolve_claims() == {"steam", *expected}
 
 
@@ -110,10 +112,9 @@ def test_steam_extra_packages_left_unclaimed(tmp_path: Path) -> None:
 
     mod = steam.scan(SystemContext(tmp_path))
     assert mod is not None
-    assert mod.extraPackages == [
-        nix_raw("pkgs.gamescope"),
-        nix_raw("pkgs.mangohud"),
-    ]
+    assert mod.extraPackages == nix_with_expr(
+        "pkgs", [nix_raw("gamescope"), nix_raw("mangohud")]
+    )
     assert mod.resolve_claims() == {"steam"}
 
 
