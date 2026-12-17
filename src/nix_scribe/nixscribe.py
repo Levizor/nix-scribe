@@ -46,7 +46,7 @@ class NixScribe:
         *,
         root_path: Path = Path("/"),
         use_sudo: bool | None = None,
-        prompt_sudo: Callable[[], bool] | None = None,
+        prompt_sudo: Callable[[str, str], bool] | None = None,
         defaults_mode: DefaultsMode = DefaultsMode.KEEP_ENABLE,
     ) -> None:
         resolved_sudo = use_sudo if use_sudo is not None else (os.geteuid() == 0)
@@ -179,7 +179,9 @@ class NixScribe:
                     self.results[mod.name] = None
                 break
             except ElevationRequest as e:
-                logger.warning(f"Permission denied: {e.description}")
+                logger.warning(
+                    f"Permission denied in scanner '{mod.name}' while accessing '{e.target}'"
+                )
 
                 if self.context.use_sudo:
                     logger.error(
@@ -190,21 +192,23 @@ class NixScribe:
                 if observer is not None:
                     observer.on_pause()
 
-                retry_with_sudo = (
-                    self._prompt_sudo() if self._prompt_sudo is not None else False
-                )
-
-                if observer is not None:
-                    observer.on_resume()
-
-                if retry_with_sudo:
-                    if self.context.verify_sudo():
-                        logger.info("Sudo privileges acquired!")
-                        continue
-                    logger.warning("Sudo authentication failed. Skipping.")
+                try:
+                    retry_with_sudo = (
+                        self._prompt_sudo(mod.name, e.target)
+                        if self._prompt_sudo is not None
+                        else False
+                    )
+                    if retry_with_sudo:
+                        if self.context.verify_sudo():
+                            logger.info("Sudo privileges acquired!")
+                            continue
+                        logger.warning("Sudo authentication failed. Skipping.")
+                        return
+                    logger.warning("Skipping this scanner.")
                     return
-                logger.warning("Skipping this scanner.")
-                return
+                finally:
+                    if observer is not None:
+                        observer.on_resume()
             except Exception as e:
                 logger.error(f"Failed scanning {mod.name}: {e}")
                 return

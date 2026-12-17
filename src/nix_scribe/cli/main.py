@@ -233,7 +233,7 @@ def main(
         scribe = NixScribe(
             modules=active_modules,
             root_path=args.root_path,
-            prompt_sudo=lambda: prompt_for_sudo(console),
+            prompt_sudo=lambda scanner, path: prompt_for_sudo(console, scanner, path),
             defaults_mode=args.defaults_mode,
         )
 

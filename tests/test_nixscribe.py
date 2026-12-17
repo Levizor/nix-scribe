@@ -150,8 +150,57 @@ def test_nixscribe_scan_module_elevation_pause():
 
     observer.on_pause.assert_called_once()
     observer.on_resume.assert_called_once()
-    prompt_mock.assert_called_once()
+    prompt_mock.assert_called_once_with("test.restricted", "/etc/shadow")
     assert script.results["test.restricted"] is None
+
+
+def test_nixscribe_scan_module_elevation_verifies_sudo_while_paused(monkeypatch):
+    events = []
+    dummy_mod = Scanner("test.restricted")
+
+    @dummy_mod.scanner()
+    def scan(context):
+        if not context.use_sudo:
+            raise ElevationRequest("/etc/polkit-1/rules.d", "Permission denied.")
+        return None
+
+    class RecordingObserver:
+        def on_scanner_start(self, scanner_name):
+            pass
+
+        def on_scanner_done(self, scanner_name):
+            pass
+
+        def on_pause(self):
+            events.append("pause")
+
+        def on_resume(self):
+            events.append("resume")
+
+    def prompt_sudo(scanner_name, path):
+        events.append(("prompt", scanner_name, path))
+        return True
+
+    script = NixScribe(
+        modules={"test.restricted": dummy_mod},
+        prompt_sudo=prompt_sudo,
+    )
+
+    def fake_verify_sudo():
+        events.append("verify_sudo")
+        script.context.use_sudo = True
+        return True
+
+    monkeypatch.setattr(script.context, "verify_sudo", fake_verify_sudo)
+
+    script.scan(observer=RecordingObserver())
+
+    assert events == [
+        "pause",
+        ("prompt", "test.restricted", "/etc/polkit-1/rules.d"),
+        "verify_sudo",
+        "resume",
+    ]
 
 
 def test_ui_print_summary(tmp_path):

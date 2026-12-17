@@ -256,7 +256,13 @@ def test_list_directory_sudo(monkeypatch, tmp_path):
         lambda path: (_ for _ in ()).throw(PermissionError("denied")),
     )
     assert ctx.list_directory("protected_dir") == [".hidden", "file1.txt"]
-    assert recorded_cmd == ["sudo", "ls", "-1A", str(ctx.root_path("protected_dir"))]
+    assert recorded_cmd == [
+        "sudo",
+        "-n",
+        "ls",
+        "-1A",
+        str(ctx.root_path("protected_dir")),
+    ]
 
 
 def test_elevation_request_raised(monkeypatch, tmp_path):

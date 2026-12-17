@@ -226,7 +226,7 @@ class SystemContext:
 
     def _privileged_test(self, rpath: Path, flag: str) -> bool:
         try:
-            self._run_command(["sudo", "test", flag, str(rpath)])
+            self._run_command(["sudo", "-n", "test", flag, str(rpath)])
             return True
         except RuntimeError:
             return False
@@ -367,7 +367,7 @@ class SystemContext:
             self._systemctl = None
             self._user_systemctl = None
             logger.debug("Sudo verification succeeded")
-        except subprocess.CalledProcessError:
+        except (subprocess.CalledProcessError, FileNotFoundError):
             self.use_sudo = False
             logger.debug("Sudo verification failed")
 
@@ -379,7 +379,7 @@ class SystemContext:
             path,
             unprivileged=lambda: rpath.read_text(encoding="utf-8"),
             privileged=lambda: self._run_command(
-                ["sudo", "cat", str(rpath)], text=True
+                ["sudo", "-n", "cat", str(rpath)], text=True
             ).stdout,
         )
 
@@ -388,7 +388,9 @@ class SystemContext:
         return self._with_elevation(
             path,
             unprivileged=lambda: rpath.read_bytes(),
-            privileged=lambda: self._run_command(["sudo", "cat", str(rpath)]).stdout,
+            privileged=lambda: self._run_command(
+                ["sudo", "-n", "cat", str(rpath)]
+            ).stdout,
         )
 
     def list_directory(self, path: str, full_paths: bool = False) -> list[str]:
@@ -399,7 +401,7 @@ class SystemContext:
                 unprivileged=lambda: sorted(os.listdir(rpath)),
                 privileged=lambda: sorted(
                     self._run_command(
-                        ["sudo", "ls", "-1A", str(rpath)], text=True
+                        ["sudo", "-n", "ls", "-1A", str(rpath)], text=True
                     ).stdout.splitlines()
                 ),
             )
@@ -441,7 +443,7 @@ class SystemContext:
                 path,
                 unprivileged=lambda: os.readlink(rpath),
                 privileged=lambda: self._run_command(
-                    ["sudo", "readlink", str(rpath)], text=True
+                    ["sudo", "-n", "readlink", str(rpath)], text=True
                 ).stdout.rstrip("\r\n"),
             )
         except (OSError, RuntimeError):

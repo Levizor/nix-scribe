@@ -58,11 +58,11 @@ class RichScanObserver:
         self._progress.start()
 
 
-def prompt_for_sudo(console: Console) -> bool:
+def prompt_for_sudo(console: Console, scanner_name: str, path: str) -> bool:
     """Prompts the user interactively to retry a restricted scan with sudo."""
     try:
         return confirm(
-            "[bold yellow]Permission required.[/] Do you want to retry with sudo privileges?",
+            f"[bold yellow]Permission required[/] by [cyan]{scanner_name}[/] to read [dim]{path}[/]. Retry with sudo?",
             console=console,
             default=True,
         )
