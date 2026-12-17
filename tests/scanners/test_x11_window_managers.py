@@ -29,7 +29,7 @@ WM_CASES: list[tuple[str, Scanner, type[NixModule], str, str, set[str]]] = [
         I3,
         "i3",
         "/usr/share/xsessions/i3.desktop",
-        {"i3", "dmenu", "i3status", "i3lock"},
+        {"i3", "i3status", "i3lock"},
     ),
     (
         "awesome",
