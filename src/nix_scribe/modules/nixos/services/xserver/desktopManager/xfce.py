@@ -1,13 +1,9 @@
 from nix_scribe.lib.nix_module import NixModule, option
 
-XFCE_PACKAGES: set[str] = {
-    # Core session, window manager, and desktop components
+XFCE_CORE_PACKAGES: set[str] = {
+    # Core session and desktop components
     "xfce4-session",
     "xfce4-settings",
-    "xfce4-panel",
-    "xfdesktop",
-    "xfwm4",
-    "xfwm4-themes",
     "xfce4-exo",
     "garcon",
     "libxfce4ui",
@@ -22,7 +18,6 @@ XFCE_PACKAGES: set[str] = {
     "xfce4-appfinder",
     "xfce4-notifyd",
     "xfce4-screenshooter",
-    "xfce4-screensaver",
     "xfce4-taskmanager",
     "xfce4-terminal",
     "xfce4-power-manager",
@@ -38,12 +33,23 @@ XFCE_PACKAGES: set[str] = {
     "xdg-desktop-portal-xapp",
 }
 
+XFCE_DESKTOP_PACKAGES: set[str] = {"xfce4-panel", "xfdesktop"}
+XFCE_XFWM_PACKAGES: set[str] = {"xfwm4", "xfwm4-themes"}
+XFCE_SCREENSAVER_PACKAGES: set[str] = {"xfce4-screensaver"}
+
 
 class Xfce(
     NixModule,
     prefix="services.xserver.desktopManager.xfce",
-    claims=XFCE_PACKAGES,
+    claims=XFCE_CORE_PACKAGES,
 ):
     """Xfce desktop environment"""
 
     enable: bool = option(nix_default=False)
+    noDesktop: bool = option(nix_default=False)
+    enableXfwm: bool = option(nix_default=True)
+    enableScreensaver: bool = option(nix_default=True)
+    enableWaylandSession: bool = option(
+        nix_default=False, claims={"xdg-desktop-portal-wlr"}
+    )
+    waylandSessionCompositor: str = option(nix_default="")

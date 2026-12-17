@@ -233,3 +233,34 @@ def test_xdg_portal_wlr_only_evaluates_against_nixos(
     mod = portal.scan(SystemContext(tmp_path))
     assert mod is not None
     assert assert_nix_evaluates(mod).ok
+
+
+def test_xdg_portal_scanner_lxqt_uses_lxqt_enable(tmp_path: Path) -> None:
+    _write_portal_file(tmp_path, "lxqt")
+
+    mod = portal.scan(SystemContext(tmp_path))
+
+    assert mod is not None
+    assert mod.enable is True
+    assert mod.lxqt_enable is True
+    assert mod.extraPortals == []
+    assert mod.resolve_claims() == {
+        "xdg-desktop-portal",
+        "xdg-utils",
+        "lxqt.xdg-desktop-portal-lxqt",
+    }
+
+    cfg = emit_config(mod, source="xdg.portal", prefix=mod.prefix)
+    assert cfg.get(("xdg", "portal", "lxqt", "enable")).value is True
+
+
+@pytest.mark.nix_eval
+def test_xdg_portal_lxqt_evaluates_against_nixos(
+    tmp_path: Path,
+    assert_nix_evaluates: Callable[..., NixEvalResult],
+) -> None:
+    _write_portal_file(tmp_path, "lxqt")
+
+    mod = portal.scan(SystemContext(tmp_path))
+    assert mod is not None
+    assert assert_nix_evaluates(mod).ok

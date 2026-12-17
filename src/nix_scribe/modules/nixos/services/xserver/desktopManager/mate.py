@@ -52,3 +52,6 @@ class Mate(
     """MATE desktop environment"""
 
     enable: bool = option(nix_default=False)
+    enableWaylandSession: bool = option(
+        nix_default=False, claims={"mate-wayland-session"}
+    )

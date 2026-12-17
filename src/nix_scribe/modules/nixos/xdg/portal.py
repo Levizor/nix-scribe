@@ -17,3 +17,6 @@ class XdgPortal(
         "wlr.enable", claims={"xdg-desktop-portal-wlr"}, nix_default=False
     )
     wlr_settings: dict[str, Any] = option("wlr.settings")
+    lxqt_enable: bool = option(
+        "lxqt.enable", claims={"lxqt.xdg-desktop-portal-lxqt"}, nix_default=False
+    )
