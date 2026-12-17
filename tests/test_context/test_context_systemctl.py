@@ -273,3 +273,28 @@ def test_user_systemctl_units_aliases_and_masks(tmp_path):
     assert ctx.user_systemctl.is_enabled("wireplumber.service") is True
     assert ctx.user_systemctl.is_masked("pulseaudio.socket") is True
     assert ctx.user_systemctl.is_enabled("pulseaudio.socket") is False
+
+
+def test_systemctl_enabled_instances(tmp_path):
+    usr_sys = tmp_path / "usr/lib/systemd/system"
+    etc_sys = tmp_path / "etc/systemd/system"
+    wants = etc_sys / "getty.target.wants"
+    usr_sys.mkdir(parents=True)
+    wants.mkdir(parents=True)
+
+    (usr_sys / "ly@.service").write_text("[Unit]\n")
+    (wants / "ly@tty2.service").symlink_to("/usr/lib/systemd/system/ly@.service")
+    (wants / "ly@tty1.service").symlink_to("/usr/lib/systemd/system/ly@.service")
+    (wants / "ly@tty3.service").symlink_to("/usr/lib/systemd/system/ly@.service")
+    (etc_sys / "ly@tty3.service").symlink_to("/dev/null")
+
+    ctx = SystemContext(tmp_path)
+    assert ctx.systemctl.enabled_instances("ly@.service") == [
+        "ly@tty1.service",
+        "ly@tty2.service",
+    ]
+    assert ctx.systemctl.enabled_instances("ly@") == [
+        "ly@tty1.service",
+        "ly@tty2.service",
+    ]
+    assert ctx.systemctl.enabled_instances("ly.service") == []
