@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 
+from nix_scribe.export.expr import nix_raw
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.emitter import emit_config
 from nix_scribe.lib.loader import ScannerLoader
@@ -67,8 +68,53 @@ def test_protontricks_alone_does_not_enable_steam(tmp_path: Path) -> None:
     bin_dir = tmp_path / "usr/bin"
     bin_dir.mkdir(parents=True)
     (bin_dir / "protontricks").touch()
+    (bin_dir / "mangohud").touch()
+
+    compat_dir = tmp_path / "usr/share/steam/compatibilitytools.d"
+    compat_dir.mkdir(parents=True)
+    (compat_dir / "proton-ge-custom").mkdir()
 
     assert steam.scan(SystemContext(tmp_path)) is None
+
+
+def test_steam_extra_compat_packages(tmp_path: Path) -> None:
+    bin_dir = tmp_path / "usr/bin"
+    bin_dir.mkdir(parents=True)
+    (bin_dir / "steam").touch()
+    (bin_dir / "steamtinkerlaunch").touch()
+
+    compat_dir = tmp_path / "usr/share/steam/compatibilitytools.d"
+    compat_dir.mkdir(parents=True)
+    for name in ("proton-ge-custom", "proton-cachyos", "luxtorpeda", "Steam-Play-None"):
+        (compat_dir / name).mkdir()
+
+    mod = steam.scan(SystemContext(tmp_path))
+    assert mod is not None
+    expected = [
+        "luxtorpeda-bin",
+        "proton-cachyos-bin",
+        "proton-ge-bin",
+        "steam-play-none",
+        "steamtinkerlaunch",
+    ]
+    assert mod.extraCompatPackages == [nix_raw(f"pkgs.{attr}") for attr in expected]
+    assert mod.resolve_claims() == {"steam", *expected}
+
+
+def test_steam_extra_packages_left_unclaimed(tmp_path: Path) -> None:
+    bin_dir = tmp_path / "usr/bin"
+    bin_dir.mkdir(parents=True)
+    (bin_dir / "steam").touch()
+    (bin_dir / "gamescope").touch()
+    (bin_dir / "mangohud").touch()
+
+    mod = steam.scan(SystemContext(tmp_path))
+    assert mod is not None
+    assert mod.extraPackages == [
+        nix_raw("pkgs.gamescope"),
+        nix_raw("pkgs.mangohud"),
+    ]
+    assert mod.resolve_claims() == {"steam"}
 
 
 @pytest.mark.nix_eval
@@ -80,6 +126,13 @@ def test_steam_evaluates_against_nixos(
     bin_dir.mkdir(parents=True)
     (bin_dir / "steam").touch()
     (bin_dir / "protontricks").touch()
+    (bin_dir / "gamescope").touch()
+    (bin_dir / "mangohud").touch()
+
+    compat_dir = tmp_path / "usr/share/steam/compatibilitytools.d"
+    compat_dir.mkdir(parents=True)
+    for name in ("proton-ge-custom", "proton-cachyos", "luxtorpeda"):
+        (compat_dir / name).mkdir()
 
     mod = steam.scan(SystemContext(tmp_path))
     assert mod is not None
