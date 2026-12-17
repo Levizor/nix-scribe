@@ -11,7 +11,7 @@ import logging
 import os
 from typing import Any
 
-from nix_scribe.export.expr import nix_raw
+from nix_scribe.export.expr import nix_raw, nix_with_expr
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.ini import parse_ini
 from nix_scribe.lib.parsers.parser import ConfigReader
@@ -174,7 +174,9 @@ def scan(context: SystemContext) -> XdgPortal | None:
         if name not in ("wlr", "lxqt")
     )
     if extra_pkg_attrs:
-        mod.extraPortals = [nix_raw(f"pkgs.{attr}") for attr in extra_pkg_attrs]
+        mod.extraPortals = nix_with_expr(
+            "pkgs", [nix_raw(attr) for attr in extra_pkg_attrs]
+        )
         mod.claim(*extra_pkg_attrs)
 
     portal_config = _scan_portals_config(context)

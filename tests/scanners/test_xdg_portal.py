@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from nix_scribe.export.expr import nix_raw
+from nix_scribe.export.expr import nix_raw, nix_with_expr
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.emitter import emit_config
 from nix_scribe.scanners.xdg.portal import portal
@@ -72,14 +72,18 @@ def test_xdg_portal_scanner_backends_and_claims(tmp_path: Path) -> None:
 
     mod = portal.scan(SystemContext(tmp_path))
 
+    expected = [
+        "kdePackages.xdg-desktop-portal-kde",
+        "xdg-desktop-portal-gtk",
+        "xdg-desktop-portal-hyprland",
+    ]
+
     assert mod is not None
     assert mod.enable is True
     assert mod.wlr_enable is None
-    assert mod.extraPortals == [
-        nix_raw("pkgs.kdePackages.xdg-desktop-portal-kde"),
-        nix_raw("pkgs.xdg-desktop-portal-gtk"),
-        nix_raw("pkgs.xdg-desktop-portal-hyprland"),
-    ]
+    assert mod.extraPortals == nix_with_expr(
+        "pkgs", [nix_raw(attr) for attr in expected]
+    )
     assert mod.resolve_claims() == {
         "xdg-desktop-portal",
         "xdg-utils",
@@ -90,11 +94,9 @@ def test_xdg_portal_scanner_backends_and_claims(tmp_path: Path) -> None:
 
     cfg = emit_config(mod, source="xdg.portal", prefix=mod.prefix)
     assert cfg.get(("xdg", "portal", "enable")).value is True
-    assert cfg.get(("xdg", "portal", "extraPortals")).value == [
-        nix_raw("pkgs.kdePackages.xdg-desktop-portal-kde"),
-        nix_raw("pkgs.xdg-desktop-portal-gtk"),
-        nix_raw("pkgs.xdg-desktop-portal-hyprland"),
-    ]
+    assert cfg.get(("xdg", "portal", "extraPortals")).value == nix_with_expr(
+        "pkgs", [nix_raw(attr) for attr in expected]
+    )
 
 
 def test_xdg_portal_scanner_portals_conf(tmp_path: Path) -> None:
@@ -124,7 +126,9 @@ def test_xdg_portal_scanner_portals_conf(tmp_path: Path) -> None:
     assert mod is not None
     assert mod.enable is True
     assert mod.wlr_enable is True
-    assert mod.extraPortals == [nix_raw("pkgs.xdg-desktop-portal-gtk")]
+    assert mod.extraPortals == nix_with_expr(
+        "pkgs", [nix_raw("xdg-desktop-portal-gtk")]
+    )
     assert mod.config == {
         "common": {
             "default": ["gtk"],
