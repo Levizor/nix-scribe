@@ -4,7 +4,9 @@ from nix_scribe.scanners.networking.networking import networking
 
 MOCK_HOSTS = """
 127.0.0.1 localhost
-::1 localhost
+::1 localhost ip6-localhost ip6-loopback
+ff02::1 ip6-allnodes
+ff02::2 ip6-allrouters
 127.0.1.1 my-hostname
 192.168.1.50 server.internal server
 """
@@ -55,7 +57,11 @@ def test_networking_scanner(tmp_path, monkeypatch):
     assert mod.enableIPv6 is None
     assert '"192.168.1.50"' in mod.hosts
     assert "server.internal" in mod.hosts['"192.168.1.50"']
+    assert '"127.0.0.1"' not in mod.hosts
     assert '"127.0.1.1"' not in mod.hosts
+    assert '"::1"' not in mod.hosts
+    assert '"ff02::1"' not in mod.hosts
+    assert '"ff02::2"' not in mod.hosts
     assert mod.nameservers == ["1.1.1.1", "8.8.8.8"]
     assert mod.search == ["internal.net"]
     assert mod.domain == "internal.net"
@@ -103,3 +109,23 @@ def test_networking_scanner_dynamic_resolv(tmp_path, monkeypatch):
     assert isinstance(mod, Networking)
     assert mod.nameservers == []
     assert mod.to_dict() == {"useDHCP": False}
+
+
+def test_networking_scanner_hosts_preserves_custom_alongside_boilerplate(
+    tmp_path, monkeypatch
+):
+    (tmp_path / "etc").mkdir()
+    (tmp_path / "etc/hostname").write_text("my-hostname\n")
+    (tmp_path / "etc/hosts").write_text(
+        "127.0.0.1 localhost my-hostname\n"
+        "::1 ip6-localhost ip6-loopback custom6.local\n"
+        "ff02::1 ip6-allnodes\n"
+        "ff02::2 ip6-allrouters\n"
+    )
+
+    context = SystemContext(tmp_path)
+    monkeypatch.setattr(context.systemctl, "is_enabled", lambda _: False)
+
+    mod = networking.scan(context)
+    assert isinstance(mod, Networking)
+    assert mod.hosts == {'"::1"': ["custom6.local"]}

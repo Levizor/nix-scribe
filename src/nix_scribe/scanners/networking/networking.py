@@ -19,23 +19,27 @@ logger = logging.getLogger(__name__)
 
 networking = Scanner("networking")
 
+_BOILERPLATE_HOSTS: dict[str, set[str]] = {
+    "127.0.0.1": {"localhost"},
+    "::1": {"localhost", "ip6-localhost", "ip6-loopback"},
+    "ff02::1": {"ip6-allnodes"},
+    "ff02::2": {"ip6-allrouters"},
+}
+
 
 def _filter_hosts(
     hosts: dict[str, list[str]], hostname: str | None
 ) -> dict[str, list[str]]:
-    # Strip NixOS-managed localhost entries and Debian/Ubuntu 127.0.1.1 hostname loopback lines.
-    filtered = {}
+    # Strip NixOS-managed localhost entries, standard IPv6 distro boilerplate,
+    # and Debian/Ubuntu 127.0.1.1 hostname loopback lines.
+    filtered: dict[str, list[str]] = {}
     for ip, names in hosts.items():
-        if ip == "127.0.0.1" and "localhost" in names and len(names) == 1:
-            continue
-        if ip == "::1" and "localhost" in names and len(names) == 1:
-            continue
-        if ip in ["127.0.0.1", "127.0.1.1"] and hostname in names:
-            names = [n for n in names if n != hostname]
-            if not names:
-                continue
-
-        filtered[ip] = names
+        ignored = set(_BOILERPLATE_HOSTS.get(ip, ()))
+        if hostname and ip in ("127.0.0.1", "127.0.1.1"):
+            ignored.add(hostname)
+        remaining = [n for n in names if n not in ignored]
+        if remaining:
+            filtered[ip] = remaining
     return filtered
 
 
