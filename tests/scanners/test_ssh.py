@@ -93,3 +93,29 @@ def test_ssh_client_filters_includes_and_defaults_keeps_custom(tmp_path):
     assert (
         cfg.get(("programs", "ssh", "extraConfig")).value == "Host *\nSendEnv LANG LC_*"
     )
+
+
+def test_ssh_client_skips_systemd_ssh_proxy_dropin(tmp_path):
+    conf_dir = tmp_path / "etc" / "ssh" / "ssh_config.d"
+    conf_dir.mkdir(parents=True)
+    (conf_dir / "20-systemd-ssh-proxy.conf").write_text(
+        "Host unix/* unix%* vsock/* vsock%* vsock-mux/* vsock-mux%* machine/* machine%*\n"
+        "    ProxyCommand /usr/lib/systemd/systemd-ssh-proxy %h %p\n"
+    )
+
+    ctx = SystemContext(root=tmp_path)
+    assert scan_ssh(ctx) is None
+
+
+def test_ssh_client_skips_systemd_ssh_proxy_directive(tmp_path):
+    ssh_dir = tmp_path / "etc" / "ssh"
+    ssh_dir.mkdir(parents=True)
+    (ssh_dir / "ssh_config").write_text(
+        "ProxyCommand /usr/lib/systemd/systemd-ssh-proxy %h %p\nHashKnownHosts yes\n"
+    )
+
+    ctx = SystemContext(root=tmp_path)
+    mod = scan_ssh(ctx)
+
+    assert isinstance(mod, Ssh)
+    assert mod.extraConfig == "HashKnownHosts yes"
