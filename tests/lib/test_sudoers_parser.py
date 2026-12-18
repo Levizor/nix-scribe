@@ -9,6 +9,7 @@ def test_parse_sudoers_empty():
     result = parse_sudoers("")
     assert result["defaults"] == []
     assert result["rules"] == []
+    assert result["includes"] == []
     assert result["raw_lines"] == []
 
 
@@ -115,3 +116,19 @@ def test_parse_sudoers_rule_non_rules():
     assert parse_sudoers_rule("Defaults env_reset") is None
     assert parse_sudoers_rule('Defaults secure_path="/usr/bin:/bin"') is None
     assert parse_sudoers_rule("User_Alias ADMINS = alice, bob") is None
+    assert parse_sudoers_rule("@includedir /etc/sudoers.d") is None
+    assert parse_sudoers_rule("@include /etc/sudoers.local") is None
+
+
+def test_parse_sudoers_includes():
+    content = """
+    @includedir /etc/sudoers.d
+    @include /etc/sudoers.local
+    %wheel ALL=(ALL) ALL
+    """
+    result = parse_sudoers(content)
+    assert result["includes"] == [
+        "@includedir /etc/sudoers.d",
+        "@include /etc/sudoers.local",
+    ]
+    assert result["rules"] == ["%wheel ALL=(ALL) ALL"]
