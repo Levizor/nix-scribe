@@ -11,7 +11,11 @@ import re
 
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.parser import ConfigReader
-from nix_scribe.lib.parsers.sudoers import parse_sudoers, parse_sudoers_rule
+from nix_scribe.lib.parsers.sudoers import (
+    SudoersRule,
+    parse_sudoers,
+    parse_sudoers_rule,
+)
 from nix_scribe.lib.registry import Scanner
 from nix_scribe.modules.nixos.security.sudo import Sudo
 
@@ -23,18 +27,29 @@ SUDOERS_PATH = "/etc/sudoers"
 SUDOERS_DIR = "/etc/sudoers.d"
 
 ENV_KEEP_TERMINFO_PATTERN = re.compile(r"env_keep\s*\+?=\s*.*TERMINFO", re.IGNORECASE)
+_INCLUDE_DIRECTIVE_RE = re.compile(r"^@include(?:dir)?\b")
+_VISUDO_DEFAULTS_RE = re.compile(r"^Defaults!\s*/usr/(?:s?bin)/visudo\b")
 
 
-def _is_wheel_nopasswd_all(line: str) -> bool:
-    rule = parse_sudoers_rule(line)
-    if rule is None:
-        return False
+def _is_wheel_all_rule(rule: SudoersRule) -> bool:
     return (
         rule.principal == "%wheel"
         and rule.host.upper() == "ALL"
         and rule.runas is not None
-        and "NOPASSWD" in rule.tags
+        and rule.runas.upper() in ("ALL", "ALL:ALL")
         and rule.command.upper() == "ALL"
+    )
+
+
+def _is_wheel_nopasswd_all(line: str) -> bool:
+    rule = parse_sudoers_rule(line)
+    return rule is not None and _is_wheel_all_rule(rule) and "NOPASSWD" in rule.tags
+
+
+def _is_wheel_all(line: str) -> bool:
+    rule = parse_sudoers_rule(line)
+    return (
+        rule is not None and _is_wheel_all_rule(rule) and set(rule.tags) <= {"SETENV"}
     )
 
 
@@ -47,7 +62,17 @@ def _should_filter_line(line: str, mod: Sudo) -> bool:
     if stripped == "Defaults env_reset":
         return True
 
+    if _VISUDO_DEFAULTS_RE.match(stripped):
+        return True
+
+    if _INCLUDE_DIRECTIVE_RE.match(stripped):
+        return True
+
     if mod.wheelNeedsPassword is False and _is_wheel_nopasswd_all(stripped):
+        return True
+
+    # NixOS security.sudo already generates %wheel ALL=(ALL:ALL) [NOPASSWD:] SETENV: ALL.
+    if _is_wheel_all(stripped):
         return True
 
     if mod.keepTerminfo and "env_keep" in stripped and "TERMINFO" in stripped:

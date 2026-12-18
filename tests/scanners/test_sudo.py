@@ -112,3 +112,42 @@ def test_sudo_scanner_wheel_specific_command_not_treated_as_all(tmp_path):
     assert (
         mod.extraConfig == "%wheel ALL=(ALL) NOPASSWD: /usr/bin/systemctl restart nginx"
     )
+
+
+def test_sudo_scanner_filters_arch_boilerplate(tmp_path):
+    etc_path = tmp_path / "etc"
+    etc_path.mkdir()
+    (etc_path / "sudoers").write_text(
+        'Defaults!/usr/bin/visudo env_keep += "SUDO_EDITOR EDITOR VISUAL"\n'
+        "@includedir /etc/sudoers.d\n"
+        "%wheel ALL=(ALL) ALL\n"
+    )
+
+    sudoers_d = etc_path / "sudoers.d"
+    sudoers_d.mkdir()
+    (sudoers_d / "10-wheel").write_text("%wheel ALL=(ALL:ALL) NOPASSWD: ALL\n")
+
+    mod = sudo.scan(SystemContext(tmp_path))
+    assert isinstance(mod, Sudo)
+    assert mod.enable is True
+    assert mod.wheelNeedsPassword is False
+    assert mod.keepTerminfo is False
+    assert mod.extraConfig is None
+
+
+def test_sudo_scanner_filters_wheel_all_without_nopasswd(tmp_path):
+    etc_path = tmp_path / "etc"
+    etc_path.mkdir()
+    (etc_path / "sudoers").write_text(
+        "root ALL=(ALL:ALL) ALL\n"
+        "%wheel ALL=(ALL) ALL\n"
+        "%wheel ALL=(postgres) ALL\n"
+        "Defaults!/usr/bin/nvim env_keep += EDITOR\n"
+    )
+
+    mod = sudo.scan(SystemContext(tmp_path))
+    assert isinstance(mod, Sudo)
+    assert mod.wheelNeedsPassword is None
+    assert mod.extraConfig == (
+        "%wheel ALL=(postgres) ALL\nDefaults!/usr/bin/nvim env_keep += EDITOR"
+    )

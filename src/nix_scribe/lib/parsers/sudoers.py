@@ -1,8 +1,9 @@
 import re
 from dataclasses import dataclass
 
+_INCLUDE_DIRECTIVE_RE = re.compile(r"^@include(?:dir)?\b")
 _NON_RULE_PREFIX_RE = re.compile(
-    r"^(?:Defaults\b|Defaults[:@!>]|(?:User|Runas|Host|Cmnd)_Alias\b)"
+    r"^(?:Defaults\b|Defaults[:@!>]|(?:User|Runas|Host|Cmnd)_Alias\b|@include(?:dir)?\b)"
 )
 _SUDOERS_RULE_RE = re.compile(
     r"^(?P<principal>\S+)\s+"
@@ -49,10 +50,11 @@ def parse_sudoers_rule(line: str) -> SudoersRule | None:
 
 def parse_sudoers(content: str) -> dict[str, list[str]]:
     """
-    Parses a sudoers configuration file content into lists of defaults, rules, and raw lines.
+    Parses a sudoers configuration file content into lists of defaults, rules, includes, and raw lines.
     """
     defaults: list[str] = []
     rules: list[str] = []
+    includes: list[str] = []
     raw_lines: list[str] = []
 
     for line in content.splitlines():
@@ -64,11 +66,14 @@ def parse_sudoers(content: str) -> dict[str, list[str]]:
 
         if stripped.startswith("Defaults"):
             defaults.append(stripped)
+        elif _INCLUDE_DIRECTIVE_RE.match(stripped):
+            includes.append(stripped)
         else:
             rules.append(stripped)
 
     return {
         "defaults": defaults,
         "rules": rules,
+        "includes": includes,
         "raw_lines": raw_lines,
     }
