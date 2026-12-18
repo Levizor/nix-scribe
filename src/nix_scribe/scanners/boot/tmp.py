@@ -176,8 +176,11 @@ def scan(context: SystemContext) -> Tmp | None:
         if raw_options:
             opts = parse_mount_options(raw_options)
             size = opts.get("size")
-            if size and size != DEFAULT_TMPFS_SIZE:
-                mod.tmpfsSize = size
+            if size:
+                # Systemd mount units escape literal '%' as '%%'.
+                size = size.replace("%%", "%")
+                if size != DEFAULT_TMPFS_SIZE:
+                    mod.tmpfsSize = size
 
             huge = opts.get("huge")
             if huge:

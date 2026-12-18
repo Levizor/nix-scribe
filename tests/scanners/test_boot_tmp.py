@@ -309,6 +309,30 @@ def test_boot_tmp_tmpfiles_recursive_remove_rule(tmp_path: Path) -> None:
     assert mod.cleanOnBoot is True
 
 
+def test_boot_tmp_unescapes_systemd_percent_in_size(tmp_path: Path) -> None:
+    unit_dir = tmp_path / "usr" / "lib" / "systemd" / "system"
+    unit_dir.mkdir(parents=True)
+    wants_dir = unit_dir / "local-fs.target.wants"
+    wants_dir.mkdir()
+    (wants_dir / "tmp.mount").symlink_to("../tmp.mount")
+
+    (unit_dir / "tmp.mount").write_text(
+        "[Mount]\nType=tmpfs\nOptions=mode=1777,size=50%%\n", encoding="utf-8"
+    )
+    mod_default = boot_tmp.scan(SystemContext(tmp_path))
+    assert mod_default is not None
+    assert mod_default.useTmpfs is True
+    assert mod_default.tmpfsSize is None
+
+    (unit_dir / "tmp.mount").write_text(
+        "[Mount]\nType=tmpfs\nOptions=mode=1777,size=75%%\n", encoding="utf-8"
+    )
+    mod_custom = boot_tmp.scan(SystemContext(tmp_path))
+    assert mod_custom is not None
+    assert mod_custom.useTmpfs is True
+    assert mod_custom.tmpfsSize == "75%"
+
+
 @pytest.mark.nix_eval
 def test_boot_tmp_evaluates_against_nixos(
     tmp_path: Path,
