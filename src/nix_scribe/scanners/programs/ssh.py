@@ -6,6 +6,7 @@ stock `GlobalKnownHostsFile /etc/ssh/ssh_known_hosts`, and empty `Host *`
 blocks are filtered out so default distro configs emit nothing.
 """
 
+import os
 from typing import Any
 
 from nix_scribe.lib.context import SystemContext
@@ -29,6 +30,14 @@ KNOWN_CLIENT_DIRECTIVES = {
 
 DEFAULT_GLOBAL_KNOWN_HOSTS = "/etc/ssh/ssh_known_hosts"
 
+# Systemd/distro vendor drop-ins that reference FHS paths (e.g. /usr/lib/systemd/systemd-ssh-proxy)
+# which do not exist on NixOS.
+IGNORED_DROPINS = {
+    "20-systemd-ssh-proxy.conf",
+}
+
+SYSTEMD_SSH_PROXY_PATH = "/usr/lib/systemd/systemd-ssh-proxy"
+
 
 @ssh.scanner()
 def scan(context: SystemContext) -> Ssh | None:
@@ -41,10 +50,17 @@ def scan(context: SystemContext) -> Ssh | None:
 
     mod = Ssh()
 
+    config_paths: list[str] = []
+    for path in SSH_CONFIG_PATHS:
+        if context.is_dir(path):
+            for entry in sorted(context.list_files(path)):
+                if os.path.basename(entry) not in IGNORED_DROPINS:
+                    config_paths.append(entry)
+        elif context.is_file(path):
+            config_paths.append(path)
+
     reader = ConfigReader(context, parse_openssh_config)
-    raw_config: dict[str, Any] = reader.read_merge_configs_from_paths_list(
-        SSH_CONFIG_PATHS
-    )
+    raw_config: dict[str, Any] = reader.read_merge_configs_from_paths_list(config_paths)
 
     if raw_config.get("ForwardX11") is True:
         mod.forwardX11 = True
@@ -76,8 +92,12 @@ def scan(context: SystemContext) -> Ssh | None:
 
         if isinstance(val, list):
             for item in val:
+                if SYSTEMD_SSH_PROXY_PATH in str(item):
+                    continue
                 extra_lines.append(f"{key} {item}")
         else:
+            if SYSTEMD_SSH_PROXY_PATH in str(val):
+                continue
             extra_lines.append(f"{key} {val}")
 
     # Drop trailing empty Host * blocks left behind after filtering defaults and includes.
