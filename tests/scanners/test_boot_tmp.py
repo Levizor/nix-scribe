@@ -55,14 +55,14 @@ def test_boot_tmp_vendor_tmp_mount_defaults(tmp_path: Path) -> None:
     mod = boot_tmp.scan(SystemContext(tmp_path))
 
     assert mod is not None
-    assert mod.useTmpfs is True
+    assert mod.useTmpfs
     assert mod.tmpfsSize is None
     assert mod.tmpfsHugeMemoryPages is None
     assert mod.cleanOnBoot is None
     assert mod.resolve_claims() == set()
 
     cfg = emit_config(mod, source="boot.tmp", prefix=mod.prefix)
-    assert cfg.get(("boot", "tmp", "useTmpfs")).value is True
+    assert cfg.get(("boot", "tmp", "useTmpfs")).value
     assert cfg.get(("boot", "tmp", "tmpfsSize")) is None
 
 
@@ -101,12 +101,12 @@ def test_boot_tmp_etc_mount_overrides_vendor_and_fstab(tmp_path: Path) -> None:
     mod = boot_tmp.scan(SystemContext(tmp_path))
 
     assert mod is not None
-    assert mod.useTmpfs is True
+    assert mod.useTmpfs
     assert mod.tmpfsSize == "4G"
     assert mod.tmpfsHugeMemoryPages == "within_size"
 
     cfg = emit_config(mod, source="boot.tmp", prefix=mod.prefix)
-    assert cfg.get(("boot", "tmp", "useTmpfs")).value is True
+    assert cfg.get(("boot", "tmp", "useTmpfs")).value
     assert cfg.get(("boot", "tmp", "tmpfsSize")).value == "4G"
     assert cfg.get(("boot", "tmp", "tmpfsHugeMemoryPages")).value == "within_size"
 
@@ -123,7 +123,7 @@ def test_boot_tmp_fstab_tmpfs_entry(tmp_path: Path) -> None:
     mod = boot_tmp.scan(SystemContext(tmp_path))
 
     assert mod is not None
-    assert mod.useTmpfs is True
+    assert mod.useTmpfs
     assert mod.tmpfsSize == "25%"
     assert mod.tmpfsHugeMemoryPages == "advise"
 
@@ -177,7 +177,7 @@ def test_boot_tmp_dropin_overrides_options(tmp_path: Path) -> None:
     mod = boot_tmp.scan(SystemContext(tmp_path))
 
     assert mod is not None
-    assert mod.useTmpfs is True
+    assert mod.useTmpfs
     assert mod.tmpfsSize == "8G"
     assert mod.tmpfsHugeMemoryPages == "always"
 
@@ -204,7 +204,7 @@ def test_boot_tmp_dropin_basename_masking(tmp_path: Path) -> None:
     mod = boot_tmp.scan(SystemContext(tmp_path))
 
     assert mod is not None
-    assert mod.useTmpfs is True
+    assert mod.useTmpfs
     assert mod.tmpfsSize is None
     assert mod.tmpfsHugeMemoryPages is None
 
@@ -234,7 +234,7 @@ def test_boot_tmp_dropin_lexicographic_order_across_dirs(tmp_path: Path) -> None
     mod = boot_tmp.scan(SystemContext(tmp_path))
 
     assert mod is not None
-    assert mod.useTmpfs is True
+    assert mod.useTmpfs
     assert mod.tmpfsSize == "6G"
     assert mod.tmpfsHugeMemoryPages is None
 
@@ -249,7 +249,7 @@ def test_boot_tmp_invalid_huge_mode_ignored(tmp_path: Path) -> None:
     mod = boot_tmp.scan(SystemContext(tmp_path))
 
     assert mod is not None
-    assert mod.useTmpfs is True
+    assert mod.useTmpfs
     assert mod.tmpfsSize == "2G"
     assert mod.tmpfsHugeMemoryPages is None
 
@@ -321,7 +321,7 @@ def test_boot_tmp_unescapes_systemd_percent_in_size(tmp_path: Path) -> None:
     )
     mod_default = boot_tmp.scan(SystemContext(tmp_path))
     assert mod_default is not None
-    assert mod_default.useTmpfs is True
+    assert mod_default.useTmpfs
     assert mod_default.tmpfsSize is None
 
     (unit_dir / "tmp.mount").write_text(
@@ -329,7 +329,7 @@ def test_boot_tmp_unescapes_systemd_percent_in_size(tmp_path: Path) -> None:
     )
     mod_custom = boot_tmp.scan(SystemContext(tmp_path))
     assert mod_custom is not None
-    assert mod_custom.useTmpfs is True
+    assert mod_custom.useTmpfs
     assert mod_custom.tmpfsSize == "75%"
 
 

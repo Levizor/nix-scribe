@@ -9,6 +9,7 @@ import logging
 import os
 from typing import Any
 
+from nix_scribe.export import nix_annotated
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.fstab import parse_fstab, parse_mount_options
 from nix_scribe.lib.parsers.ini import parse_ini
@@ -42,6 +43,8 @@ TMPFILES_DIRS = [
 DEFAULT_TMPFS_SIZE = "50%"
 DEFAULT_HUGE_PAGE_MODE = "never"
 VALID_HUGE_PAGE_MODES = frozenset({"never", "always", "within_size", "advise"})
+USETMPFS_COMMENT = """Large Nix builds can fail if the mounted tmpfs is not large enough.
+In such a case either increase the tmpfsSize or disable this option."""
 
 
 def _read_mount_unit(context: SystemContext, path: str) -> dict[str, Any]:
@@ -172,7 +175,7 @@ def scan(context: SystemContext) -> Tmp | None:
 
     mod = Tmp()
     if use_tmpfs:
-        mod.useTmpfs = True
+        mod.useTmpfs = nix_annotated(True, comment=USETMPFS_COMMENT)
         if raw_options:
             opts = parse_mount_options(raw_options)
             size = opts.get("size")
