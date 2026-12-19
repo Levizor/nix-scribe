@@ -55,7 +55,8 @@ def _analyze_config(config: dict[str, Any], mod: Grub, context: SystemContext) -
         mod.timeoutStyle = config["GRUB_TIMEOUT_STYLE"]
 
     if "GRUB_DEFAULT" in config:
-        mod.default = config["GRUB_DEFAULT"]
+        # ConfigReader normalizes "0" to int; NixOS applies toString and defaults to "0".
+        mod.default = str(config["GRUB_DEFAULT"])
 
     if "GRUB_DISABLE_OS_PROBER" in config:
         mod.useOSProber = str(config["GRUB_DISABLE_OS_PROBER"]).lower() == "false"
@@ -90,6 +91,9 @@ def scan(context: SystemContext) -> Grub | None:
 
     if context.path_exists("/sys/firmware/efi"):
         mod.efiSupport = True
+        # grub.nix asserts mirroredBoots != [] even with efiSupport; "nodev" satisfies
+        # it and skips the BIOS install while still installing the EFI binary.
+        mod.device = "nodev"
 
     if context.path_exists("/etc/fstab"):
         try:

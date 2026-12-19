@@ -1,6 +1,12 @@
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.modules.nixos.boot.loader.grub import Grub
 from nix_scribe.scanners.boot.loader.grub import grub
+from nix_scribe.tools.eval import NixEvalResult
 
 MOCK_GRUB_DEFAULT = """
 GRUB_TIMEOUT=10
@@ -35,6 +41,7 @@ def test_grub_scanner_efi(tmp_path):
     assert isinstance(mod, Grub)
     assert mod.enable is True
     assert mod.efiSupport is True
+    assert mod.device == "nodev"
     assert mod.timeoutStyle == "menu"
     assert mod.default == "saved"
     assert mod.zfsSupport is True
@@ -48,6 +55,7 @@ def test_grub_scanner_efi(tmp_path):
     cfg = mod.to_config()
     assert cfg.get(("boot", "loader", "grub", "enable")).value is True
     assert cfg.get(("boot", "loader", "grub", "efiSupport")).value is True
+    assert cfg.get(("boot", "loader", "grub", "device")).value == "nodev"
     assert cfg.get(("boot", "loader", "grub", "useOSProber")).value is True
     assert cfg.get(("boot", "loader", "grub", "enableCryptodisk")).value is True
     assert (
@@ -116,3 +124,34 @@ def test_grub_scanner_efi_binary_only(tmp_path):
     assert isinstance(mod, Grub)
     assert mod.enable is True
     assert mod.efiSupport is True
+    assert mod.device == "nodev"
+
+
+def test_grub_scanner_numeric_default_is_string(tmp_path):
+    (tmp_path / "boot/grub").mkdir(parents=True)
+    (tmp_path / "boot/grub/grub.cfg").touch()
+    (tmp_path / "etc/default").mkdir(parents=True)
+    (tmp_path / "etc/default/grub").write_text("GRUB_DEFAULT=0\n")
+
+    mod = grub.scan(SystemContext(tmp_path))
+
+    assert isinstance(mod, Grub)
+    assert mod.default == "0"
+
+
+@pytest.mark.nix_eval
+def test_grub_efi_evaluates_against_nixos(
+    tmp_path: Path,
+    assert_nix_evaluates: Callable[..., NixEvalResult],
+) -> None:
+    (tmp_path / "sys/firmware/efi").mkdir(parents=True)
+    (tmp_path / "boot/grub").mkdir(parents=True)
+    (tmp_path / "boot/grub/grub.cfg").touch()
+    (tmp_path / "etc/default").mkdir(parents=True)
+    (tmp_path / "etc/default/grub").write_text(
+        "GRUB_DEFAULT=0\nGRUB_DISABLE_OS_PROBER=false\n"
+    )
+
+    mod = grub.scan(SystemContext(tmp_path))
+    assert mod is not None
+    assert assert_nix_evaluates(mod).ok

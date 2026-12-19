@@ -6,6 +6,7 @@ class Grub(NixModule, prefix="boot.loader.grub", claims={"grub2"}):
     """GRUB Bootloader Configuration"""
 
     enable: bool = option()
+    device: str = option(nix_default="")
     efiSupport: bool = option(nix_default=False)
     zfsSupport: bool = option(nix_default=False)
     default: str = option(nix_default="0")
