@@ -1,4 +1,9 @@
-from nix_scribe.lib.parsers.openssh import parse_openssh_config
+from nix_scribe.lib.parsers.openssh import (
+    OpenSshBlock,
+    OpenSshDirective,
+    parse_openssh_blocks,
+    parse_openssh_config,
+)
 
 
 def test_parse_openssh_basic():
@@ -37,3 +42,64 @@ def test_parse_openssh_equals_separator():
     assert parsed["PermitRootLogin"] is True
     assert parsed["PasswordAuthentication"] is False
     assert parsed["Port"] == [22]
+
+
+def test_parse_openssh_blocks_preserves_sections_and_raw_values():
+    content = """
+    Include /etc/ssh/ssh_config.d/*.conf
+
+    Host *
+        ForwardX11 no
+        SendEnv LANG LC_*
+
+    Match final all
+        GSSAPIAuthentication yes
+
+    host bastion
+        Port = 2222
+        PasswordAuthentication no
+    """
+    blocks = parse_openssh_blocks(content)["blocks"]
+
+    assert blocks == [
+        OpenSshBlock(
+            keyword=None,
+            pattern=None,
+            directives=(
+                OpenSshDirective(
+                    key="Include",
+                    value="/etc/ssh/ssh_config.d/*.conf",
+                    raw_value="/etc/ssh/ssh_config.d/*.conf",
+                ),
+            ),
+        ),
+        OpenSshBlock(
+            keyword="Host",
+            pattern="*",
+            directives=(
+                OpenSshDirective(key="ForwardX11", value=False, raw_value="no"),
+                OpenSshDirective(
+                    key="SendEnv", value="LANG LC_*", raw_value="LANG LC_*"
+                ),
+            ),
+        ),
+        OpenSshBlock(
+            keyword="Match",
+            pattern="final all",
+            directives=(
+                OpenSshDirective(
+                    key="GSSAPIAuthentication", value="yes", raw_value="yes"
+                ),
+            ),
+        ),
+        OpenSshBlock(
+            keyword="Host",
+            pattern="bastion",
+            directives=(
+                OpenSshDirective(key="Port", value=2222, raw_value="2222"),
+                OpenSshDirective(
+                    key="PasswordAuthentication", value=False, raw_value="no"
+                ),
+            ),
+        ),
+    ]
