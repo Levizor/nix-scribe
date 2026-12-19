@@ -1,5 +1,13 @@
 import re
+from dataclasses import dataclass
 from typing import Any
+
+_DIRECTIVE_RE = re.compile(r"^\s*([A-Za-z0-9_@.-]+)(?:[\s=]+(.*))?$")
+
+_SECTION_KEYWORDS = {
+    "host": "Host",
+    "match": "Match",
+}
 
 BOOL_DIRECTIVES = {
     "passwordauthentication",
@@ -96,19 +104,85 @@ def _parse_value(directive_lower: str, raw_val: str) -> Any:
     return val
 
 
-def parse_openssh_config(content: str) -> dict[str, Any]:
-    """
-    Parses OpenSSH sshd_config or ssh_config text into a dictionary of directive keys and values.
-    """
-    result: dict[str, Any] = {}
-    directive_re = re.compile(r"^\s*([A-Za-z0-9_@.-]+)(?:[\s=]+(.*))?$")
+@dataclass(frozen=True)
+class OpenSshDirective:
+    """A single key/value directive from an OpenSSH configuration file."""
+
+    key: str
+    value: Any
+    raw_value: str
+
+
+@dataclass(frozen=True)
+class OpenSshBlock:
+    """A Host/Match section (or global preamble when keyword is None)."""
+
+    keyword: str | None
+    pattern: str | None
+    directives: tuple[OpenSshDirective, ...]
+
+
+def parse_openssh_blocks(content: str) -> dict[str, list[OpenSshBlock]]:
+    """Parse OpenSSH config text into ordered global and Host/Match blocks."""
+    blocks: list[OpenSshBlock] = []
+    current_keyword: str | None = None
+    current_pattern: str | None = None
+    current_directives: list[OpenSshDirective] = []
+
+    def _flush() -> None:
+        if current_keyword is not None or current_directives:
+            blocks.append(
+                OpenSshBlock(
+                    keyword=current_keyword,
+                    pattern=current_pattern,
+                    directives=tuple(current_directives),
+                )
+            )
 
     for line in content.splitlines():
         stripped = line.strip()
         if not stripped or stripped.startswith("#") or stripped.startswith(";"):
             continue
 
-        match = directive_re.match(stripped)
+        match = _DIRECTIVE_RE.match(stripped)
+        if not match:
+            continue
+
+        key_raw, val_raw = match.group(1), (match.group(2) or "").strip()
+        dir_lower = key_raw.lower()
+
+        if dir_lower in _SECTION_KEYWORDS:
+            _flush()
+            current_keyword = _SECTION_KEYWORDS[dir_lower]
+            current_pattern = val_raw
+            current_directives = []
+            continue
+
+        key_canonical = CANONICAL_KEYS.get(dir_lower, key_raw)
+        current_directives.append(
+            OpenSshDirective(
+                key=key_canonical,
+                value=_parse_value(dir_lower, val_raw),
+                raw_value=val_raw,
+            )
+        )
+
+    _flush()
+    return {"blocks": blocks}
+
+
+def parse_openssh_config(content: str) -> dict[str, Any]:
+    """
+    Parses OpenSSH sshd_config or ssh_config text into a dictionary of directive keys and values.
+    """
+    result: dict[str, Any] = {}
+
+    for line in content.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#") or stripped.startswith(";"):
+            continue
+
+        match = _DIRECTIVE_RE.match(stripped)
         if not match:
             continue
 
