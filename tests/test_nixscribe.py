@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from io import StringIO
 from unittest.mock import MagicMock
 
+import pytest
 from rich.console import Console
 
 from nix_scribe.cli.ui import build_artifacts_tree, build_modules_tree, print_summary
@@ -408,11 +409,13 @@ def test_nixscribe_scan_state_passes_claims_and_results_to_late_scanner():
 
     @consumer.scanner()
     def scan_consumer(context, state) -> ConsumerContract:
+        seen = state.get(ProducerContract)
+        if seen is not None:
+            with pytest.raises(AttributeError, match="read-only"):
+                seen.enable = False
         return ConsumerContract(
             seen_claimed=state.claims.is_claimed(FakeClaim("shared-resource")),
-            seen_producer=isinstance(
-                state.get_result("services.producer"), ProducerContract
-            ),
+            seen_producer=seen is not None,
         )
 
     pkg = ResolvedPackage(
@@ -459,7 +462,7 @@ def test_nixscribe_empty_module_skips_resource_claims():
     script.scan()
 
     assert not script.state.claims.is_claimed(FakeClaim("should-not-register"))
-    assert script.state.get_result("services.empty") is None
+    assert script.state.get(EmptyContract) is None
 
 
 def test_nixscribe_resets_scan_state_between_runs():
@@ -521,9 +524,7 @@ def test_nixscribe_zero_arg_and_selective_di_scanners():
 
     @state_scanner.scanner()
     def scan_state(state: ScanState) -> StateOnlyContract:
-        return StateOnlyContract(
-            saw_static=isinstance(state.get_result("services.static"), StaticContract)
-        )
+        return StateOnlyContract(saw_static=state.has(StaticContract))
 
     script = NixScribe(
         modules={

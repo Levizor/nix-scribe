@@ -1,10 +1,25 @@
 from __future__ import annotations
 
 import inspect
+from collections.abc import Mapping
 from dataclasses import MISSING, Field, dataclass, field, fields
-from typing import TYPE_CHECKING, Any, ClassVar, cast, dataclass_transform, get_origin
+from types import MappingProxyType
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    ClassVar,
+    Self,
+    cast,
+    dataclass_transform,
+    get_origin,
+)
 
-from nix_scribe.export.expr import AnnotatedExpr, collect_expr_assets
+from nix_scribe.export.expr import (
+    AnnotatedExpr,
+    CallExpr,
+    WithExpr,
+    collect_expr_assets,
+)
 from nix_scribe.export.ir import UNSET
 from nix_scribe.lib.asset import Asset
 from nix_scribe.lib.claims import Claim, PackageClaim
@@ -103,6 +118,25 @@ def _unwrap_annotated(val: Any) -> Any:
     return val
 
 
+def _freeze_value(val: Any) -> Any:
+    """Recursively converts mutable containers and child NixModules into read-only views."""
+    if isinstance(val, NixModule):
+        return val.freeze()
+    if isinstance(val, AnnotatedExpr):
+        return AnnotatedExpr(_freeze_value(val.value), val.comment, inline=val.inline)
+    if isinstance(val, WithExpr):
+        return WithExpr(val.scope, _freeze_value(val.body))
+    if isinstance(val, CallExpr):
+        return CallExpr(val.func, tuple(_freeze_value(a) for a in val.args))
+    if isinstance(val, Mapping):
+        return MappingProxyType({k: _freeze_value(v) for k, v in val.items()})
+    if isinstance(val, (list, tuple)):
+        return tuple(_freeze_value(item) for item in val)
+    if isinstance(val, (set, frozenset)):
+        return frozenset(_freeze_value(item) for item in val)
+    return val
+
+
 def _collect_submodules(val: Any) -> list[NixModule]:
     """Recursively extracts all active child NixModule instances from an option value."""
     unwrapped = _unwrap_annotated(val)
@@ -110,12 +144,12 @@ def _collect_submodules(val: Any) -> list[NixModule]:
         return _collect_submodules(unwrapped)
     if isinstance(val, NixModule):
         return [val]
-    if isinstance(val, dict):
+    if isinstance(val, Mapping):
         submodules = []
         for v in val.values():
             submodules.extend(_collect_submodules(v))
         return submodules
-    if isinstance(val, (list, tuple, set)):
+    if isinstance(val, (list, tuple, set, frozenset)):
         submodules = []
         for item in val:
             submodules.extend(_collect_submodules(item))
@@ -169,8 +203,35 @@ class NixModule:
         """Returns the dataclass fields of this module instance."""
         return fields(cast(Any, self))
 
+    @property
+    def is_frozen(self) -> bool:
+        """True once freeze() has made this module instance read-only."""
+        return bool(getattr(self, "_frozen", False))
+
+    def _check_mutable(self) -> None:
+        if self.is_frozen:
+            raise AttributeError(f"{type(self).__name__} instance is read-only")
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        self._check_mutable()
+        super().__setattr__(name, value)
+
+    def __delattr__(self, name: str) -> None:
+        self._check_mutable()
+        super().__delattr__(name)
+
+    def freeze(self) -> Self:
+        """Recursively makes this module and its nested containers read-only."""
+        if self.is_frozen:
+            return self
+        for f in self._fields:
+            object.__setattr__(self, f.name, _freeze_value(getattr(self, f.name)))
+        object.__setattr__(self, "_frozen", True)
+        return self
+
     def add_asset(self, asset: Asset) -> None:
         """Registers a file asset with this module."""
+        self._check_mutable()
         assets: set[Asset] | None = getattr(self, "_registered_assets", None)
         if assets is None:
             assets = set()
@@ -179,6 +240,7 @@ class NixModule:
 
     def add_argument(self, *args: str) -> None:
         """Registers Nix function arguments (e.g. 'pkgs', 'lib') required by this module."""
+        self._check_mutable()
         extra: set[str] | None = getattr(self, "_extra_arguments", None)
         if extra is None:
             extra = set()
@@ -187,6 +249,7 @@ class NixModule:
 
     def claim(self, *items: ClaimLike) -> None:
         """Registers additional runtime package or resource claims on this module instance."""
+        self._check_mutable()
         extra: set[ClaimLike] | None = getattr(self, "_extra_claims", None)
         if extra is None:
             extra = set()
@@ -200,7 +263,7 @@ class NixModule:
         val = _unwrap_annotated(raw_val)
         if val is None:
             return False
-        if isinstance(val, (list, dict, set)) and len(val) == 0:
+        if isinstance(val, (list, tuple, set, frozenset, Mapping)) and len(val) == 0:
             return False
         return True
 

@@ -1,6 +1,8 @@
 from dataclasses import dataclass
 from typing import Any
 
+import pytest
+
 from nix_scribe.export import NixRenderer, SystemConfiguration, nix_annotated, nix_raw
 from nix_scribe.lib.asset import Asset
 from nix_scribe.lib.claims import Claim, PackageClaim
@@ -461,3 +463,62 @@ def test_nix_module_mixed_package_and_resource_claims():
         FakePortClaim("udp", 5353),
         runtime_claim,
     }
+
+
+def test_nix_module_freeze_is_deep_and_idempotent():
+    class Child(NixModule, claims={"child-pkg"}):
+        enable: bool = option()
+        tags: list[str] = option()
+
+    class Parent(NixModule, prefix="services.frozen", claims={"parent-pkg"}):
+        enable: bool = option()
+        items: list[str] = option()
+        flags: set[str] = option()
+        mapping: dict[str, Any] = option()
+        child: Child = option()
+        annotated: Any = option()
+
+    mod = Parent(
+        enable=True,
+        items=["a", "b"],
+        flags={"x"},
+        mapping={"nested": ["v"]},
+        child=Child(enable=True, tags=["t1"]),
+        annotated=nix_annotated(["p"], "comment"),
+    )
+
+    assert mod.is_frozen is False
+    frozen = mod.freeze()
+    assert frozen is mod
+    assert mod.is_frozen is True
+    assert mod.freeze() is mod
+
+    with pytest.raises(AttributeError, match="read-only"):
+        mod.enable = False
+    with pytest.raises(AttributeError, match="read-only"):
+        del mod.enable
+    with pytest.raises(AttributeError, match="read-only"):
+        mod.claim("extra")
+    with pytest.raises(AttributeError, match="read-only"):
+        mod.add_asset(Asset("a.txt", "content"))
+    with pytest.raises(AttributeError, match="read-only"):
+        mod.add_argument("pkgs")
+    with pytest.raises(AttributeError, match="read-only"):
+        mod.child.enable = False
+
+    assert isinstance(mod.items, tuple)
+    assert isinstance(mod.flags, frozenset)
+    assert isinstance(mod.child.tags, tuple)
+    assert isinstance(mod.annotated.value, tuple)
+    with pytest.raises(TypeError):
+        mod.mapping["new"] = 1  # type: ignore[index]
+    assert isinstance(mod.mapping["nested"], tuple)
+
+    assert mod.resolve_package_claims() == {"parent-pkg", "child-pkg"}
+    assert mod.to_dict()["enable"] is True
+    assert (
+        mod.to_config(source="services.frozen")
+        .get(("services", "frozen", "enable"))
+        .value
+        is True
+    )

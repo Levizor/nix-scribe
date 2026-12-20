@@ -64,25 +64,45 @@ def test_claim_registry_rejects_non_claim():
 
 
 def test_scan_state_defaults_and_results_view():
-    class Sample(NixModule, prefix="services.sample"):
+    class Base(NixModule):
         enable: bool = option()
+
+    class Sample(Base, prefix="services.sample"):
+        settings: dict[str, str] = option()
+
+    class Other(Base, prefix="services.other"):
+        pass
 
     state = ScanState()
     assert isinstance(state.claims, ClaimRegistry)
     assert len(state.results) == 0
-    assert state.get_result("services.sample") is None
+    assert state.get(Sample) is None
+    assert state.of_type(Base) == ()
+    assert state.has(Sample) is False
 
-    sample = Sample(enable=True)
+    sample = Sample(enable=True, settings={"k": "v"})
+    other = Other(enable=True)
     state.record_result("services.sample", sample)
-    assert state.get_result("services.sample") is sample
+    state.record_result("services.other", other)
+
+    assert state.get(Sample) is sample
+    assert state.has(Sample) is True
+    assert state.of_type(Base) == (sample, other)
     assert state.results["services.sample"] is sample
 
     with pytest.raises(TypeError):
-        state.results["other"] = None  # type: ignore[index]
+        state.results["third"] = None  # type: ignore[index]
+    with pytest.raises(AttributeError, match="read-only"):
+        state.get(Sample).enable = False  # type: ignore[union-attr]
+    with pytest.raises(TypeError):
+        state.get(Sample).settings["k"] = "changed"  # type: ignore[index,union-attr]
 
 
 def test_scan_state_custom_initial_values():
     class Sample(NixModule, prefix="services.sample"):
+        enable: bool = option()
+
+    class Unnamed(NixModule):
         enable: bool = option()
 
     registry = ClaimRegistry()
@@ -93,7 +113,16 @@ def test_scan_state_custom_initial_values():
     state = ScanState(claims=registry, results={"services.sample": sample})
     assert state.claims is registry
     assert state.claims.is_claimed(claim)
-    assert state.get_result("services.sample") is sample
+    assert state.get(Sample) is sample
+    assert sample.is_frozen is True
+
+    first = Unnamed(enable=True)
+    second = Unnamed(enable=False)
+    from_iter = ScanState(results=[first, second])
+    assert from_iter.get(Unnamed) is first
+    assert from_iter.of_type(Unnamed) == (first, second)
+    assert first.is_frozen is True
+    assert second.is_frozen is True
 
 
 def test_package_claim_equality_and_registry():
