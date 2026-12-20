@@ -298,3 +298,174 @@ def test_systemctl_enabled_instances(tmp_path):
         "ly@tty2.service",
     ]
     assert ctx.systemctl.enabled_instances("ly.service") == []
+
+
+def test_systemctl_read_unit_precedence(tmp_path: Path) -> None:
+    for rel, val in (
+        ("lib/systemd/system", "from-lib"),
+        ("usr/lib/systemd/system", "from-usr-lib"),
+        ("run/systemd/system", "from-run"),
+        ("etc/systemd/system", "from-etc"),
+    ):
+        d = tmp_path / rel
+        d.mkdir(parents=True)
+        (d / "demo.service").write_text(f"[Unit]\nDescription={val}\n")
+
+    assert (
+        SystemContext(tmp_path).systemctl.read_unit("demo").get("Unit", "Description")
+        == "from-etc"
+    )
+
+    (tmp_path / "etc/systemd/system/demo.service").unlink()
+    assert (
+        SystemContext(tmp_path).systemctl.read_unit("demo").get("Unit", "Description")
+        == "from-run"
+    )
+
+    (tmp_path / "run/systemd/system/demo.service").unlink()
+    assert (
+        SystemContext(tmp_path).systemctl.read_unit("demo").get("Unit", "Description")
+        == "from-usr-lib"
+    )
+
+    (tmp_path / "usr/lib/systemd/system/demo.service").unlink()
+    assert (
+        SystemContext(tmp_path).systemctl.read_unit("demo").get("Unit", "Description")
+        == "from-lib"
+    )
+
+
+def test_systemctl_read_unit_masking_and_override(tmp_path: Path) -> None:
+    usr_dir = tmp_path / "usr/lib/systemd/system"
+    run_dir = tmp_path / "run/systemd/system"
+    etc_dir = tmp_path / "etc/systemd/system"
+    etc_dropin = etc_dir / "demo.service.d"
+    for d in (usr_dir, run_dir, etc_dropin):
+        d.mkdir(parents=True)
+
+    (usr_dir / "demo.service").write_text("[Unit]\nDescription=vendor\n")
+    (etc_dropin / "10-extra.conf").write_text("[Service]\nRestart=always\n")
+    (run_dir / "demo.service").symlink_to("/dev/null")
+
+    assert SystemContext(tmp_path).systemctl.read_unit("demo.service") is None
+    assert (
+        SystemContext(tmp_path).systemctl.read_unit("demo.service", include_base=False)
+        is None
+    )
+
+    # An /etc unit file overrides a /run mask.
+    (etc_dir / "demo.service").write_text("[Unit]\nDescription=etc\n")
+    unit = SystemContext(tmp_path).systemctl.read_unit("demo.service")
+    assert unit is not None
+    assert unit.get("Unit", "Description") == "etc"
+    assert unit.get("Service", "Restart") == "always"
+
+    # An /etc mask hides lower units and drop-ins.
+    (etc_dir / "demo.service").unlink()
+    (etc_dir / "demo.service").symlink_to("/dev/null")
+    assert SystemContext(tmp_path).systemctl.read_unit("demo.service") is None
+
+
+def test_systemctl_read_unit_dropin_shadowing_masking_and_reset(
+    tmp_path: Path,
+) -> None:
+    usr_dir = tmp_path / "usr/lib/systemd/system"
+    usr_d = usr_dir / "app.service.d"
+    run_d = tmp_path / "run/systemd/system/app.service.d"
+    etc_d = tmp_path / "etc/systemd/system/app.service.d"
+    for d in (usr_d, run_d, etc_d):
+        d.mkdir(parents=True)
+
+    (usr_dir / "app.service").write_text(
+        "[Service]\nExecStart=/usr/bin/app --base\nEnvironment=A=1\n"
+    )
+    (usr_d / "10-a.conf").write_text("[Service]\nEnvironment=B=vendor\n")
+    (usr_d / "20-masked.conf").write_text("[Service]\nEnvironment=MASKED=1\n")
+    (run_d / "10-a.conf").write_text("[Service]\nEnvironment=B=run\n")
+    (etc_d / "20-masked.conf").symlink_to("/dev/null")
+    (etc_d / "30-override.conf").write_text(
+        "[Service]\nExecStart=\nExecStart=/usr/bin/app --override\n"
+    )
+    (etc_d / "99-ignored.txt").write_text("[Service]\nEnvironment=BAD=1\n")
+
+    unit = SystemContext(tmp_path).systemctl.read_unit("app.service")
+    assert unit is not None
+    assert unit.get_all("Service", "ExecStart") == ["/usr/bin/app --override"]
+    assert unit.get_all("Service", "Environment") == ["A=1", "B=run"]
+
+
+def test_systemctl_read_unit_include_base_false_and_search_paths(
+    tmp_path: Path,
+) -> None:
+    usr_dir = tmp_path / "usr/lib/systemd/system"
+    etc_d = tmp_path / "etc/systemd/system/svc.service.d"
+    usr_dir.mkdir(parents=True)
+    etc_d.mkdir(parents=True)
+
+    (usr_dir / "svc.service").write_text("[Service]\nExecStart=/usr/bin/stock\n")
+    ctx = SystemContext(tmp_path)
+    assert ctx.systemctl.read_unit("svc.service", include_base=False) is None
+    assert (
+        ctx.systemctl.read_unit(
+            "svc.service",
+            search_paths=["/etc/systemd/system", "/run/systemd/system"],
+        )
+        is None
+    )
+
+    (etc_d / "10-custom.conf").write_text("[Service]\nRestart=no\n")
+    dropins = ctx.systemctl.read_unit("svc.service", include_base=False)
+    assert dropins is not None
+    assert dropins.get("Service", "ExecStart") is None
+    assert dropins.get("Service", "Restart") == "no"
+
+
+def test_systemctl_read_unit_template_inheritance(tmp_path: Path) -> None:
+    usr_dir = tmp_path / "usr/lib/systemd/system"
+    tmpl_d = usr_dir / "worker@.service.d"
+    inst_d = tmp_path / "etc/systemd/system/worker@alpha.service.d"
+    for d in (tmpl_d, inst_d):
+        d.mkdir(parents=True)
+
+    (usr_dir / "worker@.service").write_text(
+        "[Service]\nExecStart=/usr/bin/worker %i\n"
+    )
+    (tmpl_d / "10-tmpl.conf").write_text("[Service]\nEnvironment=SCOPE=template\n")
+    (inst_d / "20-inst.conf").write_text("[Service]\nEnvironment=SCOPE=instance\n")
+
+    unit = SystemContext(tmp_path).systemctl.read_unit("worker@alpha.service")
+    assert unit is not None
+    assert unit.get("Service", "ExecStart") == "/usr/bin/worker %i"
+    assert unit.get_all("Service", "Environment") == [
+        "SCOPE=template",
+        "SCOPE=instance",
+    ]
+
+
+def test_user_systemctl_read_unit_and_non_utf8_skipped(
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    user_dir = tmp_path / "usr/lib/systemd/user"
+    user_d = tmp_path / "etc/systemd/user/agent.service.d"
+    user_dir.mkdir(parents=True)
+    user_d.mkdir(parents=True)
+
+    (user_dir / "agent.service").write_text("[Unit]\nDescription=user agent\n")
+    (user_d / "10-bad.conf").write_bytes(b"\xff\xfe\x00\x80")
+    (user_d / "20-good.conf").write_text("[Service]\nRestart=on-failure\n")
+
+    ctx = SystemContext(tmp_path)
+    assert ctx.systemctl.read_unit("agent.service") is None
+    assert ctx.systemctl.read_unit("missing.service") is None
+
+    import logging
+
+    with caplog.at_level(logging.WARNING):
+        unit = ctx.user_systemctl.read_unit("agent")
+    assert unit is not None
+    assert unit.get("Unit", "Description") == "user agent"
+    assert unit.get("Service", "Restart") == "on-failure"
+    assert "Failed to read /etc/systemd/user/agent.service.d/10-bad.conf" in (
+        caplog.text
+    )

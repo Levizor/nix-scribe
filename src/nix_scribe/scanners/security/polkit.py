@@ -26,9 +26,9 @@ DBUS_SERVICE_PATHS = [
     "/usr/share/dbus-1/system-services/org.freedesktop.PolicyKit1.service"
 ]
 POLKIT_UNIT = "polkit.service"
-SYSTEMD_OVERRIDE_PATHS = [
-    "/etc/systemd/system/polkit.service",
-    "/etc/systemd/system/polkit.service.d",
+SYSTEMD_OVERRIDE_DIRS = [
+    "/etc/systemd/system",
+    "/run/systemd/system",
 ]
 PKEXEC_PATHS = ["/usr/bin/pkexec", "/bin/pkexec", "/usr/sbin/pkexec"]
 
@@ -65,15 +65,13 @@ def _scan_settings(context: SystemContext) -> dict[str, Any]:
 
 
 def _scan_extra_args(context: SystemContext) -> list[str]:
-    reader = ConfigReader(context, parse_ini, normalize=False, suffix=".conf")
-    unit_cfg = reader.read_merge_configs_from_paths_list(SYSTEMD_OVERRIDE_PATHS)
-
-    service = unit_cfg.get("Service")
-    if not isinstance(service, dict):
+    # Exclude vendor /usr/lib and /lib units whose stock `--no-debug` differs from NixOS defaults.
+    unit = context.systemctl.read_unit(POLKIT_UNIT, search_paths=SYSTEMD_OVERRIDE_DIRS)
+    if unit is None:
         return []
 
-    exec_start = service.get("ExecStart")
-    if not isinstance(exec_start, str) or not exec_start.strip():
+    exec_start = unit.get("Service", "ExecStart")
+    if not exec_start:
         return []
 
     try:

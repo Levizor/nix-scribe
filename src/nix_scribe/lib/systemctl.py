@@ -2,7 +2,11 @@ from __future__ import annotations
 
 import logging
 import os
+import posixpath
+from collections.abc import Sequence
 from typing import TYPE_CHECKING
+
+from nix_scribe.lib.parsers.systemd import SystemdUnit, parse_systemd_unit_files
 
 if TYPE_CHECKING:
     from nix_scribe.lib.context import SystemContext
@@ -14,12 +18,14 @@ UNIT_SUFFIXES = (".service", ".socket", ".timer", ".mount", ".target", ".path")
 SYSTEM_UNIT_PATHS = [
     "/lib/systemd/system",
     "/usr/lib/systemd/system",
+    "/run/systemd/system",
     "/etc/systemd/system",
 ]
 
 USER_UNIT_PATHS = [
     "/lib/systemd/user",
     "/usr/lib/systemd/user",
+    "/run/systemd/user",
     "/etc/systemd/user",
 ]
 
@@ -182,3 +188,96 @@ class Systemctl:
         res = name in self._masked
         logger.debug("systemctl.is_masked(%s) -> %s", unit, res)
         return res
+
+    def _resolve_base_unit(
+        self, unit_name: str, dirs: list[str]
+    ) -> tuple[str | None, bool]:
+        for directory in dirs:
+            candidate = posixpath.join(directory, unit_name)
+            if not (
+                self.context.is_symlink(candidate)
+                or self.context.path_exists(candidate)
+            ):
+                continue
+            if self.context.is_masked(candidate):
+                return None, True
+            if self.context.is_file(candidate):
+                return candidate, False
+            # A higher-precedence broken symlink or non-file shadows lower directories.
+            return None, False
+        return None, False
+
+    def _read_unit_file(self, path: str) -> str | None:
+        try:
+            return self.context.read_file(path)
+        except (OSError, UnicodeDecodeError) as e:
+            logger.warning("Failed to read %s: %s", path, e)
+            return None
+
+    def read_unit(
+        self,
+        unit: str,
+        *,
+        include_base: bool = True,
+        search_paths: Sequence[str] | None = None,
+    ) -> SystemdUnit | None:
+        """Resolve and parse a systemd unit and its drop-ins with standard precedence.
+
+        ``search_paths`` (when provided) is ordered highest-to-lowest precedence.
+        By default searches ``reversed(self._paths)`` (``/etc`` > ``/run`` >
+        ``/usr/lib`` > ``/lib``). Returns ``None`` if the unit is masked or no
+        readable unit/drop-in files are found.
+        """
+        unit_name = self._normalize_unit_name(unit)
+        template_base = self._get_template_base(unit_name)
+        dirs = (
+            list(search_paths)
+            if search_paths is not None
+            else list(reversed(self._paths))
+        )
+
+        base_path, masked = self._resolve_base_unit(unit_name, dirs)
+        if masked:
+            return None
+
+        if base_path is None and template_base != unit_name:
+            tmpl_path, tmpl_masked = self._resolve_base_unit(template_base, dirs)
+            if tmpl_masked:
+                return None
+            base_path = tmpl_path
+
+        paths: list[str] = []
+        if include_base and base_path is not None:
+            paths.append(base_path)
+
+        from nix_scribe.lib.parsers.parser import collect_shadowed_files
+
+        if template_base != unit_name:
+            paths.extend(
+                collect_shadowed_files(
+                    self.context,
+                    [posixpath.join(d, f"{template_base}.d") for d in dirs],
+                    suffix=".conf",
+                )
+            )
+        paths.extend(
+            collect_shadowed_files(
+                self.context,
+                [posixpath.join(d, f"{unit_name}.d") for d in dirs],
+                suffix=".conf",
+            )
+        )
+
+        if not paths:
+            return None
+
+        contents: list[str] = []
+        for path in paths:
+            text = self._read_unit_file(path)
+            if text is not None:
+                contents.append(text)
+
+        if not contents:
+            return None
+
+        return parse_systemd_unit_files(contents)

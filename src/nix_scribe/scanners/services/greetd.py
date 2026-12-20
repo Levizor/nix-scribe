@@ -13,7 +13,7 @@ from nix_scribe.export.expr import nix_raw
 from nix_scribe.export.renderer import escape_nix_string
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.greetd import parse_cage_regreet_args, split_command_head
-from nix_scribe.lib.parsers.ini import parse_bool, parse_ini
+from nix_scribe.lib.parsers.ini import parse_bool
 from nix_scribe.lib.parsers.parser import ConfigReader
 from nix_scribe.lib.parsers.toml import parse_toml
 from nix_scribe.lib.registry import Scanner, ScannerPhase
@@ -25,12 +25,6 @@ greetd = Scanner("services.greetd", phase=ScannerPhase.NORMAL)
 
 GREETD_UNIT = "greetd.service"
 GREETD_CONFIG_PATHS = ["/etc/greetd/config.toml"]
-GREETD_DROPIN_DIRS = [
-    "/etc/systemd/system/greetd.service.d",
-    "/run/systemd/system/greetd.service.d",
-    "/usr/lib/systemd/system/greetd.service.d",
-    "/lib/systemd/system/greetd.service.d",
-]
 
 # Ubuntu uses _greetd, Fedora uses greetd, and Arch/NixOS use greeter.
 DISTRO_GREETER_USERS = frozenset({"greeter", "_greetd", "greetd"})
@@ -55,18 +49,18 @@ def _apply_dropin_overrides(
     *,
     has_initial_session: bool,
 ) -> None:
-    dropin_reader = ConfigReader(context, parse_ini, suffix=".conf", normalize=False)
-    dropins = dropin_reader.read_shadowed_configs(GREETD_DROPIN_DIRS)
-    service = dropins.get("Service")
-    if not isinstance(service, dict):
+    # Exclude vendor greetd.service because it ships Restart=always regardless of initial_session.
+    dropins = context.systemctl.read_unit(GREETD_UNIT, include_base=False)
+    if dropins is None:
         return
 
-    std_in = str(service.get("StandardInput", "")).strip().lower()
-    if std_in == "tty" or parse_bool(service.get("TTYReset")) is True:
+    std_in = (dropins.get("Service", "StandardInput") or "").strip().lower()
+    if std_in == "tty" or parse_bool(dropins.get("Service", "TTYReset")) is True:
         mod.useTextGreeter = True
 
-    if "Restart" in service:
-        restart_val = str(service["Restart"]).strip().lower()
+    restart = dropins.get("Service", "Restart")
+    if restart is not None:
+        restart_val = restart.strip().lower()
         # NixOS defaults services.greetd.restart = !(settings ? initial_session).
         if restart_val == "no" and not has_initial_session:
             mod.restart = False

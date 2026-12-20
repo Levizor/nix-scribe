@@ -208,6 +208,38 @@ def test_greetd_dropin_overrides_restart_and_text_greeter(tmp_path: Path) -> Non
     assert mod.restart is False
 
 
+def test_greetd_ignores_vendor_restart_and_shadows_run_dropin(tmp_path: Path) -> None:
+    unit_dir = tmp_path / "usr" / "lib" / "systemd" / "system"
+    unit_dir.mkdir(parents=True)
+    (unit_dir / "greetd.service").write_text(
+        "[Service]\nRestart=always\n", encoding="utf-8"
+    )
+    wants_dir = tmp_path / "etc" / "systemd" / "system" / "graphical.target.wants"
+    wants_dir.mkdir(parents=True)
+    (wants_dir / "greetd.service").symlink_to("/usr/lib/systemd/system/greetd.service")
+    _write_greetd_file(tmp_path, "config.toml", TUIGREET_AUTOLOGIN_CONFIG)
+
+    mod = greetd.scan(SystemContext(tmp_path))
+    assert mod is not None
+    assert mod.restart is None
+
+    run_dropin = tmp_path / "run" / "systemd" / "system" / "greetd.service.d"
+    run_dropin.mkdir(parents=True)
+    (run_dropin / "10-restart.conf").write_text(
+        "[Service]\nRestart=always\n", encoding="utf-8"
+    )
+    with_run = greetd.scan(SystemContext(tmp_path))
+    assert with_run is not None
+    assert with_run.restart is True
+
+    etc_dropin = tmp_path / "etc" / "systemd" / "system" / "greetd.service.d"
+    etc_dropin.mkdir(parents=True)
+    (etc_dropin / "10-restart.conf").symlink_to("/dev/null")
+    masked = greetd.scan(SystemContext(tmp_path))
+    assert masked is not None
+    assert masked.restart is None
+
+
 def test_greetd_and_regreet_cage_setup(tmp_path: Path) -> None:
     _enable_greetd_service(tmp_path)
     _write_greetd_file(tmp_path, "config.toml", CAGE_REGREET_CONFIG)
