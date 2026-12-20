@@ -331,7 +331,7 @@ def test_programmatic_custom_exporter_pipeline(tmp_path: Path):
     exporter = registry.get("json-demo")
     assert isinstance(exporter, ConfigExporter)
 
-    scribe = NixScribe(modules={"services.demo": scanner}, root_path=tmp_path)
+    scribe = NixScribe(scanners={"services.demo": scanner}, root_path=tmp_path)
     config = scribe.scan()
     written = exporter.export(config).write(tmp_path / "out")
 

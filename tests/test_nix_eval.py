@@ -95,7 +95,7 @@ def test_generic_system_exported_configs_evaluate_against_nixos(
 ) -> None:
     modules = ScannerLoader().discover()
     scribe = NixScribe(
-        modules=modules,
+        scanners=modules,
         root_path=GENERIC_SYSTEM_ROOT,
         use_sudo=False,
     )

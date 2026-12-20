@@ -33,11 +33,12 @@ def test_nixscribe_injection():
     dummy_module = Scanner("test.dummy")
     modules = {"test.dummy": dummy_module}
 
-    script = NixScribe(modules=modules)
+    script = NixScribe(scanners=modules)
 
-    assert script.modules == modules
+    assert script.scanners == modules
     assert "test.dummy" in script.results
     assert script.results["test.dummy"] is None
+    assert script.results == script.state.results
     assert script.config is None
 
 
@@ -58,7 +59,7 @@ def test_nixscribe_scan_module_claims_packages():
     def scan(context) -> GitContract:
         return GitContract(enable=True)
 
-    script = NixScribe(modules={"programs.git": mod})
+    script = NixScribe(scanners={"programs.git": mod})
     script.context.packages = PackageState(packages=[git_pkg, curl_pkg])
 
     cfg = script.scan()
@@ -86,7 +87,7 @@ def test_nixscribe_system_packages_claims_integration():
         return Git(enable=True)
 
     script = NixScribe(
-        modules={
+        scanners={
             "programs.git": git_mod,
             "environment.system_packages": system_packages,
         },
@@ -122,7 +123,7 @@ def test_nixscribe_scan_progress_and_debug_logging(tmp_path, caplog):
         return DummyContract(enable=True)
 
     script = NixScribe(
-        modules={"test.dummy": dummy_mod},
+        scanners={"test.dummy": dummy_mod},
         root_path=tmp_path,
     )
 
@@ -146,7 +147,7 @@ def test_nixscribe_scan_module_elevation_pause():
     prompt_mock = MagicMock(return_value=False)
     observer = MagicMock()
     script = NixScribe(
-        modules={"test.restricted": dummy_mod},
+        scanners={"test.restricted": dummy_mod},
         prompt_sudo=prompt_mock,
     )
 
@@ -186,7 +187,7 @@ def test_nixscribe_scan_module_elevation_verifies_sudo_while_paused(monkeypatch)
         return True
 
     script = NixScribe(
-        modules={"test.restricted": dummy_mod},
+        scanners={"test.restricted": dummy_mod},
         prompt_sudo=prompt_sudo,
     )
 
@@ -220,7 +221,7 @@ def test_ui_print_summary(tmp_path):
     console = Console(file=string_io, force_terminal=False, color_system=None)
 
     script = NixScribe(
-        modules={},
+        scanners={},
         root_path=tmp_path,
     )
     pkg = ResolvedPackage(
@@ -312,7 +313,7 @@ def test_nixscribe_single_stage_nix_module(tmp_path):
 
     out_dir = tmp_path / "nix-out"
     script = NixScribe(
-        modules={
+        scanners={
             "programs.git": git_scanner,
             "environment.system_packages": system_packages,
         },
@@ -349,7 +350,7 @@ def test_nixscribe_empty_module_discarded_by_engine():
     def scan(context) -> EmptyContract:
         return EmptyContract()
 
-    script = NixScribe(modules={"programs.empty": empty_mod})
+    script = NixScribe(scanners={"programs.empty": empty_mod})
     script.context.packages = PackageState(packages=[git_pkg])
 
     cfg = script.scan()
@@ -373,8 +374,8 @@ def test_nixscribe_scan_is_deterministic_and_captures_metadata(tmp_path):
     def scan(context) -> SampleMod:
         return SampleMod(enable=True, port=8080)
 
-    first = NixScribe(modules={"services.sample": scanner}, root_path=tmp_path).scan()
-    second = NixScribe(modules={"services.sample": scanner}, root_path=tmp_path).scan()
+    first = NixScribe(scanners={"services.sample": scanner}, root_path=tmp_path).scan()
+    second = NixScribe(scanners={"services.sample": scanner}, root_path=tmp_path).scan()
 
     assert first.metadata.hostname == "workstation"
     assert second.options == first.options
@@ -423,7 +424,7 @@ def test_nixscribe_scan_state_passes_claims_and_results_to_late_scanner():
         DiscoveredPackage("producer-pkg", "debian", InstallReason.EXPLICIT),
     )
     script = NixScribe(
-        modules={
+        scanners={
             "services.producer": producer,
             "services.consumer": consumer,
         }
@@ -458,7 +459,7 @@ def test_nixscribe_empty_module_skips_resource_claims():
     def scan_empty(context) -> EmptyContract:
         return EmptyContract()
 
-    script = NixScribe(modules={"services.empty": empty})
+    script = NixScribe(scanners={"services.empty": empty})
     script.scan()
 
     assert not script.state.claims.is_claimed(FakeClaim("should-not-register"))
@@ -484,7 +485,7 @@ def test_nixscribe_resets_scan_state_between_runs():
         mod.claim(RunClaim(counter["n"]))
         return mod
 
-    script = NixScribe(modules={"services.run": scanner})
+    script = NixScribe(scanners={"services.run": scanner})
     script.scan()
     assert script.state.claims.is_claimed(RunClaim(1))
     assert not script.state.claims.is_claimed(RunClaim(2))
@@ -527,7 +528,7 @@ def test_nixscribe_zero_arg_and_selective_di_scanners():
         return StateOnlyContract(saw_static=state.has(StaticContract))
 
     script = NixScribe(
-        modules={
+        scanners={
             "services.static": static_scanner,
             "services.claims_only": claims_scanner,
             "services.state_only": state_scanner,
@@ -550,7 +551,7 @@ def test_nixscribe_package_claims_do_not_trigger_lazy_package_discovery():
     def scan_git() -> GitContract:
         return GitContract(enable=True)
 
-    script = NixScribe(modules={"programs.git": git_scanner})
+    script = NixScribe(scanners={"programs.git": git_scanner})
     script.scan()
 
     assert script.context._packages is None

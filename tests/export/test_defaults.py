@@ -413,7 +413,7 @@ def test_nixscribe_defaults_mode_custom_contract_and_summary(tmp_path: Path) -> 
     }
 
     # Default mode is KEEP_ENABLE: preserves .enable, strips other defaults
-    scribe_default = NixScribe(modules=modules, root_path=tmp_path)
+    scribe_default = NixScribe(scanners=modules, root_path=tmp_path)
     assert scribe_default.defaults_mode == DefaultsMode.KEEP_ENABLE
     cfg_default = scribe_default.scan()
     assert ("security", "sudo", "enable") in cfg_default
@@ -423,11 +423,11 @@ def test_nixscribe_defaults_mode_custom_contract_and_summary(tmp_path: Path) -> 
     assert ("services", "customPlugin", "workers") not in cfg_default
     assert ("services", "customPlugin", "settings", "mode") not in cfg_default
     assert ("services", "customPlugin", "settings", "host") in cfg_default
-    assert scribe_default.configured_modules == [
+    assert scribe_default.configured_scanners == [
         "security.sudo",
         "services.custom_plugin",
     ]
-    assert scribe_default.skipped_modules == ["console.console"]
+    assert scribe_default.skipped_scanners == ["console.console"]
     assert {r.path for r in scribe_default.stripped_defaults} == {
         ("console", "keyMap"),
         ("security", "sudo", "wheelNeedsPassword"),
@@ -436,7 +436,7 @@ def test_nixscribe_defaults_mode_custom_contract_and_summary(tmp_path: Path) -> 
     }
 
     scribe_strip = NixScribe(
-        modules={"console.console": console_scanner, "security.sudo": sudo_scanner},
+        scanners={"console.console": console_scanner, "security.sudo": sudo_scanner},
         root_path=tmp_path,
         defaults_mode=DefaultsMode.STRIP,
     )
@@ -444,8 +444,8 @@ def test_nixscribe_defaults_mode_custom_contract_and_summary(tmp_path: Path) -> 
     assert not cfg_strip.options
     assert "console.console" not in cfg_strip.sources
     assert "security.sudo" not in cfg_strip.sources
-    assert scribe_strip.configured_modules == []
-    assert scribe_strip.skipped_modules == ["console.console", "security.sudo"]
+    assert scribe_strip.configured_scanners == []
+    assert scribe_strip.skipped_scanners == ["console.console", "security.sudo"]
     assert {r.path for r in scribe_strip.stripped_defaults} == {
         ("console", "keyMap"),
         ("security", "sudo", "enable"),
@@ -453,7 +453,7 @@ def test_nixscribe_defaults_mode_custom_contract_and_summary(tmp_path: Path) -> 
     }
 
     scribe_comment = NixScribe(
-        modules={"console.console": console_scanner},
+        scanners={"console.console": console_scanner},
         root_path=tmp_path,
         defaults_mode=DefaultsMode.COMMENT,
     )
@@ -462,11 +462,11 @@ def test_nixscribe_defaults_mode_custom_contract_and_summary(tmp_path: Path) -> 
     comment_rec = cfg_comment.get(("console", "keyMap"))
     assert comment_rec is not None
     assert comment_rec.comment == DEFAULT_COMMENT
-    assert scribe_comment.configured_modules == ["console.console"]
+    assert scribe_comment.configured_scanners == ["console.console"]
     assert scribe_comment.stripped_defaults == []
 
     scribe_keep = NixScribe(
-        modules={"console.console": console_scanner},
+        scanners={"console.console": console_scanner},
         root_path=tmp_path,
         defaults_mode=DefaultsMode.KEEP,
     )
@@ -482,8 +482,8 @@ def test_nixscribe_defaults_mode_custom_contract_and_summary(tmp_path: Path) -> 
     print_summary(
         console,
         context=scribe_strip.context,
-        configured=scribe_strip.configured_modules,
-        skipped=scribe_strip.skipped_modules,
+        configured=scribe_strip.configured_scanners,
+        skipped=scribe_strip.skipped_scanners,
         total_duration=0.1,
         output_path=tmp_path,
         omitted_defaults=len(scribe_strip.stripped_defaults),
