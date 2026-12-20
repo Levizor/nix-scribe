@@ -71,6 +71,8 @@ class ResolvedPackage:
 
 
 class PackageState:
+    """Read-only view of discovered and resolved host packages."""
+
     def __init__(
         self,
         packages: list[ResolvedPackage],
@@ -78,7 +80,6 @@ class PackageState:
     ) -> None:
         self._packages = packages
         self._unmapped = sorted(unmapped or [], key=lambda p: p.name)
-        self._claimed: dict[str, str | None] = {}
 
     @property
     def resolved(self) -> list[ResolvedPackage]:
@@ -95,11 +96,6 @@ class PackageState:
         """Discovered packages that could not be mapped to Nixpkgs."""
         return self._unmapped
 
-    @property
-    def claimed(self) -> set[str]:
-        """Set of package attribute names claimed by specialized modules."""
-        return set(self._claimed.keys())
-
     @cached_property
     def by_attribute(self) -> dict[str, ResolvedPackage]:
         result: dict[str, ResolvedPackage] = {}
@@ -112,48 +108,9 @@ class PackageState:
                 result[pkg.name] = pkg
         return result
 
-    @property
-    def unclaimed(self) -> list[ResolvedPackage]:
-        """Resolved packages not claimed by any specialized module."""
-        return [
-            pkg for attr, pkg in self.by_attribute.items() if attr not in self._claimed
-        ]
-
     def has(self, attribute_name: str) -> bool:
         """Module API: check if a package exists on the system."""
         return attribute_name in self.by_attribute
-
-    def claim(self, *attribute_names: str, by: str | None = None) -> bool:
-        """Claims one or more packages if present so they won't be emitted in systemPackages.
-
-        Returns True if at least one package was present and claimed, False otherwise.
-        """
-        any_claimed = False
-        for attribute_name in attribute_names:
-            if self.has(attribute_name):
-                self._claimed[attribute_name] = by
-                logger.debug(
-                    "Package '%s' claimed by %s", attribute_name, by or "unknown"
-                )
-                any_claimed = True
-            else:
-                logger.debug(
-                    "Package '%s' not present on system; ignoring claim from %s",
-                    attribute_name,
-                    by or "unknown",
-                )
-        return any_claimed
-
-    def claimed_by(self, attribute_name: str) -> str | None:
-        """Returns the module that claimed the package, if known."""
-        return self._claimed.get(attribute_name)
-
-    def is_claimed(self, attribute_name: str) -> bool:
-        return attribute_name in self._claimed
-
-    def get_unclaimed(self) -> list[ResolvedPackage]:
-        """Alias for unclaimed property."""
-        return self.unclaimed
 
     @classmethod
     def empty(cls) -> PackageState:

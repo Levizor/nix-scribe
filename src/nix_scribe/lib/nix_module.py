@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, cast, dataclass_transform, get_
 from nix_scribe.export.expr import AnnotatedExpr, collect_expr_assets
 from nix_scribe.export.ir import UNSET
 from nix_scribe.lib.asset import Asset
-from nix_scribe.lib.claims import Claim
+from nix_scribe.lib.claims import Claim, PackageClaim
 
 if TYPE_CHECKING:
     from nix_scribe.export.ir import SystemConfiguration
@@ -232,12 +232,22 @@ class NixModule:
         return active_claims
 
     def resolve_package_claims(self) -> set[str]:
-        """Returns only string package attribute claims from self and active submodules."""
-        return {c for c in self.resolve_claims() if isinstance(c, str)}
+        """Returns package attribute names from both str sugar and PackageClaim entries."""
+        return {
+            c.attribute if isinstance(c, PackageClaim) else c
+            for c in self.resolve_claims()
+            if isinstance(c, (str, PackageClaim))
+        }
 
     def resolve_resource_claims(self) -> set[Claim]:
         """Returns only typed resource Claim objects from self and active submodules."""
         return {c for c in self.resolve_claims() if isinstance(c, Claim)}
+
+    def resolve_typed_claims(self) -> set[Claim]:
+        """Returns all active claims normalized to Claim instances (str -> PackageClaim)."""
+        return {
+            PackageClaim(c) if isinstance(c, str) else c for c in self.resolve_claims()
+        }
 
     def resolve_assets(self) -> set[Asset]:
         """Recursively collects explicitly registered assets from self and active submodules."""

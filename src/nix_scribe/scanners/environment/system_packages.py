@@ -16,6 +16,7 @@ from nix_scribe.export.expr import (
     nix_with_expr,
 )
 from nix_scribe.lib.asset import Asset
+from nix_scribe.lib.claims import ClaimRegistry, PackageClaim
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.packages.models import (
     DiscoveredPackage,
@@ -60,14 +61,14 @@ def _build_packages_report(
     claimed: list[ResolvedPackage],
     dependencies: list[ResolvedPackage],
     unmapped: list[DiscoveredPackage],
-    state: PackageState | None = None,
+    claims: ClaimRegistry | None = None,
 ) -> str:
     def format_claimed(p: ResolvedPackage) -> str:
         base = _format_package_report_line(p)
-        if state:
-            by = state.claimed_by(p.name)
-            if by:
-                return f"{base} (claimed by {by})"
+        if claims is not None:
+            claimants = sorted(claims.claimed_by(PackageClaim(p.name)))
+            if claimants:
+                return f"{base} (claimed by {', '.join(claimants)})"
         return base
 
     sections = [
@@ -94,12 +95,21 @@ def _build_packages_report(
 
 
 @system_packages.scanner()
-def scan(context: SystemContext) -> SystemPackages | None:
+def scan(
+    context: SystemContext, claims: ClaimRegistry | None = None
+) -> SystemPackages | None:
     state: PackageState = context.packages
     if not state.resolved and not state.unmapped:
         return None
 
-    packages = state.unclaimed
+    claimed_attrs = (
+        {c.attribute for c in claims.of_type(PackageClaim)}
+        if claims is not None
+        else set()
+    )
+    packages = [
+        pkg for attr, pkg in state.by_attribute.items() if attr not in claimed_attrs
+    ]
     explicit = sorted([p for p in packages if p.is_explicit], key=lambda p: p.name)
     preinstalled = sorted(
         [p for p in packages if p.is_preinstalled], key=lambda p: p.name
@@ -107,7 +117,7 @@ def scan(context: SystemContext) -> SystemPackages | None:
     claimed = sorted(
         [
             state.by_attribute[attr]
-            for attr in state.claimed
+            for attr in claimed_attrs
             if attr in state.by_attribute
         ],
         key=lambda p: p.name,
@@ -127,7 +137,7 @@ def scan(context: SystemContext) -> SystemPackages | None:
         claimed=claimed,
         dependencies=dependencies,
         unmapped=unmapped,
-        state=state,
+        claims=claims,
     )
 
     items: list[Any] = []

@@ -257,6 +257,7 @@ def main(
         print_summary(
             console,
             context=scribe.context,
+            claims=scribe.state.claims,
             configured=scribe.configured_modules,
             skipped=scribe.skipped_modules,
             total_duration=time.perf_counter() - overall_start,

@@ -2,7 +2,7 @@ from dataclasses import dataclass
 
 import pytest
 
-from nix_scribe.lib.claims import Claim, ClaimRegistry
+from nix_scribe.lib.claims import Claim, ClaimRegistry, PackageClaim
 from nix_scribe.lib.nix_module import NixModule, option
 from nix_scribe.lib.state import ScanState
 
@@ -94,3 +94,23 @@ def test_scan_state_custom_initial_values():
     assert state.claims is registry
     assert state.claims.is_claimed(claim)
     assert state.get_result("services.sample") is sample
+
+
+def test_package_claim_equality_and_registry():
+    git_a = PackageClaim("git")
+    git_b = PackageClaim("git")
+    curl = PackageClaim("curl")
+
+    assert git_a == git_b
+    assert hash(git_a) == hash(git_b)
+    assert git_a != curl
+
+    registry = ClaimRegistry()
+    registry.add(git_a, by="programs.git")
+    registry.add(git_b, by="services.gitolite")
+
+    assert registry.of_type(PackageClaim) == frozenset({git_a})
+    assert registry.is_claimed(PackageClaim("git"))
+    assert registry.claimed_by(PackageClaim("git")) == frozenset(
+        {"programs.git", "services.gitolite"}
+    )

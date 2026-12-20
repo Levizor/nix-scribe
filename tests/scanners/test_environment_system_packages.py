@@ -1,6 +1,7 @@
 import pytest
 
 from nix_scribe.export import ExportOptions, NixRenderer, SystemConfiguration
+from nix_scribe.lib.claims import ClaimRegistry, PackageClaim
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.packages import (
     DiscoveredPackage,
@@ -67,9 +68,10 @@ def test_system_packages_scanner_unclaimed_and_unmapped(tmp_path):
     context = SystemContext(root=tmp_path)
 
     # Simulate specialized module claiming docker in Phase 50
-    assert context.packages.claim("docker") is True
+    claims = ClaimRegistry()
+    claims.add(PackageClaim("docker"), by="virtualisation.docker")
 
-    mod = system_packages.scan(context)
+    mod = system_packages.scan(context, claims)
     assert mod is not None
     cfg = mod.to_config(source="environment.system_packages")
     output = NixRenderer().render_configuration(cfg)
@@ -235,12 +237,13 @@ def test_system_packages_full_report_generation(tmp_path):
     state = PackageState(
         packages=[curl, git, nano, libssl], unmapped=[unmapped_explicit]
     )
-    state.claim("git", by="programs.git")
+    claims = ClaimRegistry()
+    claims.add(PackageClaim("git"), by="programs.git")
 
     context = SystemContext(root=tmp_path)
     context.packages = state
 
-    mod = system_packages.scan(context)
+    mod = system_packages.scan(context, claims)
     assert mod is not None
     cfg = mod.to_config(source="environment.system_packages")
 

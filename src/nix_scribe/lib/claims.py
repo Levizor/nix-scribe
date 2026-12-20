@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 from typing import TypeVar, cast
 
 logger = logging.getLogger(__name__)
@@ -14,6 +15,13 @@ class Claim:
     Subclasses should be frozen dataclasses so instances can be stored in sets
     and used as dictionary keys.
     """
+
+
+@dataclass(frozen=True, slots=True)
+class PackageClaim(Claim):
+    """Claims a Nixpkgs package attribute managed by a specialized module."""
+
+    attribute: str
 
 
 T = TypeVar("T", bound=Claim)

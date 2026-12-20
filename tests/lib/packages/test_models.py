@@ -73,29 +73,6 @@ def test_package_state_query_and_claim():
     assert state.has("fira-code")
     assert not state.has("unknown")
 
-    assert not state.is_claimed("bat")
-    assert state.claimed == set()
-    assert state.unclaimed == [bat, font, rg]
-
-    assert state.claim("bat", by="programs.bat") is True
-    assert state.is_claimed("bat")
-    assert state.claimed == {"bat"}
-    assert state.claimed_by("bat") == "programs.bat"
-    assert state.claimed_by("nonexistent") is None
-
-    assert state.claim("nonexistent") is False
-    assert not state.is_claimed("nonexistent")
-
-    unclaimed = state.get_unclaimed()
-    assert unclaimed == [font, rg]
-    assert state.unclaimed == [font, rg]
-
-    assert state.claim("fira-code", "ripgrep", "nonexistent", by="bundle") is True
-    assert state.claimed == {"bat", "fira-code", "ripgrep"}
-    assert state.claimed_by("fira-code") == "bundle"
-    assert state.claimed_by("ripgrep") == "bundle"
-    assert state.unclaimed == []
-
 
 def test_package_state_by_attribute_prefers_higher_install_reason():
     kitty_explicit = ResolvedPackage(
@@ -136,9 +113,7 @@ def test_package_state_empty():
     assert state.resolved == []
     assert state.packages == []
     assert state.unmapped == []
-    assert state.claimed == set()
-    assert state.unclaimed == []
-    assert state.get_unclaimed() == []
+    assert state.by_attribute == {}
 
 
 def test_package_install_reasons():
@@ -165,5 +140,3 @@ def test_package_install_reasons():
     assert state.has("openssl")
     assert state.has("curl")
     assert state.has("ripgrep")
-
-    assert state.unclaimed == [res_dep, res_pre, res_exp]

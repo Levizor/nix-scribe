@@ -3,7 +3,7 @@ from typing import Any
 
 from nix_scribe.export import NixRenderer, SystemConfiguration, nix_annotated, nix_raw
 from nix_scribe.lib.asset import Asset
-from nix_scribe.lib.claims import Claim
+from nix_scribe.lib.claims import Claim, PackageClaim
 from nix_scribe.lib.emitter import emit_config
 from nix_scribe.lib.nix_module import (
     NixModule,
@@ -423,19 +423,41 @@ def test_nix_module_mixed_package_and_resource_claims():
 
     class Parent(NixModule, prefix="services.demo", claims={"demo-pkg"}):
         enable: bool = option()
+        explicit_pkg: bool = option(claims={PackageClaim("explicit-pkg")})
         extra_port: bool = option(claims={FakePortClaim("tcp", 8080)})
         sub: Sub = option()
 
-    mod = Parent(enable=True, extra_port=True, sub=Sub(enable=True))
+    mod = Parent(enable=True, explicit_pkg=True, extra_port=True, sub=Sub(enable=True))
     runtime_claim = FakePortClaim("tcp", 9000)
     mod.claim(runtime_claim, "runtime-pkg")
 
-    assert mod.resolve_package_claims() == {"demo-pkg", "sub-pkg", "runtime-pkg"}
+    assert mod.resolve_package_claims() == {
+        "demo-pkg",
+        "explicit-pkg",
+        "sub-pkg",
+        "runtime-pkg",
+    }
     assert mod.resolve_resource_claims() == {
+        PackageClaim("explicit-pkg"),
         FakePortClaim("tcp", 8080),
         FakePortClaim("udp", 5353),
         runtime_claim,
     }
-    assert mod.resolve_claims() == (
-        mod.resolve_package_claims() | mod.resolve_resource_claims()
-    )
+    assert mod.resolve_typed_claims() == {
+        PackageClaim("demo-pkg"),
+        PackageClaim("explicit-pkg"),
+        PackageClaim("sub-pkg"),
+        PackageClaim("runtime-pkg"),
+        FakePortClaim("tcp", 8080),
+        FakePortClaim("udp", 5353),
+        runtime_claim,
+    }
+    assert mod.resolve_claims() == {
+        "demo-pkg",
+        "sub-pkg",
+        "runtime-pkg",
+        PackageClaim("explicit-pkg"),
+        FakePortClaim("tcp", 8080),
+        FakePortClaim("udp", 5353),
+        runtime_claim,
+    }

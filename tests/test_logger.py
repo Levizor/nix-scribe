@@ -303,29 +303,17 @@ def test_systemctl_trace_logging(tmp_path: Path, caplog):
 
 
 def test_package_claims_and_pkgmap_trace_logging(caplog):
-    from nix_scribe.lib.packages.models import (
-        DiscoveredPackage,
-        InstallReason,
-        PackageState,
-        ResolvedPackage,
-    )
+    from nix_scribe.lib.claims import ClaimRegistry, PackageClaim
+    from nix_scribe.lib.packages.models import DiscoveredPackage, InstallReason
     from nix_scribe.lib.packages.pkgmap_resolver import PkgmapPackageResolver
 
-    git_pkg = ResolvedPackage(
-        "git", DiscoveredPackage("git", "arch", InstallReason.EXPLICIT)
-    )
-    state = PackageState(packages=[git_pkg])
+    registry = ClaimRegistry()
 
     with caplog.at_level(logging.DEBUG):
-        claimed = state.claim("git", by="programs.git")
-        assert claimed is True
-        unclaimed = state.claim("vim", by="programs.vim")
-        assert unclaimed is False
+        registry.add(PackageClaim("git"), by="programs.git")
 
-    assert "Package 'git' claimed by programs.git" in caplog.text
-    assert (
-        "Package 'vim' not present on system; ignoring claim from programs.vim"
-        in caplog.text
+    assert "Claim PackageClaim(attribute='git') registered by programs.git" in (
+        caplog.text
     )
 
     # Test PkgmapPackageResolver batch log

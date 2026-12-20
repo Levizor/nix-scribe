@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from typing import Any
 
-from nix_scribe.lib.claims import Claim
+from nix_scribe.lib.claims import Claim, PackageClaim
 from nix_scribe.lib.introspection import discover_contracts, inspect_contract
 from nix_scribe.lib.nix_module import NixModule, option
 from nix_scribe.lib.nixpkgs_data import NixpkgsOptionsIndex, NixpkgsPackagesIndex
@@ -121,9 +121,11 @@ def test_inspect_contract_ignores_non_string_resource_claims() -> None:
     class ServiceWithClaims(
         NixModule,
         prefix="services.demo",
-        claims={"demo-pkg", DummyClaim("class-claim")},
+        claims={"demo-pkg", PackageClaim("class-pkg"), DummyClaim("class-claim")},
     ):
-        enable: bool = option(claims={"opt-pkg", DummyClaim("opt-claim")})
+        enable: bool = option(
+            claims={"opt-pkg", PackageClaim("opt-pkg-typed"), DummyClaim("opt-claim")}
+        )
 
     spec = inspect_contract(ServiceWithClaims)
-    assert spec.package_claims == {"demo-pkg", "opt-pkg"}
+    assert spec.package_claims == {"demo-pkg", "class-pkg", "opt-pkg", "opt-pkg-typed"}

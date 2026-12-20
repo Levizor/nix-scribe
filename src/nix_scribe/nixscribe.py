@@ -190,12 +190,9 @@ class NixScribe:
                             logger.warning(
                                 f"Conflict from '{conflict.source}': rejected '{conflict.rejected_value}'"
                             )
-                        pkg_claims = scan_data.resolve_package_claims()
-                        if pkg_claims:
-                            self.context.packages.claim(*pkg_claims, by=mod.name)
-                        res_claims = scan_data.resolve_resource_claims()
-                        if res_claims:
-                            self.state.claims.add(*res_claims, by=mod.name)
+                        typed_claims = scan_data.resolve_typed_claims()
+                        if typed_claims:
+                            self.state.claims.add(*typed_claims, by=mod.name)
                 else:
                     self.results[mod.name] = None
                     self.state.record_result(mod.name, None)

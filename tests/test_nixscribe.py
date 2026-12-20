@@ -12,7 +12,7 @@ from nix_scribe.export import (
     SystemConfiguration,
 )
 from nix_scribe.lib.asset import Asset
-from nix_scribe.lib.claims import Claim, ClaimRegistry
+from nix_scribe.lib.claims import Claim, ClaimRegistry, PackageClaim
 from nix_scribe.lib.context import ElevationRequest
 from nix_scribe.lib.nix_module import NixModule, option
 from nix_scribe.lib.packages import (
@@ -60,14 +60,14 @@ def test_nixscribe_scan_module_claims_packages():
     script = NixScribe(modules={"programs.git": mod})
     script.context.packages = PackageState(packages=[git_pkg, curl_pkg])
 
-    assert script.context.packages.unclaimed == [git_pkg, curl_pkg]
-
     cfg = script.scan()
 
     assert cfg.get(("programs", "git", "enable")).value is True
-    assert script.context.packages.is_claimed("git")
-    assert script.context.packages.claimed_by("git") == "programs.git"
-    assert script.context.packages.unclaimed == [curl_pkg]
+    assert script.state.claims.is_claimed(PackageClaim("git"))
+    assert script.state.claims.claimed_by(PackageClaim("git")) == frozenset(
+        {"programs.git"}
+    )
+    assert not script.state.claims.is_claimed(PackageClaim("curl"))
 
 
 def test_nixscribe_system_packages_claims_integration():
@@ -95,8 +95,8 @@ def test_nixscribe_system_packages_claims_integration():
     cfg = script.scan()
 
     assert ("environment", "systemPackages") in cfg
-    assert script.context.packages.is_claimed("git")
-    assert not script.context.packages.is_claimed("curl")
+    assert script.state.claims.is_claimed(PackageClaim("git"))
+    assert not script.state.claims.is_claimed(PackageClaim("curl"))
 
     sys_cfg = cfg.subtree(("environment",))
     output = NixRenderer().render_configuration(sys_cfg)
@@ -226,11 +226,12 @@ def test_ui_print_summary(tmp_path):
         "curl", DiscoveredPackage("curl", "arch", InstallReason.EXPLICIT)
     )
     script.context.packages = PackageState(packages=[pkg])
-    script.context.packages.claim("curl", by="test.configured")
+    script.state.claims.add(PackageClaim("curl"), by="test.configured")
 
     print_summary(
         console,
         context=script.context,
+        claims=script.state.claims,
         configured=["test.configured"],
         skipped=["test.skipped"],
         total_duration=1.23,
@@ -327,9 +328,9 @@ def test_nixscribe_single_stage_nix_module(tmp_path):
     assert any(a.target_filename == "git-info.txt" for a in cfg.all_assets())
     assert (out_dir / "git-info.txt").exists()
 
-    assert script.context.packages.is_claimed("git")
-    assert script.context.packages.is_claimed("git-lfs")
-    assert not script.context.packages.is_claimed("curl")
+    assert script.state.claims.is_claimed(PackageClaim("git"))
+    assert script.state.claims.is_claimed(PackageClaim("git-lfs"))
+    assert not script.state.claims.is_claimed(PackageClaim("curl"))
 
 
 def test_nixscribe_empty_module_discarded_by_engine():
@@ -354,7 +355,7 @@ def test_nixscribe_empty_module_discarded_by_engine():
 
     assert script.results["programs.empty"] is None
     assert not cfg
-    assert not script.context.packages.is_claimed("git")
+    assert not script.state.claims.is_claimed(PackageClaim("git"))
 
 
 def test_nixscribe_scan_is_deterministic_and_captures_metadata(tmp_path):
@@ -427,7 +428,7 @@ def test_nixscribe_scan_state_passes_claims_and_results_to_late_scanner():
     script.context.packages = PackageState(packages=[pkg])
 
     cfg = script.scan()
-    assert script.context.packages.is_claimed("producer-pkg")
+    assert script.state.claims.is_claimed(PackageClaim("producer-pkg"))
     assert script.state.claims.is_claimed(FakeClaim("shared-resource"))
     assert script.state.claims.claimed_by(FakeClaim("shared-resource")) == frozenset(
         {"services.producer"}
@@ -536,3 +537,20 @@ def test_nixscribe_zero_arg_and_selective_di_scanners():
     assert cfg.get(("services", "static", "enable")).value is True
     assert cfg.get(("services", "claims_only", "saw_22")).value is True
     assert cfg.get(("services", "state_only", "saw_static")).value is True
+
+
+def test_nixscribe_package_claims_do_not_trigger_lazy_package_discovery():
+    class GitContract(NixModule, prefix="programs.git", claims={"git"}):
+        enable: bool = option()
+
+    git_scanner = Scanner("programs.git")
+
+    @git_scanner.scanner()
+    def scan_git() -> GitContract:
+        return GitContract(enable=True)
+
+    script = NixScribe(modules={"programs.git": git_scanner})
+    script.scan()
+
+    assert script.context._packages is None
+    assert script.state.claims.is_claimed(PackageClaim("git"))
