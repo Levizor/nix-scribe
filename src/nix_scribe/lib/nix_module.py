@@ -7,9 +7,12 @@ from typing import TYPE_CHECKING, Any, ClassVar, cast, dataclass_transform, get_
 from nix_scribe.export.expr import AnnotatedExpr, collect_expr_assets
 from nix_scribe.export.ir import UNSET
 from nix_scribe.lib.asset import Asset
+from nix_scribe.lib.claims import Claim
 
 if TYPE_CHECKING:
     from nix_scribe.export.ir import SystemConfiguration
+
+ClaimLike = str | Claim
 
 
 @dataclass(frozen=True, slots=True)
@@ -18,8 +21,8 @@ class OptionMetadata:
     path: str | None = None
     # Static comment rendered above the option in the generated Nix file.
     comment: str | None = None
-    # Package attribute names claimed when this option is active.
-    claims: set[str] = field(default_factory=set)
+    # Package attribute names or typed resource claims active with this option.
+    claims: set[ClaimLike] = field(default_factory=set)
     # Nix function arguments (e.g. 'pkgs') required when this option is active.
     arguments: set[str] = field(default_factory=set)
     # Emits option at top level instead of under the schema prefix.
@@ -42,7 +45,7 @@ def option(
     path: str | None = None,
     *,
     comment: str | None = None,
-    claims: set[str] | None = None,
+    claims: set[ClaimLike] | frozenset[ClaimLike] | None = None,
     arguments: set[str] | None = None,
     root: bool = False,
     inline: bool = False,
@@ -124,14 +127,14 @@ def _collect_submodules(val: Any) -> list[NixModule]:
 class NixModule:
     """Recursive declarative schema mapping host state to Nix module options."""
 
-    _declared_claims: ClassVar[frozenset[str]] = frozenset()
+    _declared_claims: ClassVar[frozenset[ClaimLike]] = frozenset()
     _declared_arguments: ClassVar[frozenset[str]] = frozenset()
     prefix: ClassVar[str | None] = None
 
     def __init_subclass__(
         cls,
         *,
-        claims: set[str] | frozenset[str] | None = None,
+        claims: set[ClaimLike] | frozenset[ClaimLike] | None = None,
         arguments: set[str] | frozenset[str] | None = None,
         prefix: str | None = None,
         **kwargs: Any,
@@ -182,13 +185,13 @@ class NixModule:
             object.__setattr__(self, "_extra_arguments", extra)
         extra.update(args)
 
-    def claim(self, *packages: str) -> None:
-        """Registers additional runtime package claims on this module instance."""
-        extra: set[str] | None = getattr(self, "_extra_claims", None)
+    def claim(self, *items: ClaimLike) -> None:
+        """Registers additional runtime package or resource claims on this module instance."""
+        extra: set[ClaimLike] | None = getattr(self, "_extra_claims", None)
         if extra is None:
             extra = set()
             object.__setattr__(self, "_extra_claims", extra)
-        extra.update(packages)
+        extra.update(items)
 
     def is_configured(self, field: Field[Any] | str) -> bool:
         """Determines whether a field has been configured on this module instance."""
@@ -211,10 +214,10 @@ class NixModule:
                 configured.append((f, val))
         return configured
 
-    def resolve_claims(self) -> set[str]:
-        """Recursively resolves active package claims from self and active submodules."""
-        active_claims: set[str] = set(self._declared_claims)
-        extra: set[str] | None = getattr(self, "_extra_claims", None)
+    def resolve_claims(self) -> set[ClaimLike]:
+        """Recursively resolves active package and resource claims from self and active submodules."""
+        active_claims: set[ClaimLike] = set(self._declared_claims)
+        extra: set[ClaimLike] | None = getattr(self, "_extra_claims", None)
         if extra:
             active_claims.update(extra)
 
@@ -227,6 +230,14 @@ class NixModule:
                 active_claims.update(sub.resolve_claims())
 
         return active_claims
+
+    def resolve_package_claims(self) -> set[str]:
+        """Returns only string package attribute claims from self and active submodules."""
+        return {c for c in self.resolve_claims() if isinstance(c, str)}
+
+    def resolve_resource_claims(self) -> set[Claim]:
+        """Returns only typed resource Claim objects from self and active submodules."""
+        return {c for c in self.resolve_claims() if isinstance(c, Claim)}
 
     def resolve_assets(self) -> set[Asset]:
         """Recursively collects explicitly registered assets from self and active submodules."""

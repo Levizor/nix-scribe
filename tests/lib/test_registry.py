@@ -133,3 +133,40 @@ def test_scanner_default_enabled_false():
     filtered_enabled = registry.filter(modules=mock_modules, enable=["virtualisation"])
     assert "virtualisation" in filtered_enabled
     assert "virtualisation.docker" in filtered_enabled
+
+
+def test_scanner_accepts_state_detection():
+    s_one = Scanner("test.one")
+
+    @s_one.scanner()
+    def scan_one(context):
+        return None
+
+    assert s_one.accepts_state is False
+
+    s_two = Scanner("test.two")
+
+    @s_two.scanner()
+    def scan_two(context, state):
+        return None
+
+    assert s_two.accepts_state is True
+
+    s_opt = Scanner("test.opt")
+
+    @s_opt.scanner()
+    def scan_opt(context, state=None):
+        return None
+
+    assert s_opt.accepts_state is True
+
+    s_var = Scanner("test.var")
+
+    @s_var.scanner()
+    def scan_var(*args):
+        return None
+
+    assert s_var.accepts_state is True
+
+    s_two.scan = None
+    assert s_two.accepts_state is False

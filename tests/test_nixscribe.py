@@ -1,4 +1,5 @@
 import logging
+from dataclasses import dataclass
 from io import StringIO
 from unittest.mock import MagicMock
 
@@ -11,6 +12,7 @@ from nix_scribe.export import (
     SystemConfiguration,
 )
 from nix_scribe.lib.asset import Asset
+from nix_scribe.lib.claims import Claim
 from nix_scribe.lib.context import ElevationRequest
 from nix_scribe.lib.nix_module import NixModule, option
 from nix_scribe.lib.packages import (
@@ -19,7 +21,7 @@ from nix_scribe.lib.packages import (
     PackageState,
     ResolvedPackage,
 )
-from nix_scribe.lib.registry import Scanner
+from nix_scribe.lib.registry import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.programs.git import Git
 from nix_scribe.nixscribe import NixScribe
 from nix_scribe.scanners.environment.system_packages import system_packages
@@ -376,3 +378,112 @@ def test_nixscribe_scan_is_deterministic_and_captures_metadata(tmp_path):
     assert second.sources == first.sources
     assert second.assets == first.assets
     assert second.metadata == first.metadata
+
+
+def test_nixscribe_scan_state_passes_claims_and_results_to_late_scanner():
+    @dataclass(frozen=True, slots=True)
+    class FakeClaim(Claim):
+        key: str
+
+    class ProducerContract(
+        NixModule,
+        prefix="services.producer",
+        claims={"producer-pkg", FakeClaim("shared-resource")},
+    ):
+        enable: bool = option()
+
+    class ConsumerContract(NixModule, prefix="services.consumer"):
+        seen_claimed: bool = option()
+        seen_producer: bool = option()
+
+    producer = Scanner("services.producer", phase=ScannerPhase.NORMAL)
+
+    @producer.scanner()
+    def scan_producer(context) -> ProducerContract:
+        return ProducerContract(enable=True)
+
+    consumer = Scanner("services.consumer", phase=ScannerPhase.LATE)
+
+    @consumer.scanner()
+    def scan_consumer(context, state) -> ConsumerContract:
+        return ConsumerContract(
+            seen_claimed=state.claims.is_claimed(FakeClaim("shared-resource")),
+            seen_producer=isinstance(
+                state.get_result("services.producer"), ProducerContract
+            ),
+        )
+
+    pkg = ResolvedPackage(
+        "producer-pkg",
+        DiscoveredPackage("producer-pkg", "debian", InstallReason.EXPLICIT),
+    )
+    script = NixScribe(
+        modules={
+            "services.producer": producer,
+            "services.consumer": consumer,
+        }
+    )
+    script.context.packages = PackageState(packages=[pkg])
+
+    cfg = script.scan()
+    assert script.context.packages.is_claimed("producer-pkg")
+    assert script.state.claims.is_claimed(FakeClaim("shared-resource"))
+    assert script.state.claims.claimed_by(FakeClaim("shared-resource")) == frozenset(
+        {"services.producer"}
+    )
+    assert cfg.get(("services", "consumer", "seen_claimed")).value is True
+    assert cfg.get(("services", "consumer", "seen_producer")).value is True
+
+
+def test_nixscribe_empty_module_skips_resource_claims():
+    @dataclass(frozen=True, slots=True)
+    class FakeClaim(Claim):
+        key: str
+
+    class EmptyContract(
+        NixModule,
+        prefix="services.empty",
+        claims={FakeClaim("should-not-register")},
+    ):
+        enable: bool = option()
+
+    empty = Scanner("services.empty")
+
+    @empty.scanner()
+    def scan_empty(context) -> EmptyContract:
+        return EmptyContract()
+
+    script = NixScribe(modules={"services.empty": empty})
+    script.scan()
+
+    assert not script.state.claims.is_claimed(FakeClaim("should-not-register"))
+    assert script.state.get_result("services.empty") is None
+
+
+def test_nixscribe_resets_scan_state_between_runs():
+    @dataclass(frozen=True, slots=True)
+    class RunClaim(Claim):
+        run: int
+
+    counter = {"n": 0}
+
+    class RunContract(NixModule, prefix="services.run"):
+        number: int = option()
+
+    scanner = Scanner("services.run")
+
+    @scanner.scanner()
+    def scan_run(context) -> RunContract:
+        counter["n"] += 1
+        mod = RunContract(number=counter["n"])
+        mod.claim(RunClaim(counter["n"]))
+        return mod
+
+    script = NixScribe(modules={"services.run": scanner})
+    script.scan()
+    assert script.state.claims.is_claimed(RunClaim(1))
+    assert not script.state.claims.is_claimed(RunClaim(2))
+
+    script.scan()
+    assert not script.state.claims.is_claimed(RunClaim(1))
+    assert script.state.claims.is_claimed(RunClaim(2))

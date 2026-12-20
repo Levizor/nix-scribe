@@ -93,13 +93,13 @@ def _collect_contract_details(
     package_claims: set[str],
     option_defaults: dict[str, Any],
 ) -> None:
-    package_claims.update(mod_cls._declared_claims)
+    package_claims.update(c for c in mod_cls._declared_claims if isinstance(c, str))
     annotations = _get_resolved_annotations(mod_cls)
 
     for f in fields(typing.cast(Any, mod_cls)):
         meta = get_option_metadata(f)
         if meta.claims:
-            package_claims.update(meta.claims)
+            package_claims.update(c for c in meta.claims if isinstance(c, str))
 
         nix_path = meta.path if meta.path is not None else f.name
         if meta.root:

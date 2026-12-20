@@ -21,6 +21,7 @@ from nix_scribe.lib.emitter import emit_config
 from nix_scribe.lib.nix_module import NixModule
 from nix_scribe.lib.registry import Scanner
 from nix_scribe.lib.scheduler import ScannerScheduler
+from nix_scribe.lib.state import ScanState
 
 logger = logging.getLogger(__name__)
 
@@ -53,6 +54,7 @@ class NixScribe:
         self.context = SystemContext(root_path, use_sudo=resolved_sudo)
         self.modules = ScannerScheduler.schedule(modules)
         self.results: dict[str, NixModule | None] = dict.fromkeys(self.modules)
+        self.state: ScanState = ScanState()
         self.config: SystemConfiguration | None = None
         self.defaults_mode: DefaultsMode = defaults_mode
         self.stripped_defaults: list[OptionRecord] = []
@@ -90,6 +92,7 @@ class NixScribe:
 
         scan_start = time.perf_counter()
         self.results = dict.fromkeys(self.modules)
+        self.state = ScanState()
         self.stripped_defaults = []
         system_config = SystemConfiguration(metadata=self._collect_metadata())
 
@@ -116,6 +119,7 @@ class NixScribe:
             for mod_name, mod_result in list(self.results.items()):
                 if mod_result is not None and mod_name not in system_config.sources:
                     self.results[mod_name] = None
+                    self.state.record_result(mod_name, None)
         elif self.defaults_mode == DefaultsMode.COMMENT and matched_defaults:
             logger.info(
                 "Annotated %d option(s) matching NixOS defaults",
@@ -149,9 +153,13 @@ class NixScribe:
             try:
                 if not mod.scan:
                     logger.warning(f"Module {mod.name} has no scanner.")
+                    self.state.record_result(mod.name, None)
                     return
 
-                scan_data = mod.scan(self.context)
+                if mod.accepts_state:
+                    scan_data = mod.scan(self.context, self.state)
+                else:
+                    scan_data = mod.scan(self.context)
                 logger.debug(f"Scanned {mod.name}")
                 if isinstance(scan_data, NixModule):
                     mod_cfg = emit_config(
@@ -162,21 +170,27 @@ class NixScribe:
                     )
                     if not mod_cfg:
                         self.results[mod.name] = None
+                        self.state.record_result(mod.name, None)
                         logger.debug(
                             f"Module {mod.name} yielded no configured options; skipping."
                         )
                     else:
                         self.results[mod.name] = scan_data
+                        self.state.record_result(mod.name, scan_data)
                         conflicts = target.merge(mod_cfg)
                         for conflict in conflicts:
                             logger.warning(
                                 f"Conflict from '{conflict.source}': rejected '{conflict.rejected_value}'"
                             )
-                        self.context.packages.claim(
-                            *scan_data.resolve_claims(), by=mod.name
-                        )
+                        pkg_claims = scan_data.resolve_package_claims()
+                        if pkg_claims:
+                            self.context.packages.claim(*pkg_claims, by=mod.name)
+                        res_claims = scan_data.resolve_resource_claims()
+                        if res_claims:
+                            self.state.claims.add(*res_claims, by=mod.name)
                 else:
                     self.results[mod.name] = None
+                    self.state.record_result(mod.name, None)
                 break
             except ElevationRequest as e:
                 logger.warning(
@@ -187,6 +201,7 @@ class NixScribe:
                     logger.error(
                         "Sudo was attempted, but failed (authentication or access failure). Skipping."
                     )
+                    self.state.record_result(mod.name, None)
                     return
 
                 if observer is not None:
@@ -203,12 +218,15 @@ class NixScribe:
                             logger.info("Sudo privileges acquired!")
                             continue
                         logger.warning("Sudo authentication failed. Skipping.")
+                        self.state.record_result(mod.name, None)
                         return
                     logger.warning("Skipping this scanner.")
+                    self.state.record_result(mod.name, None)
                     return
                 finally:
                     if observer is not None:
                         observer.on_resume()
             except Exception as e:
                 logger.error(f"Failed scanning {mod.name}: {e}")
+                self.state.record_result(mod.name, None)
                 return

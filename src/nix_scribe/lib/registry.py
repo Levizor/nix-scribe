@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import fnmatch
+import inspect
 import re
 from dataclasses import dataclass
 from enum import IntEnum
@@ -91,6 +92,20 @@ class ScannerPhase(IntEnum):
     LATE = 100
 
 
+def _func_accepts_state(func: Callable[..., Any]) -> bool:
+    """Returns True if a scanner callable accepts a second positional ScanState argument."""
+    params = list(inspect.signature(func).parameters.values())
+    if any(p.kind is inspect.Parameter.VAR_POSITIONAL for p in params):
+        return True
+    positional = [
+        p
+        for p in params
+        if p.kind
+        in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
+    ]
+    return len(positional) >= 2
+
+
 class Scanner(Generic[ContextT]):
     def __init__(
         self,
@@ -103,8 +118,23 @@ class Scanner(Generic[ContextT]):
         self.phase = phase
         self.description = description
         self.default_enabled = default_enabled
-        self.scan: Callable[..., Any] | None = None
+        self._scan: Callable[..., Any] | None = None
+        self._accepts_state: bool = False
         ScannerRegistry().register(self)
+
+    @property
+    def scan(self) -> Callable[..., Any] | None:
+        return self._scan
+
+    @scan.setter
+    def scan(self, func: Callable[..., Any] | None) -> None:
+        self._scan = func
+        self._accepts_state = _func_accepts_state(func) if func is not None else False
+
+    @property
+    def accepts_state(self) -> bool:
+        """True when the registered scanner function accepts a ScanState argument."""
+        return self._accepts_state
 
     def scanner(self) -> Callable[[FuncT], FuncT]:
         """Decorator to register the scanner function."""
