@@ -12,7 +12,7 @@ from nix_scribe.export import (
     SystemConfiguration,
 )
 from nix_scribe.lib.asset import Asset
-from nix_scribe.lib.claims import Claim
+from nix_scribe.lib.claims import Claim, ClaimRegistry
 from nix_scribe.lib.context import ElevationRequest
 from nix_scribe.lib.nix_module import NixModule, option
 from nix_scribe.lib.packages import (
@@ -22,6 +22,7 @@ from nix_scribe.lib.packages import (
     ResolvedPackage,
 )
 from nix_scribe.lib.registry import Scanner, ScannerPhase
+from nix_scribe.lib.state import ScanState
 from nix_scribe.modules.nixos.programs.git import Git
 from nix_scribe.nixscribe import NixScribe
 from nix_scribe.scanners.environment.system_packages import system_packages
@@ -487,3 +488,51 @@ def test_nixscribe_resets_scan_state_between_runs():
     script.scan()
     assert not script.state.claims.is_claimed(RunClaim(1))
     assert script.state.claims.is_claimed(RunClaim(2))
+
+
+def test_nixscribe_zero_arg_and_selective_di_scanners():
+    @dataclass(frozen=True, slots=True)
+    class PortClaim(Claim):
+        port: int
+
+    class StaticContract(NixModule, prefix="services.static", claims={PortClaim(22)}):
+        enable: bool = option()
+
+    class ClaimsOnlyContract(NixModule, prefix="services.claims_only"):
+        saw_22: bool = option()
+
+    class StateOnlyContract(NixModule, prefix="services.state_only"):
+        saw_static: bool = option()
+
+    static_scanner = Scanner("services.static", phase=ScannerPhase.NORMAL)
+
+    @static_scanner.scanner()
+    def scan_static() -> StaticContract:
+        return StaticContract(enable=True)
+
+    claims_scanner = Scanner("services.claims_only", phase=ScannerPhase.LATE)
+
+    @claims_scanner.scanner()
+    def scan_claims(claims: ClaimRegistry) -> ClaimsOnlyContract:
+        return ClaimsOnlyContract(saw_22=claims.is_claimed(PortClaim(22)))
+
+    state_scanner = Scanner("services.state_only", phase=ScannerPhase.LATE)
+
+    @state_scanner.scanner()
+    def scan_state(state: ScanState) -> StateOnlyContract:
+        return StateOnlyContract(
+            saw_static=isinstance(state.get_result("services.static"), StaticContract)
+        )
+
+    script = NixScribe(
+        modules={
+            "services.static": static_scanner,
+            "services.claims_only": claims_scanner,
+            "services.state_only": state_scanner,
+        }
+    )
+    cfg = script.scan()
+
+    assert cfg.get(("services", "static", "enable")).value is True
+    assert cfg.get(("services", "claims_only", "saw_22")).value is True
+    assert cfg.get(("services", "state_only", "saw_static")).value is True

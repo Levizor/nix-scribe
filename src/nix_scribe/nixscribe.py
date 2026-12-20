@@ -7,7 +7,7 @@ import platform
 import time
 from collections.abc import Callable
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 from nix_scribe.export import (
     DefaultsMode,
@@ -16,6 +16,7 @@ from nix_scribe.export import (
     SystemMetadata,
     filter_defaults,
 )
+from nix_scribe.lib.claims import ClaimRegistry
 from nix_scribe.lib.context import ElevationRequest, SystemContext
 from nix_scribe.lib.emitter import emit_config
 from nix_scribe.lib.nix_module import NixModule
@@ -156,10 +157,17 @@ class NixScribe:
                     self.state.record_result(mod.name, None)
                     return
 
-                if mod.accepts_state:
-                    scan_data = mod.scan(self.context, self.state)
-                else:
-                    scan_data = mod.scan(self.context)
+                providers: dict[type[Any], Any] = {
+                    SystemContext: self.context,
+                    ScanState: self.state,
+                    ClaimRegistry: self.state.claims,
+                }
+                pos_args, kw_args = (
+                    mod.signature.bind(providers)
+                    if mod.signature is not None
+                    else ([], {})
+                )
+                scan_data = mod.scan(*pos_args, **kw_args)
                 logger.debug(f"Scanned {mod.name}")
                 if isinstance(scan_data, NixModule):
                     mod_cfg = emit_config(

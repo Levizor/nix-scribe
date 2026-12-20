@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import fnmatch
-import inspect
 import re
 from dataclasses import dataclass
 from enum import IntEnum
@@ -11,7 +10,10 @@ from rich.console import Console
 from rich.table import Table
 from rich.tree import Tree
 
+from nix_scribe.lib.claims import ClaimRegistry
 from nix_scribe.lib.context import SystemContext
+from nix_scribe.lib.di import ScannerSignature, analyze_signature
+from nix_scribe.lib.state import ScanState
 
 ContextT = TypeVar("ContextT", bound=Any, default=SystemContext)
 FuncT = TypeVar("FuncT", bound=Callable[..., Any])
@@ -92,18 +94,12 @@ class ScannerPhase(IntEnum):
     LATE = 100
 
 
-def _func_accepts_state(func: Callable[..., Any]) -> bool:
-    """Returns True if a scanner callable accepts a second positional ScanState argument."""
-    params = list(inspect.signature(func).parameters.values())
-    if any(p.kind is inspect.Parameter.VAR_POSITIONAL for p in params):
-        return True
-    positional = [
-        p
-        for p in params
-        if p.kind
-        in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
-    ]
-    return len(positional) >= 2
+DEFAULT_PARAM_TYPES: dict[str, type[Any]] = {
+    "context": SystemContext,
+    "ctx": SystemContext,
+    "state": ScanState,
+    "claims": ClaimRegistry,
+}
 
 
 class Scanner(Generic[ContextT]):
@@ -119,7 +115,7 @@ class Scanner(Generic[ContextT]):
         self.description = description
         self.default_enabled = default_enabled
         self._scan: Callable[..., Any] | None = None
-        self._accepts_state: bool = False
+        self._signature: ScannerSignature | None = None
         ScannerRegistry().register(self)
 
     @property
@@ -129,12 +125,16 @@ class Scanner(Generic[ContextT]):
     @scan.setter
     def scan(self, func: Callable[..., Any] | None) -> None:
         self._scan = func
-        self._accepts_state = _func_accepts_state(func) if func is not None else False
+        self._signature = (
+            analyze_signature(func, name_fallbacks=DEFAULT_PARAM_TYPES)
+            if func is not None
+            else None
+        )
 
     @property
-    def accepts_state(self) -> bool:
-        """True when the registered scanner function accepts a ScanState argument."""
-        return self._accepts_state
+    def signature(self) -> ScannerSignature | None:
+        """Pre-analyzed DI signature for the registered scanner callable."""
+        return self._signature
 
     def scanner(self) -> Callable[[FuncT], FuncT]:
         """Decorator to register the scanner function."""

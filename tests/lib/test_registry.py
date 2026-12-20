@@ -1,6 +1,9 @@
 import pytest
 
+from nix_scribe.lib.claims import ClaimRegistry
+from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.registry import Scanner, ScannerRegistry
+from nix_scribe.lib.state import ScanState
 
 
 @pytest.fixture(autouse=True)
@@ -135,38 +138,55 @@ def test_scanner_default_enabled_false():
     assert "virtualisation.docker" in filtered_enabled
 
 
-def test_scanner_accepts_state_detection():
-    s_one = Scanner("test.one")
+def test_scanner_signature_analysis():
+    s_zero = Scanner("test.zero")
 
-    @s_one.scanner()
-    def scan_one(context):
+    @s_zero.scanner()
+    def scan_zero():
         return None
 
-    assert s_one.accepts_state is False
+    assert s_zero.signature is not None
+    assert s_zero.signature.requested_types == frozenset()
 
-    s_two = Scanner("test.two")
+    s_ctx = Scanner("test.ctx")
 
-    @s_two.scanner()
-    def scan_two(context, state):
+    @s_ctx.scanner()
+    def scan_ctx(context: SystemContext):
         return None
 
-    assert s_two.accepts_state is True
+    assert s_ctx.signature is not None
+    assert s_ctx.signature.requested_types == frozenset({SystemContext})
 
-    s_opt = Scanner("test.opt")
+    s_claims = Scanner("test.claims")
 
-    @s_opt.scanner()
-    def scan_opt(context, state=None):
+    @s_claims.scanner()
+    def scan_claims(context: SystemContext, claims: ClaimRegistry | None = None):
         return None
 
-    assert s_opt.accepts_state is True
+    assert s_claims.signature is not None
+    assert s_claims.signature.requested_types == frozenset(
+        {SystemContext, ClaimRegistry}
+    )
 
-    s_var = Scanner("test.var")
+    s_state = Scanner("test.state")
 
-    @s_var.scanner()
-    def scan_var(*args):
+    @s_state.scanner()
+    def scan_state(state: ScanState):
         return None
 
-    assert s_var.accepts_state is True
+    assert s_state.signature is not None
+    assert s_state.signature.requested_types == frozenset({ScanState})
 
-    s_two.scan = None
-    assert s_two.accepts_state is False
+    s_unannotated = Scanner("test.unannotated")
+
+    @s_unannotated.scanner()
+    def scan_unannotated(context, state):
+        return None
+
+    assert s_unannotated.signature is not None
+    assert s_unannotated.signature.requested_types == frozenset(
+        {SystemContext, ScanState}
+    )
+
+    s_state.scan = None
+    assert s_state.signature is None
