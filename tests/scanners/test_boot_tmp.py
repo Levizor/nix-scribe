@@ -333,6 +333,24 @@ def test_boot_tmp_unescapes_systemd_percent_in_size(tmp_path: Path) -> None:
     assert mod_custom.tmpfsSize == "75%"
 
 
+def test_boot_tmp_dropin_unescapes_percent_and_overrides_fstab(tmp_path: Path) -> None:
+    etc_dir = tmp_path / "etc"
+    etc_dir.mkdir(parents=True)
+    (etc_dir / "fstab").write_text(
+        "tmpfs /tmp tmpfs defaults,size=2G 0 0\n", encoding="utf-8"
+    )
+    dropin_dir = etc_dir / "systemd" / "system" / "tmp.mount.d"
+    dropin_dir.mkdir(parents=True)
+    (dropin_dir / "10-size.conf").write_text(
+        "[Mount]\nOptions=mode=1777,size=60%%\n", encoding="utf-8"
+    )
+
+    mod = boot_tmp.scan(SystemContext(tmp_path))
+    assert mod is not None
+    assert mod.useTmpfs
+    assert mod.tmpfsSize == "60%"
+
+
 @pytest.mark.nix_eval
 def test_boot_tmp_evaluates_against_nixos(
     tmp_path: Path,

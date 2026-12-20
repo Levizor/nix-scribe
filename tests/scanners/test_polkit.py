@@ -246,6 +246,34 @@ def test_polkit_scanner_default_extra_args_omitted(tmp_path: Path) -> None:
     assert mod.extraArgs == []
 
 
+def test_polkit_scanner_multiline_execstart_and_dropin_reset(tmp_path: Path) -> None:
+    _install_vendor_unit(tmp_path)
+    etc_systemd = tmp_path / "etc/systemd/system"
+    etc_systemd.mkdir(parents=True)
+    (etc_systemd / "polkit.service").write_text(
+        "[Service]\nExecStart=/usr/lib/polkit-1/polkitd --old-flag\n",
+        encoding="utf-8",
+    )
+    dropin_dir = etc_systemd / "polkit.service.d"
+    dropin_dir.mkdir()
+    (dropin_dir / "10-multiline.conf").write_text(
+        "[Service]\nExecStart=\nExecStart=/usr/lib/polkit-1/polkitd \\\n"
+        "--log-level=debug \\\n--no-debug\n",
+        encoding="utf-8",
+    )
+
+    mod = polkit.scan(SystemContext(tmp_path))
+    assert mod is not None
+    assert mod.extraArgs == ["--log-level=debug", "--no-debug"]
+
+    (dropin_dir / "20-clear.conf").write_text(
+        "[Service]\nExecStart=\n", encoding="utf-8"
+    )
+    cleared = polkit.scan(SystemContext(tmp_path))
+    assert cleared is not None
+    assert cleared.extraArgs == []
+
+
 @pytest.mark.nix_eval
 def test_polkit_evaluates_against_nixos(
     tmp_path: Path,
