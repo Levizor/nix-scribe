@@ -1,21 +1,15 @@
 """Scan core host networking settings into NixOS `networking`.
 
 Reads `/etc/hostname`, IPv6-disable sysctl keys (owned here rather than `boot.sysctl`),
-static `/etc/hosts` and `/etc/resolv.conf`, `dhcpcd`/`systemd-networkd` units, and
-`/etc/systemd/timesyncd.conf` NTP servers.
+static `/etc/hosts` and `/etc/resolv.conf`, and `dhcpcd`/`systemd-networkd` units.
 """
 
-import logging
-
 from nix_scribe.lib.context import SystemContext
-from nix_scribe.lib.parsers.ini import parse_ini
 from nix_scribe.lib.parsers.kv import is_truthy, parse_kv
 from nix_scribe.lib.parsers.networking import parse_hosts, parse_resolv
 from nix_scribe.lib.parsers.parser import ConfigReader
 from nix_scribe.lib.registry import Scanner
 from nix_scribe.modules.nixos.networking.networking import Networking
-
-logger = logging.getLogger(__name__)
 
 networking = Scanner("networking")
 
@@ -81,16 +75,5 @@ def scan(context: SystemContext) -> Networking | None:
 
     if context.systemctl.is_enabled("systemd-networkd"):
         mod.useNetworkd = True
-
-    if context.path_exists("/etc/systemd/timesyncd.conf"):
-        try:
-            content = context.read_file("/etc/systemd/timesyncd.conf")
-            config = parse_ini(content)
-            if "Time" in config and "NTP" in config["Time"]:
-                ntp_value = config["Time"]["NTP"]
-                if ntp_value:
-                    mod.timeServers = ntp_value.split()
-        except Exception as e:
-            logger.warning(f"Failed to parse /etc/systemd/timesyncd.conf: {e}")
 
     return mod

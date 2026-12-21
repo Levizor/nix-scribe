@@ -23,11 +23,6 @@ MOCK_RESOLV_DYNAMIC = """
 nameserver 192.168.1.1
 """
 
-MOCK_TIMESYNCD = """
-[Time]
-NTP=0.nixos.pool.ntp.org 1.nixos.pool.ntp.org
-"""
-
 
 def test_networking_scanner_empty(tmp_path, monkeypatch):
     context = SystemContext(tmp_path)
@@ -44,8 +39,6 @@ def test_networking_scanner(tmp_path, monkeypatch):
     (tmp_path / "etc/hostname").write_text("my-hostname\n")
     (tmp_path / "etc/hosts").write_text(MOCK_HOSTS)
     (tmp_path / "etc/resolv.conf").write_text(MOCK_RESOLV_STATIC)
-    (tmp_path / "etc/systemd").mkdir()
-    (tmp_path / "etc/systemd/timesyncd.conf").write_text(MOCK_TIMESYNCD)
 
     context = SystemContext(tmp_path)
     monkeypatch.setattr(context.systemctl, "is_enabled", lambda x: x == "dhcpcd")
@@ -67,7 +60,6 @@ def test_networking_scanner(tmp_path, monkeypatch):
     assert mod.domain == "internal.net"
     assert mod.useDHCP is True
     assert mod.resolve_claims() == {"dhcpcd"}
-    assert mod.timeServers == ["0.nixos.pool.ntp.org", "1.nixos.pool.ntp.org"]
 
     cfg = mod.to_config()
     assert cfg.get(("networking", "hostName")).value == "my-hostname"
