@@ -2,9 +2,14 @@ from typing import Any
 
 from nix_scribe.lib.asset import Asset
 from nix_scribe.lib.nix_module import NixModule, option
+from nix_scribe.modules.nixos.networking.firewall import PortClaim
 
 
-class Avahi(NixModule, prefix="services.avahi", claims={"avahi"}):
+class Avahi(
+    NixModule,
+    prefix="services.avahi",
+    claims={"avahi", PortClaim("udp", 5353)},
+):
     """Avahi mDNS/DNS-SD service configuration."""
 
     enable: bool = option(nix_default=False)

@@ -3,9 +3,16 @@ from pathlib import Path
 
 import pytest
 
+from nix_scribe.lib.claims import ClaimRegistry
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.emitter import emit_config
+from nix_scribe.lib.registry import ScannerPhase
+from nix_scribe.modules.nixos.networking.firewall import PortClaim
+from nix_scribe.nixscribe import NixScribe
 from nix_scribe.scanners.networking.firewall import firewall
+from nix_scribe.scanners.programs.kdeconnect import kdeconnect
+from nix_scribe.scanners.services.avahi import avahi
+from nix_scribe.scanners.services.openssh import openssh
 from nix_scribe.tools.eval import NixEvalResult
 
 SSH_SERVICE_XML = """\
@@ -722,3 +729,134 @@ def test_firewall_disabled_evaluates_against_nixos(
     assert mod is not None
     assert mod.enable is False
     assert assert_nix_evaluates(mod).ok
+
+
+def test_firewall_runs_late() -> None:
+    assert firewall.phase == ScannerPhase.LATE
+
+
+def test_firewall_omits_claimed_global_ports_but_keeps_interface_rules(
+    tmp_path: Path,
+) -> None:
+    _install_unit(tmp_path, "firewalld.service", enabled=True)
+    _install_common_firewalld_services(tmp_path)
+    _write_file(
+        tmp_path,
+        "/etc/firewalld/zones/public.xml",
+        """\
+<?xml version="1.0" encoding="utf-8"?>
+<zone>
+  <service name="ssh"/>
+  <service name="http"/>
+  <port protocol="tcp" port="1714-1764"/>
+  <port protocol="udp" port="1714-1764"/>
+  <port protocol="udp" port="5353"/>
+  <port protocol="udp" port="6000-6010"/>
+</zone>
+""",
+    )
+    _write_file(
+        tmp_path,
+        "/etc/firewalld/zones/work.xml",
+        """\
+<?xml version="1.0" encoding="utf-8"?>
+<zone>
+  <interface name="eth0"/>
+  <port protocol="tcp" port="22"/>
+</zone>
+""",
+    )
+
+    claims = ClaimRegistry()
+    claims.add(
+        PortClaim("tcp", 22),
+        PortClaim("tcp", 1714, 1764),
+        PortClaim("udp", 1714, 1764),
+        PortClaim("udp", 5353),
+        by="test",
+    )
+
+    mod = firewall.scan(SystemContext(tmp_path), claims)
+    assert mod is not None
+    assert mod.allowedTCPPorts == [80]
+    assert mod.allowedTCPPortRanges == []
+    assert mod.allowedUDPPorts == []
+    assert mod.allowedUDPPortRanges == [{"from": 6000, "to": 6010}]
+    assert mod.interfaces["eth0"].allowedTCPPorts == [22]
+
+
+def test_firewall_ufw_omits_claimed_global_ports(tmp_path: Path) -> None:
+    _install_unit(tmp_path, "ufw.service", enabled=True)
+    _write_file(tmp_path, "/etc/ufw/ufw.conf", "ENABLED=yes\n")
+    _write_file(tmp_path, "/etc/default/ufw", 'DEFAULT_INPUT_POLICY="DROP"\n')
+    _write_file(tmp_path, "/etc/ufw/before.rules", STOCK_UFW_BEFORE_RULES)
+    _write_file(
+        tmp_path,
+        "/etc/ufw/user.rules",
+        """\
+*filter
+-A ufw-user-input -p tcp --dport 22 -j ACCEPT
+-A ufw-user-input -p tcp --dport 443 -j ACCEPT
+-A ufw-user-input -p tcp --dport 1714:1764 -j ACCEPT
+-A ufw-user-input -p udp --dport 1714:1764 -j ACCEPT
+COMMIT
+""",
+    )
+
+    claims = ClaimRegistry()
+    claims.add(
+        PortClaim("tcp", 22),
+        PortClaim("tcp", 1714, 1764),
+        PortClaim("udp", 1714, 1764),
+        by="test",
+    )
+
+    mod = firewall.scan(SystemContext(tmp_path), claims)
+    assert mod is not None
+    assert mod.allowedTCPPorts == [443]
+    assert mod.allowedTCPPortRanges == []
+    assert mod.allowedUDPPortRanges == []
+
+
+def test_firewall_integrates_with_kdeconnect_openssh_and_avahi(
+    tmp_path: Path,
+) -> None:
+    _install_unit(tmp_path, "firewalld.service", enabled=True)
+    _install_unit(tmp_path, "sshd.service", enabled=True)
+    _install_unit(tmp_path, "avahi-daemon.service", enabled=True)
+    _install_common_firewalld_services(tmp_path)
+    _write_file(tmp_path, "/etc/ssh/sshd_config", "Port 2222\n")
+    _write_file(
+        tmp_path,
+        "/etc/firewalld/zones/public.xml",
+        """\
+<?xml version="1.0" encoding="utf-8"?>
+<zone>
+  <service name="http"/>
+  <service name="https"/>
+  <port protocol="tcp" port="2222"/>
+  <port protocol="tcp" port="1714-1764"/>
+  <port protocol="udp" port="1714-1764"/>
+  <port protocol="udp" port="5353"/>
+</zone>
+""",
+    )
+    bin_dir = tmp_path / "usr" / "bin"
+    bin_dir.mkdir(parents=True)
+    (bin_dir / "kdeconnect-cli").touch()
+
+    scribe = NixScribe(
+        scanners={
+            "networking.firewall": firewall,
+            "programs.kdeconnect": kdeconnect,
+            "services.openssh": openssh,
+            "services.avahi": avahi,
+        },
+        root_path=tmp_path,
+    )
+    cfg = scribe.scan()
+
+    assert cfg.get(("networking", "firewall", "allowedTCPPorts")).value == [80, 443]
+    assert cfg.get(("networking", "firewall", "allowedTCPPortRanges")) is None
+    assert cfg.get(("networking", "firewall", "allowedUDPPorts")) is None
+    assert cfg.get(("networking", "firewall", "allowedUDPPortRanges")) is None

@@ -1,13 +1,16 @@
 """Scan firewalld and UFW configuration into NixOS networking.firewall.
 
-NixOS defaults networking.firewall.enable to true, so enable = false is emitted
-only when firewalld or UFW is explicitly disabled or default-accept. Active raw
+Runs in ScannerPhase.LATE so global ports opened by default by other NixOS
+modules (claimed via PortClaim) can be omitted. NixOS defaults
+networking.firewall.enable to true, so enable = false is emitted only when
+firewalld or UFW is explicitly disabled or default-accept. Active raw
 nftables/iptables units return None rather than misrepresenting custom rulesets.
 """
 
 import posixpath
 from typing import Any
 
+from nix_scribe.lib.claims import ClaimRegistry
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.firewalld import (
     parse_firewalld_service,
@@ -17,9 +20,13 @@ from nix_scribe.lib.parsers.kv import is_truthy, parse_kv
 from nix_scribe.lib.parsers.parser import ConfigReader
 from nix_scribe.lib.parsers.ufw import parse_ufw_rules
 from nix_scribe.lib.registry import Scanner, ScannerPhase
-from nix_scribe.modules.nixos.networking.firewall import Firewall, FirewallInterface
+from nix_scribe.modules.nixos.networking.firewall import (
+    Firewall,
+    FirewallInterface,
+    PortClaim,
+)
 
-firewall = Scanner("networking.firewall", phase=ScannerPhase.NORMAL)
+firewall = Scanner("networking.firewall", phase=ScannerPhase.LATE)
 
 FIREWALLD_UNIT = "firewalld.service"
 FIREWALLD_CONF_PATH = "/etc/firewalld/firewalld.conf"
@@ -62,7 +69,11 @@ class _RuleSet:
         if iface != "lo":
             self.trusted.add(iface)
 
-    def apply_to(self, mod: Firewall) -> None:
+    def apply_to(
+        self,
+        mod: Firewall,
+        claimed_ports: set[tuple[str, int, int]] | None = None,
+    ) -> None:
         for iface, by_proto in sorted(
             self.ports.items(), key=lambda kv: (kv[0] is not None, kv[0] or "")
         ):
@@ -72,6 +83,10 @@ class _RuleSet:
             if iface is not None:
                 target = mod.interfaces.setdefault(iface, FirewallInterface())
             for proto, specs in by_proto.items():
+                if iface is None and claimed_ports:
+                    specs = {
+                        (s, e) for s, e in specs if (proto, s, e) not in claimed_ports
+                    }
                 tag = proto.upper()
                 if singles := sorted(s for s, e in specs if s == e):
                     setattr(target, f"allowed{tag}Ports", singles)
@@ -81,7 +96,11 @@ class _RuleSet:
             mod.trustedInterfaces = sorted(self.trusted)
 
 
-def _scan_firewalld(context: SystemContext, kv_reader: ConfigReader) -> Firewall:
+def _scan_firewalld(
+    context: SystemContext,
+    kv_reader: ConfigReader,
+    claimed_ports: set[tuple[str, int, int]] | None = None,
+) -> Firewall:
     conf = _read_first(kv_reader, [FIREWALLD_CONF_PATH])
     default_zone_name = str(conf.get("DefaultZone", "")).strip() or "public"
     zone_reader = ConfigReader(context, parse_firewalld_zone, normalize=False)
@@ -148,7 +167,7 @@ def _scan_firewalld(context: SystemContext, kv_reader: ConfigReader) -> Firewall
                 rules.trust(iface)
             else:
                 _add_zone_ports(zone, iface)
-    rules.apply_to(mod)
+    rules.apply_to(mod, claimed_ports)
     return mod
 
 
@@ -183,7 +202,10 @@ def _ufw_blocks_ping(rules_reader: ConfigReader) -> bool:
 
 
 def _scan_ufw(
-    context: SystemContext, kv_reader: ConfigReader, ufw_conf: dict[str, Any]
+    context: SystemContext,
+    kv_reader: ConfigReader,
+    ufw_conf: dict[str, Any],
+    claimed_ports: set[tuple[str, int, int]] | None = None,
 ) -> Firewall:
     default_conf = _read_first(kv_reader, [UFW_DEFAULT_PATH])
     policy = str(default_conf.get("DEFAULT_INPUT_POLICY", "")).strip().upper()
@@ -219,20 +241,31 @@ def _scan_ufw(
 
     if _ufw_blocks_ping(rules_reader):
         mod.allowPing = False
-    rules.apply_to(mod)
+    rules.apply_to(mod, claimed_ports)
     return mod
 
 
 @firewall.scanner()
-def scan(context: SystemContext) -> Firewall | None:
+def scan(
+    context: SystemContext, claims: ClaimRegistry | None = None
+) -> Firewall | None:
+    claimed_ports = (
+        {
+            (c.proto, c.start, c.end)
+            for c in claims.of_type(PortClaim)
+            if c.end is not None
+        }
+        if claims is not None
+        else set()
+    )
     kv_reader = ConfigReader(context, parse_kv, normalize=False)
     if context.systemctl.is_enabled(FIREWALLD_UNIT):
-        return _scan_firewalld(context, kv_reader)
+        return _scan_firewalld(context, kv_reader, claimed_ports)
 
     ufw_conf = _read_first(kv_reader, [UFW_CONF_PATH])
     ufw_enabled = is_truthy(ufw_conf.get("ENABLED"))
     if context.systemctl.is_enabled(UFW_UNIT) and ufw_enabled:
-        return _scan_ufw(context, kv_reader, ufw_conf)
+        return _scan_ufw(context, kv_reader, ufw_conf, claimed_ports)
 
     if any(context.systemctl.is_enabled(unit) for unit in RAW_FIREWALL_UNITS):
         return None
