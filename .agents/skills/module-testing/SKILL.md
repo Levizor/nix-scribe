@@ -71,6 +71,15 @@ def test_my_service_evaluates_against_nixos(
     assert assert_nix_evaluates(mod).ok
 ```
 
+## Testing Claims & `ScanState` Consumers
+
+- **Claim helpers on `NixModule`**:
+  - `mod.resolve_claims()` returns raw active claims (preserving `str` sugar and typed `Claim` objects).
+  - `mod.resolve_package_claims()` returns package attribute names from both `str` sugar and `PackageClaim`.
+  - `mod.resolve_typed_claims()` normalizes all active claims to `Claim` instances (`str` → `PackageClaim`).
+- **Direct `LATE` consumer unit tests**: Pass a `ClaimRegistry` (e.g. `claims.add(PortClaim("tcp", 22), by="services.openssh")`) or a `ScanState(results=[...])` directly to `scanner.scan(context, claims)` / `scanner.scan(context, state)`. Recorded modules in `ScanState` are deeply frozen (`NixModule.freeze()`).
+- **Producer → consumer integration test**: Run `NixScribe(scanners={...}, root_path=tmp_path).scan()` to verify phase ordering, claim propagation, and final emitted options together.
+
 ## Verification Gates
 
 Run all four gates before finalizing module or scanner changes *(run directly inside the loaded devShell; prefix with `direnv exec .` only if outside it)*:
