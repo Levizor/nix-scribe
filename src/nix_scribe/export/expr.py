@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -80,7 +81,7 @@ def collect_expr_assets(val: Any) -> list[Asset]:
             _walk(node.body)
         elif isinstance(node, AnnotatedExpr):
             _walk(node.value)
-        elif isinstance(node, dict):
+        elif isinstance(node, Mapping):
             for v in node.values():
                 _walk(v)
         elif isinstance(node, (list, tuple)):

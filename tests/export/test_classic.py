@@ -252,7 +252,7 @@ def test_generic_system_end_to_end_scan_and_export():
     modules = loader.discover()
 
     scribe = NixScribe(
-        modules=modules,
+        scanners=modules,
         root_path=GENERIC_SYSTEM_ROOT,
         use_sudo=False,
     )

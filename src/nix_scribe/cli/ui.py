@@ -19,6 +19,7 @@ from rich.table import Table
 from rich.tree import Tree
 
 from nix_scribe.cli.arguments import confirm
+from nix_scribe.lib.claims import ClaimRegistry, PackageClaim
 from nix_scribe.lib.context import SystemContext
 
 
@@ -129,6 +130,7 @@ def print_summary(
     console: Console,
     *,
     context: SystemContext,
+    claims: ClaimRegistry | None = None,
     configured: list[str],
     skipped: list[str],
     total_duration: float,
@@ -187,10 +189,15 @@ def print_summary(
         grid.add_row("", "")
         explicit = sum(1 for p in pkg_state.resolved if p.is_explicit)
         preinstalled = sum(1 for p in pkg_state.resolved if p.is_preinstalled)
+        claimed_count = (
+            sum(1 for c in claims.of_type(PackageClaim) if pkg_state.has(c.attribute))
+            if claims is not None
+            else 0
+        )
         pkg_summary = (
             f"{len(pkg_state.resolved)} resolved "
             f"([dim]{explicit} explicit, {preinstalled} preinstalled[/dim]) • "
-            f"{len(pkg_state.claimed)} claimed • "
+            f"{claimed_count} claimed • "
             f"{len(pkg_state.unmapped)} unmapped"
         )
         grid.add_row("Packages:", pkg_summary)

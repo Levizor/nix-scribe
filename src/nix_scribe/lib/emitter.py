@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from nix_scribe.export.expr import AnnotatedExpr
@@ -48,7 +49,7 @@ def _serialize_value(
             collected_args.update(child_args)
         return scoped if scoped else None
 
-    if isinstance(val, dict):
+    if isinstance(val, Mapping):
         return {
             k: s
             for k, v in val.items()
@@ -62,7 +63,7 @@ def _serialize_value(
             is not None
         }
 
-    if isinstance(val, (list, tuple, set)):
+    if isinstance(val, (list, tuple, set, frozenset)):
         return [
             s
             for item in val
@@ -171,7 +172,7 @@ def _emit_value_records(
             )
         return
 
-    if isinstance(val, dict):
+    if isinstance(val, Mapping):
         if not val:
             return
         before = len(records)
@@ -204,7 +205,7 @@ def _emit_value_records(
             )
         return
 
-    if isinstance(val, (list, tuple, set)):
+    if isinstance(val, (list, tuple, set, frozenset)):
         list_args: set[str] = set()
         serialized_list = _serialize_value(
             val,

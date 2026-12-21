@@ -1,6 +1,9 @@
 import pytest
 
+from nix_scribe.lib.claims import ClaimRegistry
+from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.registry import Scanner, ScannerRegistry
+from nix_scribe.lib.state import ScanState
 
 
 @pytest.fixture(autouse=True)
@@ -133,3 +136,57 @@ def test_scanner_default_enabled_false():
     filtered_enabled = registry.filter(modules=mock_modules, enable=["virtualisation"])
     assert "virtualisation" in filtered_enabled
     assert "virtualisation.docker" in filtered_enabled
+
+
+def test_scanner_signature_analysis():
+    s_zero = Scanner("test.zero")
+
+    @s_zero.scanner()
+    def scan_zero():
+        return None
+
+    assert s_zero.signature is not None
+    assert s_zero.signature.requested_types == frozenset()
+
+    s_ctx = Scanner("test.ctx")
+
+    @s_ctx.scanner()
+    def scan_ctx(context: SystemContext):
+        return None
+
+    assert s_ctx.signature is not None
+    assert s_ctx.signature.requested_types == frozenset({SystemContext})
+
+    s_claims = Scanner("test.claims")
+
+    @s_claims.scanner()
+    def scan_claims(context: SystemContext, claims: ClaimRegistry | None = None):
+        return None
+
+    assert s_claims.signature is not None
+    assert s_claims.signature.requested_types == frozenset(
+        {SystemContext, ClaimRegistry}
+    )
+
+    s_state = Scanner("test.state")
+
+    @s_state.scanner()
+    def scan_state(state: ScanState):
+        return None
+
+    assert s_state.signature is not None
+    assert s_state.signature.requested_types == frozenset({ScanState})
+
+    s_unannotated = Scanner("test.unannotated")
+
+    @s_unannotated.scanner()
+    def scan_unannotated(context, state):
+        return None
+
+    assert s_unannotated.signature is not None
+    assert s_unannotated.signature.requested_types == frozenset(
+        {SystemContext, ScanState}
+    )
+
+    s_state.scan = None
+    assert s_state.signature is None

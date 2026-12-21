@@ -231,7 +231,7 @@ def main(
 
         overall_start = time.perf_counter()
         scribe = NixScribe(
-            modules=active_modules,
+            scanners=active_modules,
             root_path=args.root_path,
             prompt_sudo=lambda scanner, path: prompt_for_sudo(console, scanner, path),
             defaults_mode=args.defaults_mode,
@@ -239,7 +239,7 @@ def main(
 
         with create_scan_progress(console) as progress:
             scan_task = progress.add_task(
-                "[bold cyan]Scanning system[/]", total=len(scribe.modules)
+                "[bold cyan]Scanning system[/]", total=len(scribe.scanners)
             )
             observer = RichScanObserver(progress, scan_task)
             config = scribe.scan(observer=observer)
@@ -257,8 +257,9 @@ def main(
         print_summary(
             console,
             context=scribe.context,
-            configured=scribe.configured_modules,
-            skipped=scribe.skipped_modules,
+            claims=scribe.state.claims,
+            configured=scribe.configured_scanners,
+            skipped=scribe.skipped_scanners,
             total_duration=time.perf_counter() - overall_start,
             output_path=args.output_path,
             written_paths=written_files,

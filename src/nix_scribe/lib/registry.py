@@ -10,7 +10,10 @@ from rich.console import Console
 from rich.table import Table
 from rich.tree import Tree
 
+from nix_scribe.lib.claims import ClaimRegistry
 from nix_scribe.lib.context import SystemContext
+from nix_scribe.lib.di import ScannerSignature, analyze_signature
+from nix_scribe.lib.state import ScanState
 
 ContextT = TypeVar("ContextT", bound=Any, default=SystemContext)
 FuncT = TypeVar("FuncT", bound=Callable[..., Any])
@@ -91,6 +94,14 @@ class ScannerPhase(IntEnum):
     LATE = 100
 
 
+DEFAULT_PARAM_TYPES: dict[str, type[Any]] = {
+    "context": SystemContext,
+    "ctx": SystemContext,
+    "state": ScanState,
+    "claims": ClaimRegistry,
+}
+
+
 class Scanner(Generic[ContextT]):
     def __init__(
         self,
@@ -103,8 +114,27 @@ class Scanner(Generic[ContextT]):
         self.phase = phase
         self.description = description
         self.default_enabled = default_enabled
-        self.scan: Callable[..., Any] | None = None
+        self._scan: Callable[..., Any] | None = None
+        self._signature: ScannerSignature | None = None
         ScannerRegistry().register(self)
+
+    @property
+    def scan(self) -> Callable[..., Any] | None:
+        return self._scan
+
+    @scan.setter
+    def scan(self, func: Callable[..., Any] | None) -> None:
+        self._scan = func
+        self._signature = (
+            analyze_signature(func, name_fallbacks=DEFAULT_PARAM_TYPES)
+            if func is not None
+            else None
+        )
+
+    @property
+    def signature(self) -> ScannerSignature | None:
+        """Pre-analyzed DI signature for the registered scanner callable."""
+        return self._signature
 
     def scanner(self) -> Callable[[FuncT], FuncT]:
         """Decorator to register the scanner function."""

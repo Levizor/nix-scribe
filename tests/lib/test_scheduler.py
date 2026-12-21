@@ -60,8 +60,8 @@ def test_nixscribe_schedules_modules_on_init():
         "boot.loader": early_mod,
     }
 
-    scribe = NixScribe(modules=modules)
+    scribe = NixScribe(scanners=modules)
 
     expected_order = ["boot.loader", "programs.git", "environment.systemPackages"]
-    assert list(scribe.modules.keys()) == expected_order
+    assert list(scribe.scanners.keys()) == expected_order
     assert list(scribe.results.keys()) == expected_order

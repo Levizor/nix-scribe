@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Union, get_args, get_origin
 
 from nix_scribe.export.ir import format_segment, normalize_literal_segment
+from nix_scribe.lib.claims import PackageClaim
 from nix_scribe.lib.nix_module import UNSET, NixModule, get_option_metadata
 
 
@@ -86,6 +87,14 @@ def _flatten_option_defaults(
         out[base_path] = value
 
 
+def _extract_package_claim(item: Any) -> str | None:
+    if isinstance(item, str):
+        return item
+    if isinstance(item, PackageClaim):
+        return item.attribute
+    return None
+
+
 def _collect_contract_details(
     mod_cls: type[NixModule],
     current_prefix: str,
@@ -93,13 +102,21 @@ def _collect_contract_details(
     package_claims: set[str],
     option_defaults: dict[str, Any],
 ) -> None:
-    package_claims.update(mod_cls._declared_claims)
+    package_claims.update(
+        name
+        for c in mod_cls._declared_claims
+        if (name := _extract_package_claim(c)) is not None
+    )
     annotations = _get_resolved_annotations(mod_cls)
 
     for f in fields(typing.cast(Any, mod_cls)):
         meta = get_option_metadata(f)
         if meta.claims:
-            package_claims.update(meta.claims)
+            package_claims.update(
+                name
+                for c in meta.claims
+                if (name := _extract_package_claim(c)) is not None
+            )
 
         nix_path = meta.path if meta.path is not None else f.name
         if meta.root:
