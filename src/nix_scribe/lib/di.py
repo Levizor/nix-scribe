@@ -21,29 +21,35 @@ def _unwrap_optional(ann: Any) -> Any:
 
 
 def _resolve_param_hints(func: Callable[..., Any]) -> dict[str, Any]:
-    """Resolves parameter annotations without evaluating the return annotation.
+    """Resolves parameter annotations individually without evaluating return.
 
-    Scanners defined inside test functions often use local return classes under
-    ``from __future__ import annotations``; skipping ``return`` prevents spurious
-    ``NameError`` failures while resolving injectable parameter types.
+    Resolving per parameter prevents one unresolvable optional annotation (e.g.
+    a TYPE_CHECKING-only or local helper type) from hiding valid hints on the
+    remaining parameters.
     """
     sig = inspect.signature(func)
     raw_annotations = getattr(func, "__annotations__", None)
-    if isinstance(raw_annotations, dict):
-        param_only = {k: v for k, v in raw_annotations.items() if k != "return"}
-        if param_only:
-            holder = types.SimpleNamespace(__annotations__=param_only)
-            try:
-                return typing.get_type_hints(
-                    holder, globalns=getattr(func, "__globals__", {})
-                )
-            except (NameError, TypeError):
-                pass
-    return {
-        name: param.annotation
-        for name, param in sig.parameters.items()
-        if param.annotation is not inspect.Parameter.empty
-    }
+    globalns = getattr(func, "__globals__", {})
+    hints: dict[str, Any] = {}
+
+    for name, param in sig.parameters.items():
+        if name == "return":
+            continue
+        raw = (
+            raw_annotations[name]
+            if isinstance(raw_annotations, dict) and name in raw_annotations
+            else param.annotation
+        )
+        if raw is inspect.Parameter.empty:
+            continue
+        holder = types.SimpleNamespace(__annotations__={name: raw})
+        try:
+            resolved = typing.get_type_hints(holder, globalns=globalns)
+            hints[name] = resolved[name]
+        except (NameError, TypeError):
+            hints[name] = raw
+
+    return hints
 
 
 @dataclass(frozen=True, slots=True)
@@ -124,7 +130,7 @@ def analyze_signature(
             unwrapped = _unwrap_optional(raw_ann)
             if isinstance(unwrapped, type):
                 target_type = unwrapped
-        elif name_fallbacks and name in name_fallbacks:
+        if target_type is None and name_fallbacks and name in name_fallbacks:
             target_type = name_fallbacks[name]
 
         params.append(

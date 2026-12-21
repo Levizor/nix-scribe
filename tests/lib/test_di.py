@@ -105,3 +105,20 @@ def test_unannotated_name_fallbacks() -> None:
     }
     sig = analyze_signature(scan, name_fallbacks=fallbacks)
     assert sig.requested_types == frozenset({SystemContext, ScanState, ClaimRegistry})
+
+
+def test_per_param_hint_resolution_ignores_other_unresolvable_param() -> None:
+    def scan(a: _ServiceA, extra: MissingLocalType | None = None) -> None:  # type: ignore[name-defined]  # noqa: F821
+        pass
+
+    svc_a = _ServiceA()
+    sig = analyze_signature(scan)
+    assert sig.bind({_ServiceA: svc_a}) == ([], {"a": svc_a})
+
+
+def test_unresolved_type_checking_annotation_uses_name_fallback() -> None:
+    def scan(context: UnresolvedContextType) -> None:  # type: ignore[name-defined]  # noqa: F821
+        pass
+
+    sig = analyze_signature(scan, name_fallbacks={"context": SystemContext})
+    assert sig.requested_types == frozenset({SystemContext})

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from io import StringIO
 from typing import Any
 
@@ -492,7 +492,7 @@ class NixRenderer:
                 buf.write(escape_nix_string(value))
             return
 
-        if isinstance(value, dict):
+        if isinstance(value, Mapping):
             if not value:
                 buf.write("{}")
                 return

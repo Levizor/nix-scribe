@@ -3,7 +3,14 @@ from typing import Any
 
 import pytest
 
-from nix_scribe.export import NixRenderer, SystemConfiguration, nix_annotated, nix_raw
+from nix_scribe.export import (
+    NixRenderer,
+    SystemConfiguration,
+    nix_annotated,
+    nix_call,
+    nix_raw,
+    nix_with_expr,
+)
 from nix_scribe.lib.asset import Asset
 from nix_scribe.lib.claims import Claim, PackageClaim
 from nix_scribe.lib.emitter import emit_config
@@ -439,12 +446,6 @@ def test_nix_module_mixed_package_and_resource_claims():
         "sub-pkg",
         "runtime-pkg",
     }
-    assert mod.resolve_resource_claims() == {
-        PackageClaim("explicit-pkg"),
-        FakePortClaim("tcp", 8080),
-        FakePortClaim("udp", 5353),
-        runtime_claim,
-    }
     assert mod.resolve_typed_claims() == {
         PackageClaim("demo-pkg"),
         PackageClaim("explicit-pkg"),
@@ -470,6 +471,8 @@ def test_nix_module_freeze_is_deep_and_idempotent():
         enable: bool = option()
         tags: list[str] = option()
 
+    dict_asset = Asset("nested.conf", "key=value\n")
+
     class Parent(NixModule, prefix="services.frozen", claims={"parent-pkg"}):
         enable: bool = option()
         items: list[str] = option()
@@ -477,14 +480,16 @@ def test_nix_module_freeze_is_deep_and_idempotent():
         mapping: dict[str, Any] = option()
         child: Child = option()
         annotated: Any = option()
+        expr: Any = option()
 
     mod = Parent(
         enable=True,
         items=["a", "b"],
         flags={"x"},
-        mapping={"nested": ["v"]},
+        mapping={"nested": ["v"], "file": dict_asset},
         child=Child(enable=True, tags=["t1"]),
         annotated=nix_annotated(["p"], "comment"),
+        expr=nix_with_expr("pkgs", nix_call("mkCfg", {"a": 1})),
     )
 
     assert mod.is_frozen is False
@@ -515,10 +520,11 @@ def test_nix_module_freeze_is_deep_and_idempotent():
     assert isinstance(mod.mapping["nested"], tuple)
 
     assert mod.resolve_package_claims() == {"parent-pkg", "child-pkg"}
+    assert dict_asset in mod.resolve_assets()
     assert mod.to_dict()["enable"] is True
-    assert (
-        mod.to_config(source="services.frozen")
-        .get(("services", "frozen", "enable"))
-        .value
-        is True
-    )
+
+    cfg = mod.to_config(source="services.frozen")
+    assert cfg.get(("services", "frozen", "enable")).value is True
+    assert dict_asset in cfg.all_assets()
+    rendered = NixRenderer().render_configuration(cfg)
+    assert "a = 1;" in rendered

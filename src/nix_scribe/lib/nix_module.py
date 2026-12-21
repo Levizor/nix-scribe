@@ -302,10 +302,6 @@ class NixModule:
             if isinstance(c, (str, PackageClaim))
         }
 
-    def resolve_resource_claims(self) -> set[Claim]:
-        """Returns only typed resource Claim objects from self and active submodules."""
-        return {c for c in self.resolve_claims() if isinstance(c, Claim)}
-
     def resolve_typed_claims(self) -> set[Claim]:
         """Returns all active claims normalized to Claim instances (str -> PackageClaim)."""
         return {
