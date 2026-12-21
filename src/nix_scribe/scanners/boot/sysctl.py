@@ -7,14 +7,14 @@ either owned by `networking.enableIPv6` or already at the default `0`.
 
 import re
 
+from nix_scribe.lib.claims import ClaimRegistry
 from nix_scribe.lib.context import SystemContext
-from nix_scribe.lib.parsers.kv import is_truthy
 from nix_scribe.lib.parsers.parser import ConfigReader
 from nix_scribe.lib.parsers.sysctl import parse_sysctl
-from nix_scribe.lib.registry import Scanner
-from nix_scribe.modules.nixos.boot.sysctl import Sysctl
+from nix_scribe.lib.registry import Scanner, ScannerPhase
+from nix_scribe.modules.nixos.boot.sysctl import Sysctl, SysctlClaim
 
-sysctl = Scanner("boot.sysctl")
+sysctl = Scanner("boot.sysctl", phase=ScannerPhase.LATE)
 
 SYSCTL_PATHS = [
     "/etc/sysctl.conf",
@@ -52,17 +52,20 @@ def _coerce_sysctl_value(value: str) -> int | str:
 
 
 @sysctl.scanner()
-def scan(context: SystemContext) -> Sysctl | None:
+def scan(context: SystemContext, claims: ClaimRegistry | None = None) -> Sysctl | None:
+    claimed_keys = (
+        {c.key for c in claims.of_type(SysctlClaim)} if claims is not None else set()
+    )
     reader = ConfigReader(context, parse_sysctl, normalize=False, suffix=".conf")
     raw_config = reader.read_merge_configs_from_paths_list(SYSCTL_PATHS)
 
     settings: dict[str, int | str] = {}
     for key, value in raw_config.items():
-        if key in IGNORED_SYSCTL_KEYS:
+        if key in IGNORED_SYSCTL_KEYS or key in claimed_keys:
             continue
-        # Skip IPv6 disable keys: truthy values are mapped to networking.enableIPv6 = false
-        # by the networking scanner, and 0 already matches the NixOS default.
-        if key in IPV6_DISABLE_KEYS and (is_truthy(value) or value.strip() == "0"):
+        # Skip IPv6 disable = 0 since it already matches the NixOS default;
+        # truthy values are skipped when networking claims them via SysctlClaim.
+        if key in IPV6_DISABLE_KEYS and value.strip() == "0":
             continue
         settings[key] = _coerce_sysctl_value(value)
 

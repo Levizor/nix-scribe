@@ -1,4 +1,5 @@
 from nix_scribe.lib.context import SystemContext
+from nix_scribe.modules.nixos.boot.sysctl import SysctlClaim
 from nix_scribe.modules.nixos.networking.networking import Networking
 from nix_scribe.scanners.networking.networking import networking
 
@@ -92,6 +93,8 @@ def test_networking_scanner_disable_ipv6_sysctl(tmp_path, monkeypatch):
     mod = networking.scan(context)
     assert isinstance(mod, Networking)
     assert mod.enableIPv6 is False
+    assert SysctlClaim("net.ipv6.conf.all.disable_ipv6") in mod.resolve_claims()
+    assert SysctlClaim("net.ipv6.conf.default.disable_ipv6") in mod.resolve_claims()
 
     cfg = mod.to_config()
     assert cfg.get(("networking", "enableIPv6")).value is False

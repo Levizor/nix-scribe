@@ -4,9 +4,14 @@ from pathlib import Path
 import pytest
 
 from nix_scribe.export.renderer import NixRenderer
+from nix_scribe.lib.claims import ClaimRegistry
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.emitter import emit_config
+from nix_scribe.lib.registry import ScannerPhase
+from nix_scribe.modules.nixos.boot.sysctl import SysctlClaim
+from nix_scribe.nixscribe import NixScribe
 from nix_scribe.scanners.boot.sysctl import sysctl
+from nix_scribe.scanners.networking.networking import networking
 from nix_scribe.tools.eval import NixEvalResult
 
 MOCK_SYSCTL_CONF = """\
@@ -35,7 +40,7 @@ def test_sysctl_scanner_empty(tmp_path: Path) -> None:
     assert sysctl.scan(context) is None
 
 
-def test_sysctl_scanner_only_ipv6_disable_returns_none(tmp_path: Path) -> None:
+def test_sysctl_scanner_only_ipv6_disable_claimed_returns_none(tmp_path: Path) -> None:
     etc_dir = tmp_path / "etc"
     etc_dir.mkdir(parents=True)
     (etc_dir / "sysctl.conf").write_text(
@@ -43,7 +48,47 @@ def test_sysctl_scanner_only_ipv6_disable_returns_none(tmp_path: Path) -> None:
         encoding="utf-8",
     )
 
-    assert sysctl.scan(SystemContext(tmp_path)) is None
+    assert sysctl.phase == ScannerPhase.LATE
+    claims = ClaimRegistry()
+    claims.add(
+        SysctlClaim("net.ipv6.conf.all.disable_ipv6"),
+        SysctlClaim("net.ipv6.conf.default.disable_ipv6"),
+        by="networking",
+    )
+    assert sysctl.scan(SystemContext(tmp_path), claims) is None
+
+
+def test_sysctl_scanner_keeps_ipv6_disable_when_unclaimed(tmp_path: Path) -> None:
+    etc_dir = tmp_path / "etc"
+    etc_dir.mkdir(parents=True)
+    (etc_dir / "sysctl.conf").write_text(
+        "net.ipv6.conf.all.disable_ipv6 = 1\n",
+        encoding="utf-8",
+    )
+
+    mod = sysctl.scan(SystemContext(tmp_path))
+    assert mod is not None
+    assert mod.sysctl == {"net.ipv6.conf.all.disable_ipv6": 1}
+
+
+def test_sysctl_integrates_with_networking_ipv6_claim(tmp_path: Path) -> None:
+    etc_dir = tmp_path / "etc"
+    etc_dir.mkdir(parents=True)
+    (etc_dir / "sysctl.conf").write_text(
+        "net.ipv6.conf.all.disable_ipv6 = 1\nvm.swappiness = 10\n",
+        encoding="utf-8",
+    )
+
+    scribe = NixScribe(
+        scanners={"networking": networking, "boot.sysctl": sysctl},
+        root_path=tmp_path,
+    )
+    cfg = scribe.scan()
+    assert cfg.get(("networking", "enableIPv6")).value is False
+    assert (
+        cfg.get(("boot", "kernel", "sysctl", "net.ipv6.conf.all.disable_ipv6")) is None
+    )
+    assert cfg.get(("boot", "kernel", "sysctl", "vm.swappiness")).value == 10
 
 
 def test_sysctl_scanner_precedence_filtering_and_types(tmp_path: Path) -> None:
@@ -56,7 +101,13 @@ def test_sysctl_scanner_precedence_filtering_and_types(tmp_path: Path) -> None:
     (sysctl_d / "99-custom.conf").write_text(MOCK_SYSCTL_DROPIN_99, encoding="utf-8")
     (sysctl_d / "README.txt").write_text("vm.swappiness = 99\n", encoding="utf-8")
 
-    mod = sysctl.scan(SystemContext(tmp_path))
+    claims = ClaimRegistry()
+    claims.add(
+        SysctlClaim("net.ipv6.conf.all.disable_ipv6"),
+        SysctlClaim("net.ipv6.conf.default.disable_ipv6"),
+        by="networking",
+    )
+    mod = sysctl.scan(SystemContext(tmp_path), claims)
 
     assert mod is not None
     assert mod.sysctl == {

@@ -13,6 +13,7 @@ from nix_scribe.lib.parsers.kv import is_truthy, parse_kv
 from nix_scribe.lib.parsers.networking import parse_hosts, parse_resolv
 from nix_scribe.lib.parsers.parser import ConfigReader
 from nix_scribe.lib.registry import Scanner
+from nix_scribe.modules.nixos.boot.sysctl import SysctlClaim
 from nix_scribe.modules.nixos.networking.networking import Networking
 
 logger = logging.getLogger(__name__)
@@ -60,6 +61,10 @@ def scan(context: SystemContext) -> Networking | None:
         sysctl_config.get("net.ipv6.conf.default.disable_ipv6")
     ):
         mod.enableIPv6 = False
+        mod.claim(
+            SysctlClaim("net.ipv6.conf.all.disable_ipv6"),
+            SysctlClaim("net.ipv6.conf.default.disable_ipv6"),
+        )
 
     if context.path_exists("/etc/hosts"):
         hosts_reader = ConfigReader(context, parse_hosts)
