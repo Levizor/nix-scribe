@@ -1,4 +1,3 @@
-from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.registry import Scanner
 from nix_scribe.modules.nixos.virtualisation.vmVariant import VmVariant
 
@@ -8,7 +7,7 @@ vmVariant = Scanner("virtualisation.vmVariant", default_enabled=False)
 
 
 @vmVariant.scanner()
-def scan(context: SystemContext) -> VmVariant:
+def scan() -> VmVariant:
     return VmVariant(
         virtualisation={
             "cores": 4,
