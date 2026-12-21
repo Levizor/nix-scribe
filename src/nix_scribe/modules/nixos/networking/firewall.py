@@ -1,4 +1,21 @@
+from dataclasses import dataclass
+from typing import Literal
+
+from nix_scribe.lib.claims import Claim
 from nix_scribe.lib.nix_module import NixModule, option
+
+
+@dataclass(frozen=True, slots=True)
+class PortClaim(Claim):
+    """Claims a global TCP/UDP port or inclusive port range opened by a NixOS module."""
+
+    proto: Literal["tcp", "udp"]
+    start: int
+    end: int | None = None
+
+    def __post_init__(self) -> None:
+        if self.end is None:
+            object.__setattr__(self, "end", self.start)
 
 
 class FirewallInterface(NixModule):

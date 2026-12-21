@@ -7,6 +7,7 @@ from nix_scribe.export import nix_raw
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.emitter import emit_config
 from nix_scribe.lib.loader import ScannerLoader
+from nix_scribe.modules.nixos.networking.firewall import PortClaim
 from nix_scribe.scanners.programs.kdeconnect import kdeconnect
 from nix_scribe.tools.eval import NixEvalResult
 
@@ -29,7 +30,11 @@ def test_kdeconnect_binary(tmp_path: Path) -> None:
     assert mod is not None
     assert mod.enable is True
     assert mod.package is None
-    assert mod.resolve_claims() == {"kdePackages.kdeconnect-kde"}
+    assert mod.resolve_claims() == {
+        "kdePackages.kdeconnect-kde",
+        PortClaim("tcp", 1714, 1764),
+        PortClaim("udp", 1714, 1764),
+    }
 
     cfg = emit_config(mod, source="programs.kdeconnect", prefix=mod.prefix)
     assert cfg.get(("programs", "kdeconnect", "enable")).value is True
@@ -47,7 +52,11 @@ def test_kdeconnect_autostart_entry(tmp_path: Path) -> None:
     assert mod is not None
     assert mod.enable is True
     assert mod.package is None
-    assert mod.resolve_claims() == {"kdePackages.kdeconnect-kde"}
+    assert mod.resolve_claims() == {
+        "kdePackages.kdeconnect-kde",
+        PortClaim("tcp", 1714, 1764),
+        PortClaim("udp", 1714, 1764),
+    }
 
 
 def test_kdeconnect_gsconnect_extension(tmp_path: Path) -> None:
@@ -63,6 +72,8 @@ def test_kdeconnect_gsconnect_extension(tmp_path: Path) -> None:
     assert mod.resolve_claims() == {
         "kdePackages.kdeconnect-kde",
         "gnomeExtensions.gsconnect",
+        PortClaim("tcp", 1714, 1764),
+        PortClaim("udp", 1714, 1764),
     }
 
     cfg = emit_config(mod, source="programs.kdeconnect", prefix=mod.prefix)

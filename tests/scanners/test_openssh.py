@@ -1,4 +1,5 @@
 from nix_scribe.lib.context import SystemContext
+from nix_scribe.modules.nixos.networking.firewall import PortClaim
 from nix_scribe.scanners.services.openssh import scan as scan_openssh
 
 
@@ -44,7 +45,7 @@ def test_openssh_service_enabled_with_config(tmp_path):
 
     cfg = mod.to_config()
     assert cfg
-    assert mod.resolve_claims() == {"openssh"}
+    assert mod.resolve_claims() == {"openssh", PortClaim("tcp", 2222)}
     assert cfg.get(("services", "openssh", "enable")).value is True
     assert cfg.get(("services", "openssh", "ports")).value == [2222]
     assert cfg.get(("services", "openssh", "hostKeys")).value == [
@@ -77,3 +78,13 @@ def test_openssh_service_config_directory(tmp_path):
     assert mod.ports == [22]
     assert mod.settings["X11Forwarding"] is True
     assert mod.settings["Banner"] == "/etc/issue"
+    assert mod.resolve_claims() == {"openssh", PortClaim("tcp", 22)}
+
+
+def test_openssh_default_port_claims_tcp_22(tmp_path):
+    _enable_sshd_service(tmp_path)
+    mod = scan_openssh(SystemContext(root=tmp_path))
+
+    assert mod is not None
+    assert mod.enable is True
+    assert mod.resolve_claims() == {"openssh", PortClaim("tcp", 22)}

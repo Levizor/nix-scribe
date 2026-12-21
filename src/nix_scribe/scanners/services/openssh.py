@@ -5,6 +5,7 @@ from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.openssh import parse_openssh_config
 from nix_scribe.lib.parsers.parser import ConfigReader
 from nix_scribe.lib.registry import Scanner
+from nix_scribe.modules.nixos.networking.firewall import PortClaim
 from nix_scribe.modules.nixos.services.openssh import OpenSSH
 
 logger = logging.getLogger(__name__)
@@ -84,5 +85,9 @@ def scan(context: SystemContext) -> OpenSSH | None:
 
     if settings:
         mod.settings = settings
+
+    # NixOS services.openssh.openFirewall defaults to true (opening configured ports or 22).
+    for port in mod.ports or [22]:
+        mod.claim(PortClaim("tcp", port))
 
     return mod

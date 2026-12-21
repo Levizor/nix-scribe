@@ -6,6 +6,7 @@ import pytest
 from nix_scribe.lib.asset import Asset
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.emitter import emit_config
+from nix_scribe.modules.nixos.networking.firewall import PortClaim
 from nix_scribe.scanners.services.avahi import avahi
 from nix_scribe.tools.eval import NixEvalResult
 
@@ -116,7 +117,7 @@ def test_avahi_scanner_enabled_via_dbus_alias(tmp_path: Path) -> None:
     mod = avahi.scan(SystemContext(tmp_path))
     assert mod is not None
     assert mod.enable is True
-    assert mod.resolve_claims() == {"avahi"}
+    assert mod.resolve_claims() == {"avahi", PortClaim("udp", 5353)}
 
 
 def test_avahi_scanner_enabled_via_socket(tmp_path: Path) -> None:
@@ -189,7 +190,7 @@ def test_avahi_scanner_full_config_and_services(tmp_path: Path) -> None:
     assert mod.nssmdns4 is True
     assert mod.nssmdns6 is None
     assert mod.nssmdnsFull is None
-    assert mod.resolve_claims() == {"avahi", "nssmdns"}
+    assert mod.resolve_claims() == {"avahi", "nssmdns", PortClaim("udp", 5353)}
 
     assert mod.settings == {
         "server": {
@@ -270,7 +271,11 @@ def test_avahi_scanner_nssmdns_variants(
     assert mod.nssmdns6 is expected_6
     assert mod.nssmdnsFull is expected_full
 
-    expected_claims = {"avahi", "nssmdns"} if (expected_4 or expected_6) else {"avahi"}
+    expected_claims = (
+        {"avahi", "nssmdns", PortClaim("udp", 5353)}
+        if (expected_4 or expected_6)
+        else {"avahi", PortClaim("udp", 5353)}
+    )
     assert mod.resolve_claims() == expected_claims
 
 
