@@ -47,10 +47,10 @@ def scan(context: SystemContext) -> Hyprland | None:
 `nix-scribe` scans system state and generates corresponding NixOS configuration. The entry point is in [src/nix_scribe/nixscribe.py](./src/nix_scribe/nixscribe.py).
 
 The execution flow:
-1. **Module Discovery**: `ScannerLoader` imports all scanners from `src/nix_scribe/scanners/` and any external plugins passed via `--plugin`.
+1. **Scanner Discovery**: `ScannerLoader` imports all scanners from `src/nix_scribe/scanners/` and any external plugins passed via `--plugin`.
 2. **Scheduling**: `ScannerScheduler` sorts active scanners by `ScannerPhase` (`EARLY`, `NORMAL`, `LATE`) and name.
-3. **Scanning**: Scanners inspect the target filesystem through `SystemContext` and return populated `NixModule` contract instances or `None`.
-4. **Assembly & Writing**: `NixFile` and `NixWriter` format active options into `.nix` files based on the requested modularization level.
+3. **Scanning & Dependency Injection**: `NixScribe` injects each scanner's requested dependencies by type (`SystemContext`, `ClaimRegistry`, `ScanState`, or 0 arguments), records deeply frozen `NixModule` snapshots into the per-run `ScanState`, and registers typed claims into `ScanState.claims`.
+4. **Assembly & Writing**: Exporters render the deterministic `SystemConfiguration` IR into `.nix` files based on the requested modularization level.
 
 ### The Scanner & SystemContext
 
@@ -65,14 +65,16 @@ Scanners collect state from the target system and return populated `NixModule` i
 
 - **Option Definitions**: Declare options via `option(...)` with their natural Python types (`enable: bool = option()`, `port: int = option()`, `servers: list[str] = option()`).
 - **Never use `| None` in option typehints**: All options are presence-driven and implicitly default to unconfigured (`None` for scalars, empty collection factories for lists/dicts/sets).
-- **Package Claiming**: Declare claimed packages statically on `NixModule(..., claims={"pkg"})`, on individual options `option(..., claims={"pkg"})`, or dynamically via `mod.claim("pkg")`. Claimed packages are automatically excluded from `environment.systemPackages`.
+- **Package & Resource Claiming**: Declare claimed packages statically on `NixModule(..., claims={"pkg"})`, on individual options `option(..., claims={"pkg"})`, or dynamically via `mod.claim("pkg")`. Plain strings are sugar for `PackageClaim("<pkg>")`, alongside typed `Claim` subclasses like `PortClaim` (`networking.firewall`) and `SysctlClaim` (`boot.sysctl`). Claims are collected per run in `ScanState.claims` (`ClaimRegistry`), keeping `SystemContext`/`PackageState` read-only and lazy.
 
-### Execution Phases
+### Execution Phases & `ScanState`
 
 Scanners can set an execution phase when instantiated:
 - `ScannerPhase.EARLY` (10): Runs before standard scanners.
 - `ScannerPhase.NORMAL` (50): Default. Standard scanners run here.
-- `ScannerPhase.LATE` (100): Runs after standard scanners. Used by aggregators like `environment.system_packages` to collect unclaimed packages after all earlier scanners have executed.
+- `ScannerPhase.LATE` (100): Runs after standard scanners. Used by consumers such as `environment.system_packages`, `networking.firewall`, and `boot.sysctl` to subtract claimed packages, ports, or sysctl keys after earlier scanners have executed.
+
+`LATE` scanners can request `claims: ClaimRegistry | None = None` or `state: ScanState | None = None` via type annotations. `ScanState` exposes type-indexed, read-only results (`state.get(ModuleType)`, `state.of_type(ModuleType)`, `state.has(ModuleType)`) whose `NixModule` instances are deeply frozen after emission.
 
 ```python
 system_packages = Scanner("environment.system_packages", phase=ScannerPhase.LATE)
