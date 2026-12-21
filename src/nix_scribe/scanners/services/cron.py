@@ -45,7 +45,9 @@ def _is_valid_dropin(name: str) -> bool:
 
 @cron.scanner()
 def scan(context: SystemContext) -> Cron | None:
-    enabled = any(context.systemctl.is_enabled(unit) for unit in UNIT_NAMES)
+    if not any(context.systemctl.is_enabled(unit) for unit in UNIT_NAMES):
+        return None
+
     reader = ConfigReader(context, parse_crontab, normalize=False)
 
     mailto: str | None = None
@@ -67,9 +69,6 @@ def scan(context: SystemContext) -> Cron | None:
                 continue
             dropin = reader.read_config(dropin_path)
             jobs.extend(dropin.get("jobs", []))
-
-    if not enabled and not jobs:
-        return None
 
     mod = Cron(enable=True)
     if mailto is not None:

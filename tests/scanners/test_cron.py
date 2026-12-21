@@ -101,8 +101,9 @@ def test_cron_scanner_crontab_and_dropins(tmp_path: Path) -> None:
 
 
 def test_cron_scanner_empty_mailto_preserved(tmp_path: Path) -> None:
+    _enable_unit(tmp_path, "cron.service")
     etc = tmp_path / "etc"
-    etc.mkdir(parents=True)
+    etc.mkdir(parents=True, exist_ok=True)
     (etc / "crontab").write_text(
         'MAILTO=""\n0 4 * * * root /usr/local/bin/clean.sh\n',
         encoding="utf-8",
@@ -113,6 +114,15 @@ def test_cron_scanner_empty_mailto_preserved(tmp_path: Path) -> None:
     assert mod.enable is True
     assert mod.mailto == ""
     assert mod.systemCronJobs == ["0 4 * * * root /usr/local/bin/clean.sh"]
+
+
+def test_cron_scanner_ignores_dropins_when_unit_disabled(tmp_path: Path) -> None:
+    cron_d = tmp_path / "etc" / "cron.d"
+    cron_d.mkdir(parents=True)
+    (tmp_path / "etc" / "crontab").write_text(SAMPLE_CRONTAB, encoding="utf-8")
+    (cron_d / "e2scrub_all").write_text(SAMPLE_DROPIN, encoding="utf-8")
+
+    assert cron.scan(SystemContext(tmp_path)) is None
 
 
 @pytest.mark.nix_eval
