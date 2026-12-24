@@ -41,6 +41,7 @@ class DiscoveredPackage:
 class ResolvedPackage:
     name: str
     original: DiscoveredPackage
+    category: str | None = None
 
     @property
     def original_name(self) -> str:
