@@ -55,7 +55,11 @@ class PkgmapPackageResolver(PackageResolver):
             package.name,
             match.name,
         )
-        return ResolvedPackage(name=match.name, original=package)
+        return ResolvedPackage(
+            name=match.name,
+            original=package,
+            category=match.category.value if match.category is not None else None,
+        )
 
     def resolve_many(
         self, packages: list[DiscoveredPackage]
@@ -99,7 +103,15 @@ class PkgmapPackageResolver(PackageResolver):
         for pkg in packages:
             match = match_map.get((pkg.repository, pkg.name))
             if match is not None:
-                resolved.append(ResolvedPackage(name=match.name, original=pkg))
+                resolved.append(
+                    ResolvedPackage(
+                        name=match.name,
+                        original=pkg,
+                        category=match.category.value
+                        if match.category is not None
+                        else None,
+                    )
+                )
             else:
                 unmapped.append(pkg)
 

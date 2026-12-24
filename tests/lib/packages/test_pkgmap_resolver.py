@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from pkgmap.schema import PackageResolution
+from pkgmap.schema import PackageCategory, PackageResolution
 
 from nix_scribe.lib.packages.models import DiscoveredPackage, InstallReason
 from nix_scribe.lib.packages.pkgmap_resolver import PkgmapPackageResolver
@@ -309,3 +309,54 @@ def test_resolver_real_db_fedora_versioned_fallback() -> None:
     assert resolved_list[0].name == "curl"
     assert resolved_list[0].repository == "fedora_41"
     assert unmapped == []
+
+
+def test_resolve_propagates_category(monkeypatch: pytest.MonkeyPatch) -> None:
+    def mock_resolve(
+        package: str,
+        from_repo: str | None = None,
+        to_repo: str | None = None,
+        db_path: Path | str | None = None,
+        fallback: bool = False,
+    ) -> PackageResolution | None:
+        if package == "fonts-roboto":
+            return PackageResolution(
+                name="roboto",
+                version="3.016",
+                repo="nix_unstable",
+                repo_family="nix",
+                category=PackageCategory.FONT,
+            )
+        return PackageResolution(
+            name="bat",
+            version="0.24.0",
+            repo="nix_unstable",
+            repo_family="nix",
+            category=None,
+        )
+
+    def mock_resolve_batch(
+        packages: list[str],
+        from_repo: str | None = None,
+        to_repo: str | None = None,
+        db_path: Path | str | None = None,
+        fallback: bool = False,
+    ) -> dict[str, PackageResolution | None]:
+        return {pkg: mock_resolve(pkg, from_repo, to_repo) for pkg in packages}
+
+    monkeypatch.setattr("pkgmap.resolve", mock_resolve)
+    monkeypatch.setattr("pkgmap.resolve_batch", mock_resolve_batch)
+
+    resolver = PkgmapPackageResolver()
+    font_pkg = DiscoveredPackage(name="fonts-roboto", repository="ubuntu")
+    bat_pkg = DiscoveredPackage(name="bat", repository="ubuntu")
+
+    single = resolver.resolve(font_pkg)
+    assert single is not None
+    assert single.category == "font"
+
+    batch, unmapped = resolver.resolve_many([font_pkg, bat_pkg])
+    assert unmapped == []
+    by_name = {p.name: p for p in batch}
+    assert by_name["roboto"].category == "font"
+    assert by_name["bat"].category is None
