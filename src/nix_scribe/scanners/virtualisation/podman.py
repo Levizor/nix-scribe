@@ -14,7 +14,6 @@ from typing import Any
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.json import parse_json
 from nix_scribe.lib.parsers.parser import ConfigReader
-from nix_scribe.lib.parsers.systemd import parse_systemd_unit_files
 from nix_scribe.lib.registry import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.virtualisation.podman import Podman
 
@@ -23,7 +22,6 @@ podman = Scanner("virtualisation.podman", phase=ScannerPhase.NORMAL)
 PODMAN_EXECUTABLE = "podman"
 PODMAN_SERVICE_UNIT = "podman.service"
 PODMAN_SOCKET_UNIT = "podman.socket"
-PODMAN_SOCKET_DROPIN_DIR = "/etc/systemd/system/podman.socket.d"
 
 DOCKER_SERVICE_UNIT = "docker.service"
 DOCKER_SOCKET_UNIT = "docker.socket"
@@ -83,11 +81,10 @@ def _has_docker_compat(context: SystemContext) -> bool:
 
 
 def _has_docker_socket_dropin(context: SystemContext) -> bool:
-    dropin_paths = context.list_files(PODMAN_SOCKET_DROPIN_DIR, suffix=".conf")
-    if not dropin_paths:
+    unit = context.systemctl.read_unit(PODMAN_SOCKET_UNIT, include_base=False)
+    if unit is None:
         return False
 
-    unit = parse_systemd_unit_files(context.read_file(p) for p in dropin_paths)
     for entry in unit.get_all("Socket", "Symlinks"):
         if any(token in DOCKER_SOCKET_PATHS for token in entry.split()):
             return True
