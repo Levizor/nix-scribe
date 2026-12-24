@@ -1,3 +1,4 @@
+import math
 import os
 import re
 import shlex
@@ -37,6 +38,40 @@ def parse_xorg_int(value: str | None) -> int | None:
         return int(value.strip())
     except ValueError:
         return None
+
+
+def parse_xorg_number(value: str | None) -> int | float | None:
+    """Parses a finite numeric value from an xorg.conf option."""
+    if value is None:
+        return None
+    cleaned = value.strip()
+    if not cleaned:
+        return None
+    try:
+        return int(cleaned)
+    except ValueError:
+        pass
+    try:
+        parsed = float(cleaned)
+    except ValueError:
+        return None
+    return parsed if math.isfinite(parsed) else None
+
+
+def parse_xorg_number_list(value: str | None) -> list[int | float] | None:
+    """Parses a whitespace-separated list of finite numbers from an xorg.conf option."""
+    if value is None:
+        return None
+    tokens = value.split()
+    if not tokens:
+        return None
+    numbers: list[int | float] = []
+    for token in tokens:
+        parsed = parse_xorg_number(token)
+        if parsed is None:
+            return None
+        numbers.append(parsed)
+    return numbers
 
 
 def parse_xorg_dpi(value: str | None) -> tuple[int, int] | None:
