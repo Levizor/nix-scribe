@@ -1,3 +1,5 @@
+from typing import Any
+
 from nix_scribe.lib.nix_module import NixModule, option
 
 
@@ -6,4 +8,5 @@ class Console(NixModule, prefix="console", claims={"kbd"}):
 
     keyMap: str = option(nix_default="us")
     font: str = option()
+    packages: Any = option(arguments={"pkgs"})
     earlySetup: bool = option(nix_default=False)
