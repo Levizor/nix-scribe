@@ -5,6 +5,7 @@ import pytest
 
 from nix_scribe.export.expr import (
     AnnotatedExpr,
+    InlineComment,
     RawExpr,
     WithExpr,
     nix_raw,
@@ -36,7 +37,7 @@ def test_fonts_packages_is_discovered_by_loader() -> None:
     assert "fonts.packages" in ScannerLoader().discover()
 
 
-def test_fonts_packages_returns_none_without_explicit_fonts(tmp_path: Path) -> None:
+def test_fonts_packages_returns_none_without_relevant_fonts(tmp_path: Path) -> None:
     assert fonts_packages.scan(_make_context(tmp_path, [])) is None
 
     pkgs = [
@@ -44,13 +45,6 @@ def test_fonts_packages_returns_none_without_explicit_fonts(tmp_path: Path) -> N
             name="bat",
             original=DiscoveredPackage("bat", "arch", InstallReason.EXPLICIT),
             category=None,
-        ),
-        ResolvedPackage(
-            name="dejavu_fonts",
-            original=DiscoveredPackage(
-                "ttf-dejavu", "arch", InstallReason.PREINSTALLED
-            ),
-            category="font",
         ),
         ResolvedPackage(
             name="liberation_ttf",
@@ -61,6 +55,44 @@ def test_fonts_packages_returns_none_without_explicit_fonts(tmp_path: Path) -> N
         ),
     ]
     assert fonts_packages.scan(_make_context(tmp_path, pkgs)) is None
+
+
+def test_fonts_packages_comments_out_preinstalled_fonts(tmp_path: Path) -> None:
+    pkgs = [
+        ResolvedPackage(
+            name="roboto",
+            original=DiscoveredPackage(
+                "fonts-roboto", "ubuntu", InstallReason.EXPLICIT
+            ),
+            category="font",
+        ),
+        ResolvedPackage(
+            name="dejavu_fonts",
+            original=DiscoveredPackage(
+                "ttf-dejavu", "arch", InstallReason.PREINSTALLED
+            ),
+            category="font",
+        ),
+    ]
+    mod = fonts_packages.scan(_make_context(tmp_path, pkgs))
+    assert mod is not None
+    assert mod.resolve_typed_claims() == {
+        PackageClaim("roboto"),
+        PackageClaim("dejavu_fonts"),
+    }
+    assert mod.packages == WithExpr(
+        scope="pkgs",
+        body=[
+            InlineComment("User-installed fonts"),
+            AnnotatedExpr(
+                value=RawExpr("roboto"), comment="from ubuntu:fonts-roboto", inline=True
+            ),
+            InlineComment(
+                "\nPre-installed distribution fonts (commented out by default)"
+            ),
+            InlineComment("dejavu_fonts # from arch:ttf-dejavu"),
+        ],
+    )
 
 
 def test_fonts_packages_routes_and_claims_explicit_fonts(tmp_path: Path) -> None:
@@ -109,6 +141,13 @@ def test_fonts_packages_removes_fonts_from_system_packages(tmp_path: Path) -> No
             category="font",
         ),
         ResolvedPackage(
+            name="dejavu_fonts",
+            original=DiscoveredPackage(
+                "ttf-dejavu", "arch", InstallReason.PREINSTALLED
+            ),
+            category="font",
+        ),
+        ResolvedPackage(
             name="ripgrep",
             original=DiscoveredPackage("ripgrep", "ubuntu", InstallReason.EXPLICIT),
             category=None,
@@ -127,7 +166,14 @@ def test_fonts_packages_removes_fonts_from_system_packages(tmp_path: Path) -> No
     font_entry = cfg.get(("fonts", "packages"))
     assert font_entry is not None
     assert isinstance(font_entry.value, WithExpr)
-    assert [item.value.code for item in font_entry.value.body] == ["roboto"]
+    assert font_entry.value.body == [
+        InlineComment("User-installed fonts"),
+        AnnotatedExpr(
+            value=RawExpr("roboto"), comment="from ubuntu:fonts-roboto", inline=True
+        ),
+        InlineComment("\nPre-installed distribution fonts (commented out by default)"),
+        InlineComment("dejavu_fonts # from arch:ttf-dejavu"),
+    ]
 
     sys_entry = cfg.get(("environment", "systemPackages"))
     assert sys_entry is not None
@@ -139,6 +185,10 @@ def test_fonts_packages_removes_fonts_from_system_packages(tmp_path: Path) -> No
     )
     assert (
         "roboto # from ubuntu:fonts-roboto (claimed by fonts.packages)"
+        in report_asset.content
+    )
+    assert (
+        "dejavu_fonts # from arch:ttf-dejavu (claimed by fonts.packages)"
         in report_asset.content
     )
 
