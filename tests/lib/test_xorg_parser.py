@@ -6,6 +6,8 @@ from nix_scribe.lib.parsers.xorg import (
     parse_xorg_conf,
     parse_xorg_dpi,
     parse_xorg_int,
+    parse_xorg_number,
+    parse_xorg_number_list,
     parse_xserverrc,
 )
 
@@ -52,6 +54,42 @@ def test_parse_xorg_bool(raw: str | None, expected: bool | None) -> None:
 )
 def test_parse_xorg_int(raw: str | None, expected: int | None) -> None:
     assert parse_xorg_int(raw) == expected
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("0", 0),
+        ("2", 2),
+        ("0.1", 0.1),
+        (" -0.5 ", -0.5),
+        ("nan", None),
+        ("inf", None),
+        ("abc", None),
+        ("", None),
+        (None, None),
+    ],
+)
+def test_parse_xorg_number(raw: str | None, expected: int | float | None) -> None:
+    assert parse_xorg_number(raw) == expected
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("0.0 1.0 2.4 2.5", [0.0, 1.0, 2.4, 2.5]),
+        ("0 1 2.5", [0, 1, 2.5]),
+        ("  0.5  ", [0.5]),
+        ("0.0 bad 1.0", None),
+        ("0.0 nan", None),
+        ("   ", None),
+        (None, None),
+    ],
+)
+def test_parse_xorg_number_list(
+    raw: str | None, expected: list[int | float] | None
+) -> None:
+    assert parse_xorg_number_list(raw) == expected
 
 
 @pytest.mark.parametrize(
