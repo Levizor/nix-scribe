@@ -1,12 +1,14 @@
-"""Scan virtual console keymap, font, and early initrd setup across distros.
+"""Scan virtual console keymap, font, packages, and early initrd setup across distros.
 
 Reads `/etc/vconsole.conf` (Arch/Fedora), Debian/Ubuntu `/etc/default/keyboard` and
-`/etc/default/console-setup`, plus Arch `mkinitcpio` hooks and Debian/Ubuntu
-`initramfs-tools` `KEYMAP` for `console.earlySetup`.
+`/etc/default/console-setup` (including `FONTFACE`/`FONTSIZE` for Terminus), plus Arch
+`mkinitcpio` hooks and Debian/Ubuntu `initramfs-tools` `KEYMAP` for `console.earlySetup`.
+Emits `console.packages` and package claims when `console.font` needs a non-`kbd` font package.
 """
 
 import logging
 
+from nix_scribe.export.expr import nix_raw, nix_with_expr
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.kv import parse_kv
 from nix_scribe.lib.parsers.mkinitcpio import parse_mkinitcpio
@@ -26,6 +28,25 @@ INITRAMFS_CONF_PATHS = ["/etc/initramfs-tools/initramfs.conf"]
 
 EARLY_SETUP_HOOKS = frozenset({"keymap", "consolefont", "sd-vconsole"})
 FONT_SUFFIXES = (".psfu.gz", ".psf.gz", ".psfu", ".psf")
+# NixOS links only pkgs.kbd by default; non-kbd console fonts require their package in console.packages.
+CONSOLE_FONT_PACKAGES: tuple[tuple[str, str], ...] = (
+    ("ter-powerline-", "powerline-fonts"),
+    ("ter-", "terminus_font"),
+    ("spleen-", "spleen"),
+    ("tamzen", "tamzen"),
+    ("tamsyn", "tamsyn"),
+    ("cozette", "cozette"),
+    ("unifont", "unifont"),
+    ("gohufont", "gohufont"),
+    ("scientifica", "scientifica"),
+)
+DEBIAN_TERMINUS_STYLES = {
+    "terminus": "n",
+    "terminusbold": "b",
+    "terminusboldvga": "v",
+}
+TERMINUS_HEIGHTS = frozenset({"12", "14", "16", "20", "22", "24", "28", "32"})
+TERMINUS_VGA_HEIGHTS = frozenset({"14", "16"})
 XKB_TO_KBD_KEYMAP = {
     "be": "be-latin1",
     "bg": "bg_bds-utf8",
@@ -100,6 +121,28 @@ def _detect_keymap(
     return None
 
 
+def _detect_debian_terminus_font(console_setup: dict) -> str | None:
+    raw_face = console_setup.get("FONTFACE")
+    raw_size = console_setup.get("FONTSIZE")
+    if raw_face is None or raw_size is None:
+        return None
+
+    style = DEBIAN_TERMINUS_STYLES.get(str(raw_face).strip().lower())
+    if style is None:
+        return None
+
+    size = str(raw_size).strip().lower()
+    height = size.split("x")[-1]
+    if height not in TERMINUS_HEIGHTS:
+        return None
+    if style == "v" and height not in TERMINUS_VGA_HEIGHTS:
+        return None
+    if style == "b" and height == "12":
+        style = "n"
+
+    return f"ter-v{height}{style}"
+
+
 def _detect_font(
     vconsole: dict,
     console_setup: dict,
@@ -110,6 +153,16 @@ def _detect_font(
             font = _normalize_font(str(raw_font))
             if font:
                 return font
+    return _detect_debian_terminus_font(console_setup)
+
+
+def _detect_font_package(font: str | None) -> str | None:
+    if not font or font.startswith("/"):
+        return None
+    lowered = font.lower()
+    for prefix, pkg in CONSOLE_FONT_PACKAGES:
+        if lowered.startswith(prefix):
+            return pkg
     return None
 
 
@@ -162,6 +215,10 @@ def scan(context: SystemContext) -> Console | None:
         mod.keyMap = keymap
     if font is not None:
         mod.font = font
+        font_pkg = _detect_font_package(font)
+        if font_pkg is not None:
+            mod.packages = nix_with_expr("pkgs", [nix_raw(font_pkg)])
+            mod.claim(font_pkg)
     if _detect_early_setup(context):
         mod.earlySetup = True
 
