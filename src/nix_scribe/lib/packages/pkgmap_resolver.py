@@ -5,6 +5,7 @@ from collections import defaultdict
 from pathlib import Path
 
 import pkgmap
+
 from nix_scribe.lib.nixpkgs_data import normalize_nix_package_set
 from nix_scribe.lib.packages.models import DiscoveredPackage, ResolvedPackage
 from nix_scribe.lib.packages.resolver import PackageResolver
