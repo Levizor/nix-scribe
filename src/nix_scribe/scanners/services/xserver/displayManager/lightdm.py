@@ -14,6 +14,7 @@ from typing import Any
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.ini import parse_bool, parse_ini
 from nix_scribe.lib.parsers.parser import ConfigReader
+from nix_scribe.lib.parsers.scalars import parse_int
 from nix_scribe.lib.registry import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.services.xserver.displayManager.lightdm import (
     Lightdm,
@@ -55,16 +56,6 @@ def _extract_hex_color(raw: Any) -> str | None:
         return None
     cleaned = raw.strip().strip("\"'")
     return cleaned if HEX_COLOR_RE.match(cleaned) else None
-
-
-def _parse_int(raw: Any, *, minimum: int = 0) -> int | None:
-    if raw is None:
-        return None
-    try:
-        value = int(str(raw).strip())
-    except ValueError:
-        return None
-    return value if value >= minimum else None
 
 
 def _detect_greeter(context: SystemContext, seat: dict[str, Any]) -> str | None:
@@ -111,7 +102,7 @@ def _populate_gtk_greeter(
     if cursor_name := str(section.get("cursor-theme-name", "")).strip():
         cursor.name = cursor_name
     if (
-        cursor_size := _parse_int(section.get("cursor-theme-size"), minimum=1)
+        cursor_size := parse_int(section.get("cursor-theme-size"), minimum=1)
     ) is not None:
         cursor.size = cursor_size
     if cursor.configured_fields():
@@ -152,7 +143,7 @@ def _populate_slick_greeter(reader: ConfigReader, mod: Lightdm) -> LightdmGreete
     if cursor_name := str(section.get("cursor-theme-name", "")).strip():
         cursor.name = cursor_name
     if (
-        cursor_size := _parse_int(section.get("cursor-theme-size"), minimum=1)
+        cursor_size := parse_int(section.get("cursor-theme-size"), minimum=1)
     ) is not None:
         cursor.size = cursor_size
     if cursor.configured_fields():
@@ -190,7 +181,7 @@ def scan(context: SystemContext) -> Lightdm | None:
 
     mod = Lightdm(enable=True)
     if (
-        timeout := _parse_int(seat.get("autologin-user-timeout"), minimum=0)
+        timeout := parse_int(seat.get("autologin-user-timeout"), minimum=0)
     ) is not None:
         mod.autoLogin_timeout = timeout
 

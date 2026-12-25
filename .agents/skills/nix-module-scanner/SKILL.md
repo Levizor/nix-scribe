@@ -110,7 +110,7 @@ def scan(context: SystemContext) -> MyService | None:
 - **Reuse parsers and `ConfigReader`**:
   - Use `ConfigReader.read_merge_configs_from_paths_list` for ordered paths, `ConfigReader.read_shadowed_configs` for systemd-style shadowed base files + drop-in directories, and `collect_shadowed_files` when you need the resolved drop-in paths directly.
   - `ConfigReader` handles both I/O and parse errors internally, so scanners must never `import configparser` or catch parse/I/O errors around config reads.
-  - Existing general parsers include `parse_kv` (`KEY=VALUE`), `parse_space_kv` (`KEY VALUE`), `parse_ini` (INI), `parse_pam` (PAM), and `parse_sudoers` (Sudoers).
+  - Existing general parsers include `parse_kv` (`KEY=VALUE`), `parse_space_kv` (`KEY VALUE`), `parse_ini` (INI), `parse_pam` (PAM), `parse_sudoers` (Sudoers), and `scalars` (`parse_int`, `parse_number`, `parse_bool`).
   - Reusable new parsers belong in `src/nix_scribe/lib/parsers/<name>.py` with unit tests in `tests/lib/test_<name>_parser.py`.
 - **Format-pure parsers**: Parsers must represent the file format's own schema (e.g. `"LOCAL"` / `"UTC"`, structured dicts, dataclasses) and must never encode NixOS option semantics or scanner-specific booleans (e.g. don't return `True`/`False` for `"LOCAL"`/`"UTC"` in `parse_adjtime`). Translate parsed values to NixOS options inside the scanner.
 - **Concise Scanners & Parser Separation**:

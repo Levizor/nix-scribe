@@ -16,6 +16,7 @@ from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.chrony import parse_chrony_config, parse_chrony_sources
 from nix_scribe.lib.parsers.kv import parse_kv
 from nix_scribe.lib.parsers.parser import ConfigReader
+from nix_scribe.lib.parsers.scalars import parse_number
 from nix_scribe.lib.registry import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.services.chrony import Chrony
 
@@ -193,18 +194,6 @@ def _collect_directives(context: SystemContext) -> list[dict[str, Any]]:
     return all_directives
 
 
-def _parse_number(raw: str) -> int | float | None:
-    try:
-        return int(raw)
-    except ValueError:
-        pass
-    try:
-        value = float(raw)
-        return int(value) if value.is_integer() else value
-    except ValueError:
-        return None
-
-
 def _parse_extra_flags(context: SystemContext) -> list[str]:
     env_reader = ConfigReader(context, parse_kv, normalize=False)
     env_data = env_reader.read_merge_configs_from_paths_list(ENV_CONFIG_PATHS)
@@ -282,11 +271,11 @@ def scan(context: SystemContext) -> Chrony | None:
             has_rtcsync = True
             extra_lines.append(raw)
         elif name == "rtcautotrim" and args:
-            parsed = _parse_number(args[0])
+            parsed = parse_number(args[0], coerce_int=True)
             if isinstance(parsed, int) and parsed > 0:
                 autotrim_threshold = parsed
         elif name == "initstepslew" and args:
-            parsed = _parse_number(args[0])
+            parsed = parse_number(args[0], coerce_int=True)
             if parsed is not None:
                 initstepslew_threshold = parsed
                 initstepslew_raw = raw

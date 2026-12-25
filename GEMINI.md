@@ -23,7 +23,7 @@ This document defines the core patterns and standards for `nix-scribe`. Adhere t
 - **ConfigReader Abstraction**: Use `ConfigReader` (`read_config`, `read_merge_configs_from_paths_list`, `read_shadowed_configs`) and `collect_shadowed_files` with dedicated parser functions instead of manually looping over config files or drop-in directories. `ConfigReader` handles both I/O and parse errors internally, so scanners must never `import configparser` or wrap reads in parse/I/O error handlers.
 - **Parser Purity & Location**: Place reusable parse functions in `src/nix_scribe/lib/parsers/<name>.py` with accompanying unit tests in `tests/lib/test_<name>_parser.py`. Parsers must stay format-pure and scanner-agnostic: return structured data representing the file's own schema (strings, literals, dicts, dataclasses) rather than NixOS-specific option semantics or booleans. Keep NixOS option translation inside the scanner.
 - **Concise Scanners & Parser Separation**:
-    - Always check `src/nix_scribe/lib/` and `src/nix_scribe/lib/parsers/` before writing new helpers.
+    - Always check `src/nix_scribe/lib/` and `src/nix_scribe/lib/parsers/` before writing new helpers (including `lib/parsers/scalars.py` for `parse_int`, `parse_number`, and `parse_bool`).
     - Keep all string, token, flag, bool, and format parsing in `src/nix_scribe/lib/parsers/` — scanners should only read via `ConfigReader`/`SystemContext` and map parsed data to `NixModule` fields.
     - Aim to keep scanner files short and readable (under ~150 lines where practical); skip low-value exotic options and fragile raw-config text splicing.
 - **Deep Merging**: `ConfigReader` handles dictionary merging internally via `always_merger`. Modules must never import `deepmerge` or perform manual merges.

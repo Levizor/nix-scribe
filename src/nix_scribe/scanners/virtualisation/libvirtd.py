@@ -15,6 +15,7 @@ from nix_scribe.lib.parsers.kv import parse_kv
 from nix_scribe.lib.parsers.libvirt import parse_qemu_bridge_conf
 from nix_scribe.lib.parsers.nsswitch import parse_nsswitch
 from nix_scribe.lib.parsers.parser import ConfigReader
+from nix_scribe.lib.parsers.scalars import parse_int
 from nix_scribe.lib.registry import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.virtualisation.libvirtd import Libvirtd, LibvirtdQemu
 
@@ -47,16 +48,6 @@ VALID_FIREWALL_BACKENDS = frozenset({"iptables", "nftables"})
 ROOT_USER_VALUES = frozenset({"root", "0", "+0"})
 
 
-def _parse_uint(value: str | None) -> int | None:
-    if value is None:
-        return None
-    try:
-        parsed = int(value.strip())
-    except ValueError:
-        return None
-    return parsed if parsed >= 0 else None
-
-
 def _has_virtiofsd(context: SystemContext) -> bool:
     for filename in context.list_files(VHOST_USER_DIR):
         if filename.endswith(".json") and "virtiofsd" in filename:
@@ -82,13 +73,13 @@ def scan(context: SystemContext) -> Libvirtd | None:
     on_shutdown = guests.get("ON_SHUTDOWN")
     if isinstance(on_shutdown, str) and on_shutdown in VALID_ON_SHUTDOWN:
         mod.onShutdown = on_shutdown
-    parallel_shutdown = _parse_uint(guests.get("PARALLEL_SHUTDOWN"))
+    parallel_shutdown = parse_int(guests.get("PARALLEL_SHUTDOWN"), minimum=0)
     if parallel_shutdown is not None:
         mod.parallelShutdown = parallel_shutdown
-    shutdown_timeout = _parse_uint(guests.get("SHUTDOWN_TIMEOUT"))
+    shutdown_timeout = parse_int(guests.get("SHUTDOWN_TIMEOUT"), minimum=0)
     if shutdown_timeout is not None:
         mod.shutdownTimeout = shutdown_timeout
-    start_delay = _parse_uint(guests.get("START_DELAY"))
+    start_delay = parse_int(guests.get("START_DELAY"), minimum=0)
     if start_delay is not None:
         mod.startDelay = start_delay
 
