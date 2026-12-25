@@ -362,56 +362,18 @@ def test_resolve_propagates_category(monkeypatch: pytest.MonkeyPatch) -> None:
     assert by_name["bat"].category is None
 
 
-def test_resolve_normalizes_versioned_interpreter_sets(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    mapping = {
-        "qtile": "python313Packages.qtile",
-        "lua51-lpeg": "lua51Packages.lpeg",
-        "python": "python314",
-    }
-
-    def mock_resolve(
-        package: str,
-        from_repo: str | None = None,
-        to_repo: str | None = None,
-        db_path: Path | str | None = None,
-        fallback: bool = False,
-    ) -> PackageResolution | None:
-        target = mapping.get(package)
-        if target is None:
-            return None
-        return PackageResolution(
-            name=target, version="1.0", repo="nix_unstable", repo_family="nix"
-        )
-
-    def mock_resolve_batch(
-        packages: list[str],
-        from_repo: str | None = None,
-        to_repo: str | None = None,
-        db_path: Path | str | None = None,
-        fallback: bool = False,
-    ) -> dict[str, PackageResolution | None]:
-        return {pkg: mock_resolve(pkg, from_repo, to_repo) for pkg in packages}
-
-    monkeypatch.setattr("pkgmap.resolve", mock_resolve)
-    monkeypatch.setattr("pkgmap.resolve_batch", mock_resolve_batch)
-
-    resolver = PkgmapPackageResolver()
-    single = resolver.resolve(DiscoveredPackage(name="qtile", repository="arch"))
-    assert single is not None
-    assert single.name == "python3Packages.qtile"
-
-    batch, unmapped = resolver.resolve_many(
-        [
-            DiscoveredPackage(name="qtile", repository="arch"),
-            DiscoveredPackage(name="lua51-lpeg", repository="arch"),
-            DiscoveredPackage(name="python", repository="arch"),
-        ]
+def test_resolver_real_db_normalizes_qtile_to_python3_packages() -> None:
+    resolver = PkgmapPackageResolver(variant="core")
+    pkg = DiscoveredPackage(
+        name="qtile", repository="arch", reason=InstallReason.EXPLICIT
     )
+
+    resolved = resolver.resolve(pkg)
+    assert resolved is not None
+    assert resolved.name == "python3Packages.qtile"
+    assert resolved.repository == "arch"
+
+    resolved_list, unmapped = resolver.resolve_many([pkg])
+    assert len(resolved_list) == 1
+    assert resolved_list[0].name == "python3Packages.qtile"
     assert unmapped == []
-    assert [p.name for p in batch] == [
-        "python3Packages.qtile",
-        "lua51Packages.lpeg",
-        "python314",
-    ]

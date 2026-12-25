@@ -6,7 +6,6 @@ from pathlib import Path
 
 import pkgmap
 
-from nix_scribe.lib.nixpkgs_data import normalize_nix_package_set
 from nix_scribe.lib.packages.models import DiscoveredPackage, ResolvedPackage
 from nix_scribe.lib.packages.resolver import PackageResolver
 
@@ -50,15 +49,14 @@ class PkgmapPackageResolver(PackageResolver):
                 package.name,
             )
             return None
-        resolved_name = normalize_nix_package_set(match.name)
         logger.debug(
             "Resolved '%s:%s' -> 'nixpkgs:%s'",
             package.repository,
             package.name,
-            resolved_name,
+            match.name,
         )
         return ResolvedPackage(
-            name=resolved_name,
+            name=match.name,
             original=package,
             category=match.category.value if match.category is not None else None,
         )
@@ -107,7 +105,7 @@ class PkgmapPackageResolver(PackageResolver):
             if match is not None:
                 resolved.append(
                     ResolvedPackage(
-                        name=normalize_nix_package_set(match.name),
+                        name=match.name,
                         original=pkg,
                         category=match.category.value
                         if match.category is not None
