@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
 """Synchronize GitHub drift issues from nixpkgs contract metatest JSON reports.
 
-Uses PyGithub for GitHub API calls (invoked via
-`uv run --no-project --with "PyGithub>=2.5,<3"` in CI so `pyproject.toml` stays
-untouched). Maintains one labeled issue per failing module, collapses bursts
-above ``burst_threshold`` simultaneous new failures into a single batch issue,
-silently refreshes unchanged reports, and auto-closes issues when contracts pass.
+Uses PyGithub for GitHub API calls. Maintains one labeled issue per failing
+module, collapses bursts above ``burst_threshold`` simultaneous new failures
+into a single batch issue, silently refreshes unchanged reports, and
+auto-closes issues when contracts pass.
 """
 
 from __future__ import annotations
@@ -20,6 +19,8 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
+
+from github import Auth, Github, GithubException
 
 DRIFT_LABEL = "nixpkgs-drift"
 BATCH_LABEL = "drift:batch"
@@ -146,8 +147,6 @@ class PyGithubClient:
             self._gh = None
             self._repo = _repo
             return
-        from github import Auth, Github
-
         self._gh = Github(auth=Auth.Token(token))
         self._repo = self._gh.get_repo(repo)
 
@@ -158,10 +157,8 @@ class PyGithubClient:
     def ensure_label(self, name: str, color: str, description: str) -> None:
         try:
             self._repo.create_label(name=name, color=color, description=description)
-        except Exception as exc:
-            status = getattr(exc, "status", None)
-            data = str(getattr(exc, "data", ""))
-            if status == 422 and "already_exists" in data:
+        except GithubException as exc:
+            if exc.status == 422 and "already_exists" in str(exc.data):
                 return
             raise
 

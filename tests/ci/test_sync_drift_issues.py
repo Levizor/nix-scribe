@@ -4,6 +4,9 @@ import sys
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 
+import pytest
+from github import GithubException
+
 from tests.meta.test_nixpkgs_contracts import _MetaReportCollector
 
 SCRIPT_PATH = (
@@ -376,6 +379,32 @@ def test_pygithub_client_list_open_issues_filters_pull_requests() -> None:
     client.close_issue(10, "resolved")
     assert comments == ["resolved"]
     assert edits == [{"state": "closed"}]
+
+
+def test_pygithub_client_ensure_label_ignores_already_exists() -> None:
+    def raise_already_exists(**kwargs):
+        raise GithubException(
+            422,
+            {"errors": [{"code": "already_exists"}]},
+        )
+
+    def raise_server_error(**kwargs):
+        raise GithubException(500, {"message": "boom"})
+
+    client_exists = sync_mod.PyGithubClient(
+        "owner/repo",
+        "token",
+        _repo=SimpleNamespace(create_label=raise_already_exists),
+    )
+    client_exists.ensure_label("nixpkgs-drift", "d93f0b", "desc")
+
+    client_error = sync_mod.PyGithubClient(
+        "owner/repo",
+        "token",
+        _repo=SimpleNamespace(create_label=raise_server_error),
+    )
+    with pytest.raises(GithubException):
+        client_error.ensure_label("nixpkgs-drift", "d93f0b", "desc")
 
 
 def test_meta_report_collector_writes_sorted_json(tmp_path: Path) -> None:
