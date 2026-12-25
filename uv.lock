@@ -496,7 +496,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "deepmerge", specifier = ">=2.0" },
-    { name = "pkgmap-py", specifier = ">=0.5.0" },
+    { name = "pkgmap-py", specifier = ">=0.5.1" },
     { name = "typer", specifier = ">=0.20.0" },
 ]
 
@@ -529,15 +529,15 @@ wheels = [
 
 [[package]]
 name = "pkgmap-py"
-version = "0.5.0"
+version = "0.5.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "typer" },
     { name = "zstandard" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/c7/e2/1717829974fcbad71e9d246e7d2545a9b469613f53c0441a2d724e3b2fdc/pkgmap_py-0.5.0.tar.gz", hash = "sha256:afe98aabfe12ac3f268ae0af873e94174baa81275c76839be6666ad34049acd0", size = 20284, upload-time = "2026-12-25T15:54:08.282Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/6b/26/88120c7de7354d2e71d2ab5bfdf71cd81e1f8409cd30316cea495b1a1574/pkgmap_py-0.5.1.tar.gz", hash = "sha256:6e8148203457829119f2786bebc11fb5219303d01b7f0132d04c372ff4000564", size = 21127, upload-time = "2026-12-25T16:10:10.415Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/b1/f2/bf571d5270a649e8d665507195f79fface1e3c5aa29562e19f96fc2b6100/pkgmap_py-0.5.0-py3-none-any.whl", hash = "sha256:ca0619f6d5a1be3a2b46fa5f28c276790ba12576eaaa4c07a6fdd3f7d4adfa98", size = 24940, upload-time = "2026-12-25T15:54:07.286Z" },
+    { url = "https://files.pythonhosted.org/packages/42/0d/2d3e937359adf0e353535b20ea903bba6336bbe4117d88b1661d54b62053/pkgmap_py-0.5.1-py3-none-any.whl", hash = "sha256:17e49a63dda5d8b67e0533843528a7213260266ec9c4575c5779fe09c1b9ce1d", size = 25877, upload-time = "2026-12-25T16:10:09.321Z" },
 ]
 
 [[package]]
