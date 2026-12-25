@@ -2,7 +2,29 @@ import re
 from typing import Any
 
 
-def parse_kv(content: str) -> dict[str, Any]:
+def _strip_inline_comment(value: str) -> str:
+    """Strips an unquoted trailing `#` comment from a config value."""
+    in_quote: str | None = None
+    escaped = False
+    for idx, ch in enumerate(value):
+        if escaped:
+            escaped = False
+            continue
+        if ch == "\\" and in_quote is not None:
+            escaped = True
+            continue
+        if ch in ('"', "'"):
+            if in_quote is None:
+                in_quote = ch
+            elif in_quote == ch:
+                in_quote = None
+            continue
+        if ch == "#" and in_quote is None:
+            return value[:idx].strip()
+    return value.strip()
+
+
+def parse_kv(content: str, *, strip_inline_comments: bool = False) -> dict[str, Any]:
     """
     Parses a simple key-value configuration file (e.g., /etc/default/grub).
     Supports shell-style assignments: KEY=VALUE or KEY="VALUE"
@@ -19,9 +41,9 @@ def parse_kv(content: str) -> dict[str, Any]:
         if match:
             key = match.group(1)
             value = match.group(2)
-            if (value.startswith('"') and value.endswith('"')) or (
-                value.startswith("'") and value.endswith("'")
-            ):
+            if strip_inline_comments:
+                value = _strip_inline_comment(value)
+            if len(value) >= 2 and value[0] == value[-1] and value[0] in ('"', "'"):
                 value = value[1:-1]
 
             result[key] = value
