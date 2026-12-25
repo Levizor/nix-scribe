@@ -360,3 +360,20 @@ def test_resolve_propagates_category(monkeypatch: pytest.MonkeyPatch) -> None:
     by_name = {p.name: p for p in batch}
     assert by_name["roboto"].category == "font"
     assert by_name["bat"].category is None
+
+
+def test_resolver_real_db_normalizes_qtile_to_python3_packages() -> None:
+    resolver = PkgmapPackageResolver(variant="core")
+    pkg = DiscoveredPackage(
+        name="qtile", repository="arch", reason=InstallReason.EXPLICIT
+    )
+
+    resolved = resolver.resolve(pkg)
+    assert resolved is not None
+    assert resolved.name == "python3Packages.qtile"
+    assert resolved.repository == "arch"
+
+    resolved_list, unmapped = resolver.resolve_many([pkg])
+    assert len(resolved_list) == 1
+    assert resolved_list[0].name == "python3Packages.qtile"
+    assert unmapped == []

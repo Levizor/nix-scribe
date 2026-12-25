@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import re
 import time
 import urllib.request
 from pathlib import Path
@@ -13,6 +14,22 @@ from nix_scribe.lib.parsers.nix_literal import NixLiteral, parse_nix_literal
 DEFAULT_CHANNEL = "nixos-unstable"
 DEFAULT_CACHE_TTL_SECONDS = 86400
 ARTIFACT_URL_TEMPLATE = "https://channels.nixos.org/{channel}/{artifact}.json.br"
+
+NIX_PACKAGE_SET_ALIASES: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"^python3\d+Packages\."), "python3Packages."),
+    (re.compile(r"^perl5\d*Packages\."), "perlPackages."),
+    (re.compile(r"^php\d+Extensions\."), "phpExtensions."),
+    (re.compile(r"^rubyPackages_\d+_\d+\."), "rubyPackages."),
+)
+
+
+def normalize_nix_package_set(attr_path: str) -> str:
+    """Collapse versioned nixpkgs interpreter package-set prefixes to unversioned aliases."""
+    for pattern, replacement in NIX_PACKAGE_SET_ALIASES:
+        updated = pattern.sub(replacement, attr_path, count=1)
+        if updated != attr_path:
+            return updated
+    return attr_path
 
 
 def get_cache_dir(channel: str = DEFAULT_CHANNEL) -> Path:
@@ -164,6 +181,12 @@ class NixpkgsPackagesIndex:
 
     def __init__(self, packages: dict[str, Any] | set[str]) -> None:
         self._packages = set(packages)
+        # packages.json omits dontRecurseIntoAttrs aliases like python3Packages.*
+        self._normalized_aliases = {
+            normalized
+            for attr in self._packages
+            if (normalized := normalize_nix_package_set(attr)) != attr
+        }
 
     @classmethod
     def from_channel(
@@ -184,8 +207,8 @@ class NixpkgsPackagesIndex:
         return cls(set(names))
 
     def has_package(self, attr_path: str) -> bool:
-        """Checks whether a package attribute path exists in packages.json."""
-        return attr_path in self._packages
+        """Checks whether a package attribute path exists in packages.json (or via unversioned alias)."""
+        return attr_path in self._packages or attr_path in self._normalized_aliases
 
     def __len__(self) -> int:
         return len(self._packages)

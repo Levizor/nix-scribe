@@ -4,7 +4,11 @@ from typing import Any
 from nix_scribe.lib.claims import Claim, PackageClaim
 from nix_scribe.lib.introspection import discover_contracts, inspect_contract
 from nix_scribe.lib.nix_module import NixModule, option
-from nix_scribe.lib.nixpkgs_data import NixpkgsOptionsIndex, NixpkgsPackagesIndex
+from nix_scribe.lib.nixpkgs_data import (
+    NixpkgsOptionsIndex,
+    NixpkgsPackagesIndex,
+    normalize_nix_package_set,
+)
 
 
 def test_inspect_contract_flat_and_nested() -> None:
@@ -107,10 +111,45 @@ def test_nixpkgs_options_index_lookup_and_submodule_fallback() -> None:
 
 
 def test_nixpkgs_packages_index_lookup() -> None:
-    index = NixpkgsPackagesIndex({"git": {}, "kdePackages.sddm": {}})
+    index = NixpkgsPackagesIndex(
+        {
+            "git": {},
+            "kdePackages.sddm": {},
+            "python314Packages.qtile": {},
+            "perl5Packages.DBI": {},
+            "php84Extensions.redis": {},
+            "rubyPackages_3_4.rubocop": {},
+            "lua51Packages.lpeg": {},
+        }
+    )
     assert index.has_package("git") is True
     assert index.has_package("kdePackages.sddm") is True
+    assert index.has_package("python3Packages.qtile") is True
+    assert index.has_package("perlPackages.DBI") is True
+    assert index.has_package("phpExtensions.redis") is True
+    assert index.has_package("rubyPackages.rubocop") is True
+    assert index.has_package("lua51Packages.lpeg") is True
+    assert index.has_package("luaPackages.lpeg") is False
+    assert index.has_package("python313Packages.qtile") is False
     assert index.has_package("missing-pkg") is False
+
+
+def test_normalize_nix_package_set() -> None:
+    assert (
+        normalize_nix_package_set("python313Packages.qtile") == "python3Packages.qtile"
+    )
+    assert (
+        normalize_nix_package_set("python314Packages.qtile") == "python3Packages.qtile"
+    )
+    assert normalize_nix_package_set("perl538Packages.DBI") == "perlPackages.DBI"
+    assert normalize_nix_package_set("perl5Packages.DBI") == "perlPackages.DBI"
+    assert normalize_nix_package_set("php84Extensions.redis") == "phpExtensions.redis"
+    assert (
+        normalize_nix_package_set("rubyPackages_3_4.rubocop") == "rubyPackages.rubocop"
+    )
+
+    for unchanged in ("python314", "lua51Packages.lpeg", "qt6.qtbase", "git"):
+        assert normalize_nix_package_set(unchanged) == unchanged
 
 
 def test_inspect_contract_ignores_non_string_resource_claims() -> None:
