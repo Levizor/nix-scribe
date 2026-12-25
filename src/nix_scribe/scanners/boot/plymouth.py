@@ -6,13 +6,13 @@ comments on `enable` because NixOS requires a matching package in `themePackages
 """
 
 import logging
-import math
 from pathlib import Path
 
 from nix_scribe.export import escape_nix_string, nix_annotated
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.ini import parse_ini
 from nix_scribe.lib.parsers.parser import ConfigReader
+from nix_scribe.lib.parsers.scalars import parse_number
 from nix_scribe.lib.registry import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.boot.plymouth import Plymouth
 
@@ -40,22 +40,6 @@ ALTERNATIVES_PATHS = [
 DEFAULT_THEME = "bgrt"
 DEFAULT_SHOW_DELAY = 0
 DEFAULT_DEVICE_TIMEOUT = "8"
-
-
-def _parse_show_delay(raw: str) -> int | float | None:
-    text = raw.strip()
-    if not text:
-        return None
-    try:
-        val: int | float = int(text)
-    except ValueError:
-        try:
-            val = float(text)
-        except ValueError:
-            return None
-    if not math.isfinite(val) or val < 0:
-        return None
-    return val
 
 
 def _detect_alternatives_theme(context: SystemContext) -> str | None:
@@ -115,7 +99,7 @@ def scan(context: SystemContext) -> Plymouth | None:
         )
 
     if "ShowDelay" in daemon:
-        delay = _parse_show_delay(daemon["ShowDelay"])
+        delay = parse_number(daemon["ShowDelay"], minimum=0)
         if delay is None:
             logger.warning("Ignoring invalid ShowDelay value: %r", daemon["ShowDelay"])
         elif delay != DEFAULT_SHOW_DELAY:

@@ -6,12 +6,12 @@ and guards the NixOS `allowRiskyCriticalPowerAction` assertion.
 """
 
 import logging
-import math
 from typing import Any
 
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.ini import parse_bool, parse_ini
 from nix_scribe.lib.parsers.parser import ConfigReader
+from nix_scribe.lib.parsers.scalars import parse_number
 from nix_scribe.lib.registry import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.services.upower import Upower
 
@@ -47,22 +47,21 @@ RISKY_CRITICAL_POWER_ACTIONS = frozenset({"Suspend", "Ignore"})
 
 
 def _parse_uint(key: str, value: Any) -> int | None:
-    if isinstance(value, bool):
+    parsed = parse_number(value, minimum=0)
+    if parsed is None:
         return None
-    if isinstance(value, int):
-        return value if value >= 0 else None
-    if isinstance(value, float) and math.isfinite(value) and value >= 0:
-        if value.is_integer():
-            return int(value)
-        rounded = round(value)
-        logger.warning(
-            "Rounding fractional UPower value %s=%r to %d for NixOS unsigned integer option",
-            key,
-            value,
-            rounded,
-        )
-        return rounded
-    return None
+    if isinstance(parsed, int):
+        return parsed
+    if parsed.is_integer():
+        return int(parsed)
+    rounded = round(parsed)
+    logger.warning(
+        "Rounding fractional UPower value %s=%r to %d for NixOS unsigned integer option",
+        key,
+        value,
+        rounded,
+    )
+    return rounded
 
 
 @upower.scanner()

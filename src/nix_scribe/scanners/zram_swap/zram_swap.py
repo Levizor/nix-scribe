@@ -12,6 +12,7 @@ from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.ini import parse_ini
 from nix_scribe.lib.parsers.kv import parse_kv
 from nix_scribe.lib.parsers.parser import ConfigReader
+from nix_scribe.lib.parsers.scalars import parse_int
 from nix_scribe.lib.parsers.zram import parse_zram_size
 from nix_scribe.lib.registry import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.zram_swap.zram_swap import ZramSwap
@@ -49,14 +50,9 @@ def _is_swap_section(section: dict[str, str]) -> bool:
 
 
 def _parse_positive_int(raw: str, key: str) -> int | None:
-    try:
-        value = int(raw.strip())
-    except ValueError:
-        logger.warning("Ignoring invalid integer for %s: %r", key, raw)
-        return None
-    if value <= 0:
-        logger.warning("Ignoring non-positive integer for %s: %r", key, raw)
-        return None
+    value = parse_int(raw, minimum=1)
+    if value is None:
+        logger.warning("Ignoring invalid or non-positive integer for %s: %r", key, raw)
     return value
 
 
