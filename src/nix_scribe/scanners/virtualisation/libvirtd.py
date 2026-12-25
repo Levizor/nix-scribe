@@ -7,10 +7,12 @@ settings from `libvirt-guests`, `qemu.conf`, `network.conf`, `bridge.conf`,
 of `libvirtd.conf` / `qemu.conf` because NixOS manages auth and namespaces.
 """
 
+from functools import partial
+
 from nix_scribe.export.expr import nix_raw, nix_with_expr
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.kv import parse_kv
-from nix_scribe.lib.parsers.libvirt import parse_libvirt_conf, parse_qemu_bridge_conf
+from nix_scribe.lib.parsers.libvirt import parse_qemu_bridge_conf
 from nix_scribe.lib.parsers.nsswitch import parse_nsswitch
 from nix_scribe.lib.parsers.parser import ConfigReader
 from nix_scribe.lib.registry import Scanner, ScannerPhase
@@ -98,7 +100,9 @@ def scan(context: SystemContext) -> Libvirtd | None:
         if allowed:
             mod.allowedBridges = allowed
 
-    libvirt_reader = ConfigReader(context, parse_libvirt_conf, normalize=False)
+    libvirt_reader = ConfigReader(
+        context, partial(parse_kv, strip_inline_comments=True), normalize=False
+    )
 
     if context.is_file(NETWORK_CONF_PATH):
         network_conf = libvirt_reader.read_config(NETWORK_CONF_PATH)

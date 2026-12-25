@@ -40,3 +40,26 @@ def test_parse_space_kv():
     assert res["timeout"] == "10"
     assert res["console-mode"] == "max"
     assert res["editor"] == "no"
+
+
+def test_parse_kv_strip_inline_comments():
+    content = """\
+# Master configuration
+user = "libvirt-qemu" # ubuntu default
+group = 'kvm'
+firewall_backend = "nftables"
+#commented_out = "ignored"
+max_files = 32768 # trailing comment
+description = "vm #1"
+"""
+    assert parse_kv(content, strip_inline_comments=True) == {
+        "user": "libvirt-qemu",
+        "group": "kvm",
+        "firewall_backend": "nftables",
+        "max_files": "32768",
+        "description": "vm #1",
+    }
+
+
+def test_parse_kv_preserves_inline_hash_by_default():
+    assert parse_kv("color = #ff00aa\n") == {"color": "#ff00aa"}
