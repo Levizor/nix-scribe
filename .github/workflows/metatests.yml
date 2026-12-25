@@ -85,7 +85,9 @@ jobs:
         run: |
           uv run python .github/scripts/sync_drift_issues.py \
             --report meta-report.json \
-            --run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+            --run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
+            --repo-url "${{ github.server_url }}/${{ github.repository }}" \
+            --ref "${{ github.ref_name }}"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}

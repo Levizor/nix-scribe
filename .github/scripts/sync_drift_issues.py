@@ -28,17 +28,17 @@ KIND_LABELS: dict[str, tuple[str, str, str]] = {
     "options": (
         "drift:options",
         "fbca04",
-        "Contract declares NixOS options missing in upstream nixpkgs",
+        "Module declares NixOS options missing in upstream nixpkgs",
     ),
     "packages": (
         "drift:packages",
         "c5def5",
-        "Contract claims nixpkgs packages missing in upstream nixpkgs",
+        "Module claims nixpkgs packages missing in upstream nixpkgs",
     ),
     "defaults": (
         "drift:defaults",
         "e99695",
-        "Contract nix_default values differ from upstream nixpkgs",
+        "Module nix_default values differ from upstream nixpkgs",
     ),
 }
 LABEL_SPECS: dict[str, tuple[str, str]] = {
@@ -48,7 +48,7 @@ LABEL_SPECS: dict[str, tuple[str, str]] = {
     ),
     BATCH_LABEL: (
         "5319e7",
-        "Grouped batch of multiple simultaneous nixpkgs contract failures",
+        "Grouped batch of multiple simultaneous nixpkgs module failures",
     ),
     **{name: (color, desc) for name, color, desc in KIND_LABELS.values()},
 }
@@ -277,20 +277,29 @@ def _render_failure_sections(failure: ContractFailure) -> list[str]:
     return lines
 
 
+def _format_source_link(source_file: str, *, repo_url: str, ref: str) -> str:
+    if repo_url and "/" in source_file and not source_file.startswith("/"):
+        return f"[`{source_file}`]({repo_url.rstrip('/')}/blob/{ref}/{source_file})"
+    return f"`{source_file}`"
+
+
 def render_module_body(
     failure: ContractFailure,
     *,
     channel: str,
     run_url: str,
     today: str,
+    repo_url: str = "",
+    ref: str = "main",
 ) -> str:
     fp = failure.fingerprint()
     lines = [
-        f"Contract validation failed for `{failure.contract_id}` (`{failure.class_name}`) against `{channel}`.",
+        f"Module validation failed for `{failure.contract_id}` (`{failure.class_name}`) against `{channel}`.",
         "",
     ]
     if failure.source_file:
-        lines.append(f"- **Contract:** `{failure.source_file}`")
+        source = _format_source_link(failure.source_file, repo_url=repo_url, ref=ref)
+        lines.append(f"- **Module:** {source}")
     lines.extend(
         [
             f"- **Channel:** `{channel}`",
@@ -318,6 +327,8 @@ def render_batch_body(
     run_url: str,
     today: str,
     burst_threshold: int,
+    repo_url: str = "",
+    ref: str = "main",
 ) -> str:
     sorted_ids = sorted(dict.fromkeys(batch_ids))
     still_failing = [failed_by_id[cid] for cid in sorted_ids if cid in failed_by_id]
@@ -325,7 +336,7 @@ def render_batch_body(
 
     lines = [
         (
-            f"Burst guard tripped (`> {burst_threshold}` simultaneous new contract failures) "
+            f"Burst guard tripped (`> {burst_threshold}` simultaneous new module failures) "
             f"against `{channel}`. Grouped into a single issue to avoid tracker churn."
         ),
         "",
@@ -333,7 +344,7 @@ def render_batch_body(
         f"- **Run:** {run_url}",
         f"- **Last seen:** {today}",
         "",
-        "### Contracts",
+        "### Modules",
     ]
     for cid in sorted_ids:
         if cid in passed_ids:
@@ -348,7 +359,10 @@ def render_batch_body(
         for failure in still_failing:
             lines.append(f"#### `{failure.contract_id}` (`{failure.class_name}`)")
             if failure.source_file:
-                lines.append(f"Contract: `{failure.source_file}`")
+                source = _format_source_link(
+                    failure.source_file, repo_url=repo_url, ref=ref
+                )
+                lines.append(f"Module: {source}")
             if failure.missing_options:
                 opts = ", ".join(f"`{opt}`" for opt in failure.missing_options)
                 lines.append(f"- Missing options: {opts}")
@@ -388,6 +402,8 @@ def sync_drift_issues(
     run_url: str,
     today: str | None = None,
     burst_threshold: int = 5,
+    repo_url: str = "",
+    ref: str = "main",
 ) -> SyncSummary:
     """Reconcile open drift issues with the latest metatest report."""
     summary = SyncSummary()
@@ -418,7 +434,7 @@ def sync_drift_issues(
         if contract_id in passed_ids:
             client.close_issue(
                 issue.number,
-                f"Contract `{contract_id}` passed in the latest metatest run: {run_url}",
+                f"Module `{contract_id}` passed in the latest metatest run: {run_url}",
             )
             summary.closed.append(issue.number)
             continue
@@ -430,7 +446,12 @@ def sync_drift_issues(
         new_managed = [DRIFT_LABEL, *failure.kind_labels()]
         new_labels = merged_labels(issue.labels, new_managed)
         new_body = render_module_body(
-            failure, channel=report.channel, run_url=run_url, today=day
+            failure,
+            channel=report.channel,
+            run_url=run_url,
+            today=day,
+            repo_url=repo_url,
+            ref=ref,
         )
         old_fp = extract_fingerprint(issue.body)
         new_fp = failure.fingerprint()
@@ -458,7 +479,7 @@ def sync_drift_issues(
         if all(cid in passed_ids for cid in batch_ids):
             client.close_issue(
                 issue.number,
-                f"All {len(batch_ids)} contracts in this batch passed in run: {run_url}",
+                f"All {len(batch_ids)} modules in this batch passed in run: {run_url}",
             )
             summary.closed.append(issue.number)
             continue
@@ -477,6 +498,8 @@ def sync_drift_issues(
             run_url=run_url,
             today=day,
             burst_threshold=burst_threshold,
+            repo_url=repo_url,
+            ref=ref,
         )
         old_fp = extract_fingerprint(issue.body)
         new_fp = _batch_fingerprint(still_failing)
@@ -513,9 +536,14 @@ def sync_drift_issues(
             labels = [DRIFT_LABEL, *failure.kind_labels()]
             _ensure_labels(client, labels, ensured_labels)
             body = render_module_body(
-                failure, channel=report.channel, run_url=run_url, today=day
+                failure,
+                channel=report.channel,
+                run_url=run_url,
+                today=day,
+                repo_url=repo_url,
+                ref=ref,
             )
-            title = f"drift({failure.contract_id}): nixpkgs contract validation failed"
+            title = f"drift({failure.contract_id}): nixpkgs module validation failed"
             client.create_issue(title, body, labels)
             summary.created.append(failure.contract_id)
     else:
@@ -533,8 +561,10 @@ def sync_drift_issues(
             run_url=run_url,
             today=day,
             burst_threshold=burst_threshold,
+            repo_url=repo_url,
+            ref=ref,
         )
-        title = f"drift(batch): {len(untracked)} nixpkgs contracts failed ({day})"
+        title = f"drift(batch): {len(untracked)} nixpkgs modules failed ({day})"
         client.create_issue(title, body, labels)
         summary.created_batch = len(untracked)
 
@@ -547,6 +577,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--run-url", required=True)
     parser.add_argument("--burst-threshold", type=int, default=5)
     parser.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY", ""))
+    parser.add_argument("--repo-url", default="")
+    parser.add_argument(
+        "--ref", default=os.environ.get("GITHUB_REF_NAME", "main") or "main"
+    )
     parser.add_argument("--token", default=os.environ.get("GITHUB_TOKEN", ""))
     args = parser.parse_args(argv)
 
@@ -565,6 +599,9 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 1
 
+    server_url = os.environ.get("GITHUB_SERVER_URL", "https://github.com").rstrip("/")
+    repo_url = args.repo_url or f"{server_url}/{args.repo}"
+
     client = PyGithubClient(args.repo, args.token)
     try:
         summary = sync_drift_issues(
@@ -572,6 +609,8 @@ def main(argv: list[str] | None = None) -> int:
             client,
             run_url=args.run_url,
             burst_threshold=args.burst_threshold,
+            repo_url=repo_url,
+            ref=args.ref,
         )
     finally:
         client.close()

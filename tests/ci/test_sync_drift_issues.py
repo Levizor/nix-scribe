@@ -132,7 +132,11 @@ def test_creates_per_module_issue_with_exact_kind_labels() -> None:
     )
     client = FakeGitHubClient()
     summary = sync_mod.sync_drift_issues(
-        report, client, run_url="https://example.invalid/run/1", today="2026-12-25"
+        report,
+        client,
+        run_url="https://example.invalid/run/1",
+        repo_url="https://github.com/Levizor/nix-scribe",
+        today="2026-12-25",
     )
     assert summary.created == [
         "programs.foo",
@@ -147,10 +151,16 @@ def test_creates_per_module_issue_with_exact_kind_labels() -> None:
         "drift:options",
         "drift:defaults",
     }
+    assert foo_call["title"] == "drift(programs.foo): nixpkgs module validation failed"
     assert "<!-- meta-contract: programs.foo -->" in foo_call["body"]
 
     qtile_call = client.created_calls[1]
     assert set(qtile_call["labels"]) == {"nixpkgs-drift", "drift:packages"}
+    assert (
+        "- **Module:** [`src/nix_scribe/modules/nixos/services/xserver/windowManager/qtile.py`]"
+        "(https://github.com/Levizor/nix-scribe/blob/main/src/nix_scribe/modules/nixos/services/xserver/windowManager/qtile.py)"
+        in qtile_call["body"]
+    )
     assert (
         "<!-- meta-contract: services.xserver.windowManager.qtile -->"
         in qtile_call["body"]
@@ -269,6 +279,7 @@ def test_burst_guard_creates_single_batch_issue_for_new_failures_only() -> None:
         ),
         client,
         run_url="https://example.invalid/run/2",
+        repo_url="https://github.com/Levizor/nix-scribe",
         today="2026-12-26",
         burst_threshold=5,
     )
@@ -277,7 +288,12 @@ def test_burst_guard_creates_single_batch_issue_for_new_failures_only() -> None:
     assert len(client.issues) == 2
 
     batch = client.issues[1]
-    assert batch.title == "drift(batch): 6 nixpkgs contracts failed (2026-12-26)"
+    assert batch.title == "drift(batch): 6 nixpkgs modules failed (2026-12-26)"
+    assert (
+        "Module: [`src/nix_scribe/modules/nixos/programs/opt0.py`]"
+        "(https://github.com/Levizor/nix-scribe/blob/main/src/nix_scribe/modules/nixos/programs/opt0.py)"
+        in batch.body
+    )
     assert set(batch.labels) == {
         "nixpkgs-drift",
         "drift:batch",
@@ -405,6 +421,33 @@ def test_pygithub_client_ensure_label_ignores_already_exists() -> None:
     )
     with pytest.raises(GithubException):
         client_error.ensure_label("nixpkgs-drift", "d93f0b", "desc")
+
+
+def test_format_source_link_falls_back_to_plain_backticks() -> None:
+    assert (
+        sync_mod._format_source_link(
+            "src/nix_scribe/modules/nixos/programs/foo.py",
+            repo_url="",
+            ref="main",
+        )
+        == "`src/nix_scribe/modules/nixos/programs/foo.py`"
+    )
+    assert (
+        sync_mod._format_source_link(
+            "nix_scribe.modules.nixos.programs.foo",
+            repo_url="https://github.com/Levizor/nix-scribe",
+            ref="main",
+        )
+        == "`nix_scribe.modules.nixos.programs.foo`"
+    )
+    assert (
+        sync_mod._format_source_link(
+            "/abs/path/foo.py",
+            repo_url="https://github.com/Levizor/nix-scribe",
+            ref="main",
+        )
+        == "`/abs/path/foo.py`"
+    )
 
 
 def test_meta_report_collector_writes_sorted_json(tmp_path: Path) -> None:
