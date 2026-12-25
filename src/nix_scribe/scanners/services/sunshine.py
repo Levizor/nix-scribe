@@ -2,8 +2,8 @@
 
 Checks both the current upstream user unit (`app-dev.lizardbyte.app.Sunshine.service`)
 and legacy/alias `sunshine.service`, plus the `sunshine` executable on standard target
-binary paths. Emits `autoStart = false` when Sunshine is installed without a globally
-enabled user unit. Omits `PortClaim` entries because upstream `services.sunshine.openFirewall`
+binary paths. Assigns `autoStart` unconditionally from unit enablement and relies on
+`nix_default=True` plus the post-scan `--defaults` filter. Omits `PortClaim` entries because upstream `services.sunshine.openFirewall`
 defaults to `false`; per-user `settings`/`applications` under `~/.config/sunshine/` and
 `capSysAdmin` file capabilities are not scanned here.
 """
@@ -35,6 +35,5 @@ def scan(context: SystemContext) -> Sunshine | None:
         return None
 
     mod = Sunshine(enable=True)
-    if not enabled:
-        mod.autoStart = False
+    mod.autoStart = enabled
     return mod

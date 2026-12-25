@@ -42,12 +42,12 @@ def test_sunshine_scanner_enabled_upstream_user_unit(tmp_path: Path) -> None:
 
     assert mod is not None
     assert mod.enable is True
-    assert mod.autoStart is None
+    assert mod.autoStart is True
     assert mod.resolve_claims() == {"sunshine"}
 
     cfg = emit_config(mod, source="services.sunshine", prefix=mod.prefix)
     assert cfg.get(("services", "sunshine", "enable")).value is True
-    assert cfg.get(("services", "sunshine", "autoStart")) is None
+    assert cfg.get(("services", "sunshine", "autoStart")).value is True
 
 
 def test_sunshine_scanner_enabled_legacy_user_unit(tmp_path: Path) -> None:
@@ -57,7 +57,7 @@ def test_sunshine_scanner_enabled_legacy_user_unit(tmp_path: Path) -> None:
 
     assert mod is not None
     assert mod.enable is True
-    assert mod.autoStart is None
+    assert mod.autoStart is True
 
 
 def test_sunshine_scanner_installed_binary_only(tmp_path: Path) -> None:
