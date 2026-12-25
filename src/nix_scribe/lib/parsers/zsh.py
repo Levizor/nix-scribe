@@ -14,6 +14,7 @@ _SCALAR_ASSIGN_RE = re.compile(
     r"^(?:export\s+)?(HISTSIZE|SAVEHIST|HISTFILE|ZSH_THEME)=(?:(['\"])(.*?)\2|([^\s;#]+))"
 )
 _PLUGINS_START_RE = re.compile(r"^(?:export\s+)?plugins=\((.*)$")
+_SETOPT_RE = re.compile(r"^setopt(?:\s+--)?\s+(.*)$")
 _COMPINIT_RE = re.compile(r"\bcompinit\b")
 _BASHCOMPINIT_RE = re.compile(r"\bbashcompinit\b")
 
@@ -24,6 +25,7 @@ class ZshRcConfig:
 
     aliases: dict[str, str] = field(default_factory=dict)
     sourced_paths: list[str] = field(default_factory=list)
+    set_options: list[str] = field(default_factory=list)
     hist_size: int | None = None
     save_hist: int | None = None
     hist_file: str | None = None
@@ -84,6 +86,16 @@ def parse_zsh_rc(content: str) -> ZshRcConfig:
             path = _extract_value(quoted_path, unquoted_path)
             if path:
                 cfg.sourced_paths.append(path)
+            continue
+
+        setopt_match = _SETOPT_RE.match(line)
+        if setopt_match:
+            for token in _strip_comment(setopt_match.group(1)).split():
+                if token.startswith("-"):
+                    continue
+                normalized = token.strip("'\"").upper()
+                if normalized and normalized not in cfg.set_options:
+                    cfg.set_options.append(normalized)
             continue
 
         assign_match = _SCALAR_ASSIGN_RE.match(line)

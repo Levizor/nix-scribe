@@ -24,6 +24,10 @@ class Zsh(NixModule, prefix="programs.zsh", claims={"zsh"}):
     histFile: str = option(nix_default="$HOME/.zsh_history")
     enableCompletion: bool = option(nix_default=True)
     enableBashCompletion: bool = option(nix_default=False)
+    setOptions: list[str] = option(
+        nix_default=["HIST_IGNORE_DUPS", "SHARE_HISTORY", "HIST_FCNTL_LOCK"]
+    )
+    vteIntegration: bool = option(nix_default=False)
     autosuggestions: ZshAutosuggestions = option()
     syntaxHighlighting: ZshSyntaxHighlighting = option()
     ohMyZsh: ZshOhMyZsh = option()

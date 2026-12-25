@@ -31,9 +31,11 @@ def test_zsh_scanner_minimal(tmp_path: Path) -> None:
     assert mod.enable is True
     assert mod.resolve_claims() == {"zsh"}
     assert mod.shellAliases == {}
+    assert mod.setOptions == []
     assert mod.histSize is None
     assert mod.histFile is None
     assert mod.enableBashCompletion is None
+    assert mod.vteIntegration is None
     assert mod.autosuggestions is None
     assert mod.syntaxHighlighting is None
     assert mod.ohMyZsh is None
@@ -51,10 +53,12 @@ def test_zsh_scanner_arch_and_plugins(tmp_path: Path) -> None:
 # Arch-like zshrc
 alias ll='ls -la'
 alias gs="git status"
+setopt autocd extended_glob
 HISTSIZE=50000
 HISTFILE="$XDG_STATE_HOME/zsh/history"
 autoload -Uz compinit && compinit
 autoload -Uz bashcompinit && bashcompinit
+source /etc/profile.d/vte.sh
 source /usr/share/zsh/plugins/zsh-autosuggestions/zsh-autosuggestions.zsh
 source /usr/share/zsh/plugins/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
 """,
@@ -64,9 +68,11 @@ source /usr/share/zsh/plugins/zsh-syntax-highlighting/zsh-syntax-highlighting.zs
     mod = zsh.scan(SystemContext(tmp_path))
     assert mod is not None
     assert mod.shellAliases == {"ll": "ls -la", "gs": "git status"}
+    assert mod.setOptions == ["AUTOCD", "EXTENDED_GLOB"]
     assert mod.histSize == 50000
     assert mod.histFile == "$XDG_STATE_HOME/zsh/history"
     assert mod.enableBashCompletion is True
+    assert mod.vteIntegration is True
     assert mod.autosuggestions is not None and mod.autosuggestions.enable is True
     assert mod.syntaxHighlighting is not None and mod.syntaxHighlighting.enable is True
     assert mod.ohMyZsh is None
@@ -78,11 +84,16 @@ source /usr/share/zsh/plugins/zsh-syntax-highlighting/zsh-syntax-highlighting.zs
 
     cfg = emit_config(mod, source="programs.zsh", prefix=mod.prefix)
     assert cfg.get(("programs", "zsh", "histSize")).value == 50000
+    assert cfg.get(("programs", "zsh", "setOptions")).value == [
+        "AUTOCD",
+        "EXTENDED_GLOB",
+    ]
+    assert cfg.get(("programs", "zsh", "vteIntegration")).value is True
     assert cfg.get(("programs", "zsh", "autosuggestions", "enable")).value is True
     assert cfg.get(("programs", "zsh", "syntaxHighlighting", "enable")).value is True
 
 
-def test_zsh_scanner_fedora_path_and_default_history_omitted(tmp_path: Path) -> None:
+def test_zsh_scanner_fedora_path_and_unconditional_history(tmp_path: Path) -> None:
     _install_zsh(tmp_path)
     etc = tmp_path / "etc"
     etc.mkdir(parents=True)
@@ -91,6 +102,7 @@ def test_zsh_scanner_fedora_path_and_default_history_omitted(tmp_path: Path) -> 
 alias vi=vim
 HISTSIZE=2000
 HISTFILE="~/.zsh_history"
+source /etc/profile.d/vte-2.91.sh
 """,
         encoding="utf-8",
     )
@@ -98,8 +110,9 @@ HISTFILE="~/.zsh_history"
     mod = zsh.scan(SystemContext(tmp_path))
     assert mod is not None
     assert mod.shellAliases == {"vi": "vim"}
-    assert mod.histSize is None
-    assert mod.histFile is None
+    assert mod.histSize == 2000
+    assert mod.histFile == "~/.zsh_history"
+    assert mod.vteIntegration is True
 
 
 def test_zsh_scanner_autosuggestions_installed_plugin_only(tmp_path: Path) -> None:
@@ -164,9 +177,11 @@ def test_zsh_evaluates_against_nixos(
     (etc_zsh / "zshrc").write_text(
         """\
 alias ll='ls -la'
+setopt autocd extended_glob
 HISTSIZE=50000
 HISTFILE="$XDG_STATE_HOME/zsh/history"
 autoload -Uz bashcompinit && bashcompinit
+source /etc/profile.d/vte.sh
 ZSH_THEME="robbyrussell"
 plugins=(git docker)
 source /usr/share/oh-my-zsh/oh-my-zsh.sh

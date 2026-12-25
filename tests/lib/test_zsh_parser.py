@@ -86,3 +86,20 @@ def test_parse_oh_my_zsh_single_line_plugins():
     content = "plugins=(git sudo z)\n"
     parsed = parse_zsh_rc(content)
     assert parsed.oh_my_zsh_plugins == ["git", "sudo", "z"]
+
+
+def test_parse_setopt_normalized_and_deduplicated():
+    content = """\
+# setopt ignored_opt
+setopt autocd extended_glob # navigation
+setopt -- HIST_IGNORE_DUPS autocd
+setopt -o share_history
+unsetopt beep
+"""
+    parsed = parse_zsh_rc(content)
+    assert parsed.set_options == [
+        "AUTOCD",
+        "EXTENDED_GLOB",
+        "HIST_IGNORE_DUPS",
+        "SHARE_HISTORY",
+    ]
