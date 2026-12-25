@@ -25,7 +25,7 @@ This document defines the core patterns and standards for `nix-scribe`. Adhere t
 - **Concise Scanners & Parser Separation**:
     - Always check `src/nix_scribe/lib/` and `src/nix_scribe/lib/parsers/` before writing new helpers (including `lib/parsers/scalars.py` for `parse_int`, `parse_number`, and `parse_bool`).
     - Keep all string, token, flag, bool, and format parsing in `src/nix_scribe/lib/parsers/` — scanners should only read via `ConfigReader`/`SystemContext` and map parsed data to `NixModule` fields.
-    - Aim to keep scanner files short and readable (under ~150 lines where practical); skip low-value exotic options and fragile raw-config text splicing.
+    - Aim to keep scanner files short and readable (under ~150 lines where practical) by delegating parsing to `lib/parsers/` — never skip straightforward, filesystem-detectable NixOS options (plugins, OEM drivers, WSI layers, structured config keys) just to keep a contract or scanner shorter; only omit NixOS-only plumbing or options with no reliable system-level source.
 - **Deep Merging**: `ConfigReader` handles dictionary merging internally via `always_merger`. Modules must never import `deepmerge` or perform manual merges.
 - **Directory Detection**: Use `os.path.isdir()` in `ConfigReader` to maintain compatibility with `unittest.mock` and ensure reliable directory detection in real systems.
 
@@ -42,8 +42,8 @@ This document defines the core patterns and standards for `nix-scribe`. Adhere t
   - Do not create NixOS-specific attributes for target system settings (e.g. `timeout` in `loader.conf` maps to `boot.loader.timeout`, NOT `boot.loader.systemd-boot.configurationLimit`).
   - Auto-detected settings (like Windows on the same ESP) should not generate redundant config.
 - **Default-Values Policy**:
-  1. Declare static upstream NixOS defaults on the `NixModule` contract via `option(..., nix_default=...)` (scaffolded by `nix-scribe-gen`, validated by `pytest -m meta`) instead of duplicating `DEFAULT_*` constants in scanners; `--defaults keep-enable|strip|comment|keep` filters matching defaults post-scan.
-  2. Emit `enable = false` only when NixOS defaults to `true` and the source system explicitly disabled it.
+  1. Always assign the actual observed value on the `NixModule` unconditionally (e.g. `mod.autoStart = enabled`, `mod.histSize = hist_size`). Never write manual default-avoidance guards in scanners (e.g. `if not enabled: mod.autoStart = False` or `if hist_size != 2000:`), because an upstream NixOS default flip will silently break the scanner. Declare static upstream NixOS defaults on the `NixModule` contract via `option(..., nix_default=...)` (scaffolded by `nix-scribe-gen`, validated by `pytest -m meta`) and let the post-scan `--defaults keep-enable|strip|comment|keep` filter strip matching defaults.
+  2. Emit top-level `enable = false` only when NixOS defaults `enable = true` and the source system explicitly disabled or masked it.
   3. Do not try to deduplicate indirect NixOS `mkDefault` chains across unrelated scanners.
 
 ## Testing Standards
