@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Synchronize GitHub drift issues from nixpkgs contract metatest JSON reports.
 
-Uses only the Python standard library so CI can run it without installing extra
-dependencies. Maintains one labeled issue per failing module, collapses bursts
+Uses PyGithub for GitHub API calls (invoked via
+`uv run --no-project --with "PyGithub>=2.5,<3"` in CI so `pyproject.toml` stays
+untouched). Maintains one labeled issue per failing module, collapses bursts
 above ``burst_threshold`` simultaneous new failures into a single batch issue,
 silently refreshes unchanged reports, and auto-closes issues when contracts pass.
 """
@@ -16,12 +17,9 @@ import json
 import os
 import re
 import sys
-import urllib.error
-import urllib.parse
-import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Protocol
 
 DRIFT_LABEL = "nixpkgs-drift"
 BATCH_LABEL = "drift:batch"
@@ -140,118 +138,67 @@ class GitHubClient(Protocol):
     def close_issue(self, number: int, comment: str) -> None: ...
 
 
-class RestGitHubClient:
-    """Minimal GitHub REST API v3 client using urllib."""
+class PyGithubClient:
+    """GitHub client backed by PyGithub."""
 
-    def __init__(
-        self,
-        repo: str,
-        token: str,
-        *,
-        api_base: str = "https://api.github.com",
-    ) -> None:
-        self.repo = repo
-        self.token = token
-        self.api_base = api_base.rstrip("/")
+    def __init__(self, repo: str, token: str, *, _repo: object | None = None) -> None:
+        if _repo is not None:
+            self._gh = None
+            self._repo = _repo
+            return
+        from github import Auth, Github
 
-    def _request(
-        self,
-        method: str,
-        path: str,
-        payload: dict[str, Any] | None = None,
-    ) -> Any:
-        url = f"{self.api_base}{path}"
-        data = json.dumps(payload).encode("utf-8") if payload is not None else None
-        headers = {
-            "Accept": "application/vnd.github+json",
-            "Authorization": f"Bearer {self.token}",
-            "X-GitHub-Api-Version": "2022-11-28",
-            "User-Agent": "nix-scribe-drift-sync",
-        }
-        if data is not None:
-            headers["Content-Type"] = "application/json"
+        self._gh = Github(auth=Auth.Token(token))
+        self._repo = self._gh.get_repo(repo)
 
-        req = urllib.request.Request(url, data=data, headers=headers, method=method)
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            raw = resp.read().decode("utf-8")
-            return json.loads(raw) if raw else None
+    def close(self) -> None:
+        if self._gh is not None:
+            self._gh.close()
 
     def ensure_label(self, name: str, color: str, description: str) -> None:
         try:
-            self._request(
-                "POST",
-                f"/repos/{self.repo}/labels",
-                {"name": name, "color": color, "description": description},
-            )
-        except urllib.error.HTTPError as exc:
-            if exc.code != 422:
-                raise
-            body = exc.read().decode("utf-8", errors="replace")
-            if "already_exists" not in body:
-                raise
+            self._repo.create_label(name=name, color=color, description=description)
+        except Exception as exc:
+            status = getattr(exc, "status", None)
+            data = str(getattr(exc, "data", ""))
+            if status == 422 and "already_exists" in data:
+                return
+            raise
 
     def list_open_issues(self, label: str) -> list[GitHubIssue]:
         issues: list[GitHubIssue] = []
-        encoded_label = urllib.parse.quote(label, safe="")
-        page = 1
-        while True:
-            path = (
-                f"/repos/{self.repo}/issues"
-                f"?state=open&labels={encoded_label}&per_page=100&page={page}"
-            )
-            items = self._request("GET", path)
-            if not isinstance(items, list):
-                break
-            for item in items:
-                if "pull_request" in item:
-                    continue
-                issues.append(
-                    GitHubIssue(
-                        number=int(item["number"]),
-                        title=str(item.get("title", "")),
-                        body=str(item.get("body") or ""),
-                        labels=[str(lbl["name"]) for lbl in item.get("labels", [])],
-                    )
+        for item in self._repo.get_issues(state="open", labels=[label]):
+            if item.pull_request is not None:
+                continue
+            issues.append(
+                GitHubIssue(
+                    number=int(item.number),
+                    title=str(item.title or ""),
+                    body=str(item.body or ""),
+                    labels=[str(lbl.name) for lbl in item.labels],
                 )
-            if len(items) < 100:
-                break
-            page += 1
+            )
         return issues
 
     def create_issue(self, title: str, body: str, labels: list[str]) -> GitHubIssue:
-        item = self._request(
-            "POST",
-            f"/repos/{self.repo}/issues",
-            {"title": title, "body": body, "labels": labels},
-        )
+        item = self._repo.create_issue(title=title, body=body, labels=labels)
         return GitHubIssue(
-            number=int(item["number"]),
-            title=str(item.get("title", title)),
-            body=str(item.get("body") or body),
-            labels=[str(lbl["name"]) for lbl in item.get("labels", [])],
+            number=int(item.number),
+            title=str(item.title or title),
+            body=str(item.body or body),
+            labels=[str(lbl.name) for lbl in item.labels],
         )
 
     def update_issue(self, number: int, *, body: str, labels: list[str]) -> None:
-        self._request(
-            "PATCH",
-            f"/repos/{self.repo}/issues/{number}",
-            {"body": body, "labels": labels},
-        )
+        self._repo.get_issue(number).edit(body=body, labels=labels)
 
     def add_comment(self, number: int, body: str) -> None:
-        self._request(
-            "POST",
-            f"/repos/{self.repo}/issues/{number}/comments",
-            {"body": body},
-        )
+        self._repo.get_issue(number).create_comment(body)
 
     def close_issue(self, number: int, comment: str) -> None:
-        self.add_comment(number, comment)
-        self._request(
-            "PATCH",
-            f"/repos/{self.repo}/issues/{number}",
-            {"state": "closed"},
-        )
+        issue = self._repo.get_issue(number)
+        issue.create_comment(comment)
+        issue.edit(state="closed")
 
 
 def load_report(path: Path) -> MetaReport | None:
@@ -621,13 +568,16 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 1
 
-    client = RestGitHubClient(args.repo, args.token)
-    summary = sync_drift_issues(
-        report,
-        client,
-        run_url=args.run_url,
-        burst_threshold=args.burst_threshold,
-    )
+    client = PyGithubClient(args.repo, args.token)
+    try:
+        summary = sync_drift_issues(
+            report,
+            client,
+            run_url=args.run_url,
+            burst_threshold=args.burst_threshold,
+        )
+    finally:
+        client.close()
     print(
         f"Drift sync complete: created={len(summary.created)}, "
         f"created_batch={summary.created_batch}, "

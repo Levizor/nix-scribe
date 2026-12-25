@@ -75,9 +75,13 @@ jobs:
           path: .
         continue-on-error: true
 
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
       - name: Sync Nixpkgs Drift Issues
         run: |
-          python3 .github/scripts/sync_drift_issues.py \
+          uv run --no-project --with "PyGithub>=2.5,<3" \
+            .github/scripts/sync_drift_issues.py \
             --report meta-report.json \
             --run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
         env:

@@ -1,10 +1,8 @@
 import importlib.util
-import io
 import json
 import sys
 from pathlib import Path
-from types import ModuleType
-from unittest.mock import patch
+from types import ModuleType, SimpleNamespace
 
 from tests.meta.test_nixpkgs_contracts import _MetaReportCollector
 
@@ -345,38 +343,39 @@ def test_batch_issue_silent_update_partial_progress_and_autoclose() -> None:
     assert client.issues == []
 
 
-def test_rest_client_list_open_issues_filters_pull_requests() -> None:
-    payload = [
-        {
-            "number": 10,
-            "title": "drift(programs.foo): failed",
-            "body": "<!-- meta-contract: programs.foo -->",
-            "labels": [{"name": "nixpkgs-drift"}],
-        },
-        {
-            "number": 11,
-            "title": "PR mentioning drift",
-            "body": "",
-            "labels": [{"name": "nixpkgs-drift"}],
-            "pull_request": {"url": "https://api.github.com/repos/o/r/pulls/11"},
-        },
-    ]
+def test_pygithub_client_list_open_issues_filters_pull_requests() -> None:
+    comments: list[str] = []
+    edits: list[dict] = []
 
-    class FakeResponse(io.BytesIO):
-        def __enter__(self):
-            return self
+    open_issue = SimpleNamespace(
+        number=10,
+        title="drift(programs.foo): failed",
+        body="<!-- meta-contract: programs.foo -->",
+        labels=[SimpleNamespace(name="nixpkgs-drift")],
+        pull_request=None,
+        create_comment=comments.append,
+        edit=lambda **kwargs: edits.append(kwargs),
+    )
+    pr_item = SimpleNamespace(
+        number=11,
+        title="PR mentioning drift",
+        body="",
+        labels=[SimpleNamespace(name="nixpkgs-drift")],
+        pull_request=SimpleNamespace(url="https://api.github.com/repos/o/r/pulls/11"),
+    )
+    fake_repo = SimpleNamespace(
+        get_issues=lambda state, labels: [open_issue, pr_item],
+        get_issue=lambda number: open_issue if number == 10 else None,
+    )
 
-        def __exit__(self, *args):
-            self.close()
-
-    client = sync_mod.RestGitHubClient("owner/repo", "token")
-    with patch(
-        "urllib.request.urlopen",
-        return_value=FakeResponse(json.dumps(payload).encode("utf-8")),
-    ):
-        issues = client.list_open_issues("nixpkgs-drift")
-
+    client = sync_mod.PyGithubClient("owner/repo", "token", _repo=fake_repo)
+    issues = client.list_open_issues("nixpkgs-drift")
     assert [issue.number for issue in issues] == [10]
+    assert issues[0].labels == ["nixpkgs-drift"]
+
+    client.close_issue(10, "resolved")
+    assert comments == ["resolved"]
+    assert edits == [{"state": "closed"}]
 
 
 def test_meta_report_collector_writes_sorted_json(tmp_path: Path) -> None:
