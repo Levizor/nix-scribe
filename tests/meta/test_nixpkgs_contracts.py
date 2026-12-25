@@ -1,6 +1,11 @@
+import inspect
+import json
 import os
 import re
+from collections.abc import Iterator
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -73,13 +78,59 @@ def packages_index() -> NixpkgsPackagesIndex:
     return NixpkgsPackagesIndex.from_channel(channel, force_refresh=force_refresh)
 
 
+def _contract_source_file(contract_cls: type[NixModule]) -> str:
+    source = inspect.getsourcefile(contract_cls)
+    if not source:
+        return contract_cls.__module__
+    path = Path(source).resolve()
+    cwd = Path.cwd().resolve()
+    try:
+        return path.relative_to(cwd).as_posix()
+    except ValueError:
+        return path.as_posix()
+
+
+@dataclass
+class _MetaReportCollector:
+    channel: str
+    report_path: Path | None
+    passed: list[str] = field(default_factory=list)
+    failed: list[dict[str, Any]] = field(default_factory=list)
+
+    def write(self) -> None:
+        if self.report_path is None:
+            return
+        self.report_path.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "channel": self.channel,
+            "passed": sorted(set(self.passed)),
+            "failed": sorted(self.failed, key=lambda item: item["contract_id"]),
+        }
+        self.report_path.write_text(
+            json.dumps(payload, indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
+
+
+@pytest.fixture(scope="session")
+def meta_report() -> Iterator[_MetaReportCollector]:
+    channel, _ = _channel_settings()
+    raw_path = os.environ.get("NIX_SCRIBE_META_REPORT", "").strip()
+    report_path = Path(raw_path) if raw_path else None
+    collector = _MetaReportCollector(channel=channel, report_path=report_path)
+    yield collector
+    collector.write()
+
+
 @pytest.mark.meta
 def test_contract_against_nixpkgs(
     contract_cls: type[NixModule],
     options_index: NixpkgsOptionsIndex,
     packages_index: NixpkgsPackagesIndex,
+    meta_report: _MetaReportCollector,
 ) -> None:
     spec = inspect_contract(contract_cls)
+    contract_id = contract_cls.prefix or contract_cls.__name__
 
     missing_options = [
         opt for opt in spec.option_paths if not options_index.has_option(opt)
@@ -111,5 +162,19 @@ def test_contract_against_nixpkgs(
         errors.append(f"claimed packages not found in nixpkgs: {missing_packages}")
     if default_mismatches:
         errors.append(f"nix_default mismatches against nixpkgs: {default_mismatches}")
+
+    if errors:
+        meta_report.failed.append(
+            {
+                "contract_id": contract_id,
+                "class_name": contract_cls.__name__,
+                "source_file": _contract_source_file(contract_cls),
+                "missing_options": missing_options,
+                "missing_packages": missing_packages,
+                "default_mismatches": default_mismatches,
+            }
+        )
+    else:
+        meta_report.passed.append(contract_id)
 
     assert not errors, f"[{contract_cls.__name__}] " + "; ".join(errors)
