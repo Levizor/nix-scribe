@@ -9,3 +9,4 @@ class Gamescope(
     """Gamescope SteamOS session compositing window manager."""
 
     enable: bool = option(nix_default=False)
+    enableWsi: bool = option(nix_default=False, claims={"gamescope-wsi"})
