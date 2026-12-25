@@ -17,6 +17,7 @@ from nix_scribe.lib.nixpkgs_data import (
     NixpkgsOptionsIndex,
     NixpkgsPackagesIndex,
     extract_option_default,
+    normalize_nix_package_set,
 )
 
 
@@ -140,6 +141,11 @@ def test_contract_against_nixpkgs(
         for pkg in sorted(spec.package_claims)
         if not packages_index.has_package(pkg)
     ]
+    versioned_packages = [
+        f"{pkg} -> {normalize_nix_package_set(pkg)}"
+        for pkg in sorted(spec.package_claims)
+        if normalize_nix_package_set(pkg) != pkg
+    ]
 
     default_mismatches: list[str] = []
     for opt_path, declared_default in spec.option_defaults.items():
@@ -160,6 +166,11 @@ def test_contract_against_nixpkgs(
         errors.append(f"options not found in nixpkgs: {missing_options}")
     if missing_packages:
         errors.append(f"claimed packages not found in nixpkgs: {missing_packages}")
+    if versioned_packages:
+        errors.append(
+            "claimed packages use versioned interpreter sets (use unversioned aliases): "
+            f"{versioned_packages}"
+        )
     if default_mismatches:
         errors.append(f"nix_default mismatches against nixpkgs: {default_mismatches}")
 

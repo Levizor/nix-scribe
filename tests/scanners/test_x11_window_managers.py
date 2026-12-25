@@ -61,7 +61,7 @@ WM_CASES: list[tuple[str, Scanner, type[NixModule], str, str, set[str]]] = [
         Qtile,
         "qtile",
         "/usr/share/xsessions/qtile.desktop",
-        {"python313Packages.qtile", "python314Packages.qtile"},
+        {"python3Packages.qtile"},
     ),
     (
         "xmonad",
