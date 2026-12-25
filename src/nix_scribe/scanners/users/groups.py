@@ -11,6 +11,8 @@ def scan(context: SystemContext) -> Groups | None:
         return None
 
     content = context.read_file("/etc/group")
+    if content is None:
+        return None
     mod = Groups()
 
     for line in content.splitlines():

@@ -43,7 +43,8 @@ def scan(context: SystemContext) -> Networking | None:
     mod = Networking()
 
     if context.path_exists("/etc/hostname"):
-        host = context.read_file("/etc/hostname").strip()
+        raw_host = context.read_file("/etc/hostname")
+        host = raw_host.strip() if raw_host is not None else ""
         if host:
             mod.hostName = host
 

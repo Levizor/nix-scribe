@@ -101,10 +101,8 @@ class ConfigReader:
         return normalize_config(data) if self.normalize else data
 
     def _read_and_parse(self, path: str) -> dict[str, Any] | None:
-        try:
-            content = self.context.read_file(path)
-        except (OSError, UnicodeDecodeError) as e:
-            logger.warning("Failed to read %s: %s", path, e)
+        content = self.context.read_file(path)
+        if content is None:
             return None
         try:
             return self.parse(content)

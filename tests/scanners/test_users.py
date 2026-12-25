@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from nix_scribe.export import NixRenderer, nix_annotated, nix_raw
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.modules.nixos.users.users import Users
@@ -128,3 +130,26 @@ def test_users_scanner_emits_custom_subid_ranges(tmp_path):
     assert cfg.get(("users", "users", "carol", "subUidRanges")).value == [
         {"startUid": 50000, "count": 65536},
     ]
+
+
+def test_users_skips_corrupted_authorized_keys(tmp_path: Path) -> None:
+    etc = tmp_path / "etc"
+    etc.mkdir()
+    (etc / "passwd").write_text(
+        "alice:x:1000:1000:Alice,,,:/home/alice:/bin/bash\n"
+        "bob:x:1001:1001:Bob,,,:/home/bob:/bin/bash\n"
+    )
+    alice_ssh = tmp_path / "home" / "alice" / ".ssh"
+    alice_ssh.mkdir(parents=True)
+    (alice_ssh / "authorized_keys").write_bytes(b"\xff\xfeinvalid-utf8\x80")
+
+    bob_ssh = tmp_path / "home" / "bob" / ".ssh"
+    bob_ssh.mkdir(parents=True)
+    (bob_ssh / "authorized_keys").write_text("ssh-ed25519 AAAAC3 bob@host\n")
+
+    mod = users_module.scan(SystemContext(tmp_path))
+
+    assert isinstance(mod, Users)
+    assert set(mod.users.keys()) == {"alice", "bob"}
+    assert mod.users["alice"].authorized_keys == []
+    assert mod.users["bob"].authorized_keys == ["ssh-ed25519 AAAAC3 bob@host"]

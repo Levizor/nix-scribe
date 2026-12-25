@@ -114,26 +114,33 @@ def scan(context: SystemContext) -> Users | None:
     if not context.path_exists("/etc/passwd"):
         return None
 
-    users_ir = _parse_passwd_normal_users(context.read_file("/etc/passwd"))
+    passwd_content = context.read_file("/etc/passwd")
+    if passwd_content is None:
+        return None
+    users_ir = _parse_passwd_normal_users(passwd_content)
     if not users_ir:
         return None
 
-    try:
-        _add_shadow_hashes_and_expirations(context.read_file("/etc/shadow"), users_ir)
-    except Exception:
-        pass
+    if context.path_exists("/etc/shadow"):
+        shadow_content = context.read_file("/etc/shadow")
+        if shadow_content is not None:
+            _add_shadow_hashes_and_expirations(shadow_content, users_ir)
 
     gid_map: dict[int, str] = {}
     secondary_map: dict[str, list[str]] = {}
     if context.path_exists("/etc/group"):
-        gid_map, secondary_map = _parse_groups(context.read_file("/etc/group"))
+        group_content = context.read_file("/etc/group")
+        if group_content is not None:
+            gid_map, secondary_map = _parse_groups(group_content)
 
     for file_path, key in [
         ("/etc/subuid", "subUidRanges"),
         ("/etc/subgid", "subGidRanges"),
     ]:
         if context.path_exists(file_path):
-            _add_sub_ids(context.read_file(file_path), users_ir, key)
+            sub_content = context.read_file(file_path)
+            if sub_content is not None:
+                _add_sub_ids(sub_content, users_ir, key)
 
     mod = Users()
 
@@ -155,13 +162,12 @@ def scan(context: SystemContext) -> Users | None:
         auth_keys: list[str] = []
         ssh_keys_path = f"{info['home']}/.ssh/authorized_keys"
         if context.path_exists(ssh_keys_path):
-            try:
-                keys = context.read_file(ssh_keys_path).splitlines()
+            ssh_content = context.read_file(ssh_keys_path)
+            if ssh_content is not None:
+                keys = ssh_content.splitlines()
                 auth_keys = [
                     k.strip() for k in keys if k.strip() and not k.startswith("#")
                 ]
-            except Exception:
-                pass
 
         hashed_pw = info.get("hashedPassword")
         hashed_pw_val = (

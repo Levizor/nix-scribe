@@ -32,7 +32,9 @@ def _read_shell_conf(
     # Join base and sorted drop-ins before parsing so `=` overrides and `+=` appends work in order.
     chunks: list[str] = []
     if context.is_file(base_path):
-        chunks.append(context.read_file(base_path))
+        content = context.read_file(base_path)
+        if content is not None:
+            chunks.append(content)
 
     if context.is_dir(dropin_dir):
         for entry in sorted(context.list_directory(dropin_dir)):
@@ -40,7 +42,9 @@ def _read_shell_conf(
                 continue
             path = posixpath.join(dropin_dir, entry)
             if context.is_file(path):
-                chunks.append(context.read_file(path))
+                content = context.read_file(path)
+                if content is not None:
+                    chunks.append(content)
 
     if not chunks:
         return {}

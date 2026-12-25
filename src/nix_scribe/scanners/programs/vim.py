@@ -19,7 +19,7 @@ def _is_default_editor(context: SystemContext) -> bool:
     for file_path in ["/etc/profile", "/etc/environment"]:
         if context.path_exists(file_path):
             content = context.read_file(file_path)
-            if re.search(
+            if content is not None and re.search(
                 r"^\s*(export\s+)?(EDITOR|VISUAL)=['\"]?([^'\"\s]*/)?v(im|i)['\"]?\s*$",
                 content,
                 re.MULTILINE,

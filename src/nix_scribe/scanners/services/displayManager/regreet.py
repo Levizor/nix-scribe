@@ -103,7 +103,7 @@ def scan(context: SystemContext) -> Regreet | None:
 
     if context.is_file(REGREET_CSS_PATH):
         css = context.read_file(REGREET_CSS_PATH)
-        if css.strip():
+        if css is not None and css.strip():
             mod.extraCss = css
 
     return mod

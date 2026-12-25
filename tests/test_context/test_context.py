@@ -1,4 +1,3 @@
-import errno
 import os
 import stat
 import subprocess
@@ -327,8 +326,7 @@ def test_dangling_absolute_symlink_does_not_escape_to_host(tmp_path):
     assert ctx.is_symlink("/etc/host-escape") is True
     assert ctx.readlink("/etc/host-escape") == "/etc/passwd"
     assert ctx.path_exists("/etc/host-escape") is False
-    with pytest.raises(FileNotFoundError):
-        ctx.read_file("/etc/host-escape")
+    assert ctx.read_file("/etc/host-escape") is None
 
 
 def test_relative_symlink_parent_traversal_clamped_to_root(tmp_path):
@@ -403,9 +401,7 @@ def test_symlink_loop_handled_safely(tmp_path):
     assert ctx.is_symlink("/a") is True
     assert ctx.path_exists("/a") is False
     assert ctx.list_directory("/a") == []
-    with pytest.raises(OSError) as exc_info:
-        ctx.read_file("/a")
-    assert exc_info.value.errno == errno.ELOOP
+    assert ctx.read_file("/a") is None
 
 
 def test_open_sqlite_through_absolute_symlink_dir(tmp_path):
@@ -650,3 +646,41 @@ def test_has_separate_lib64_missing_or_non_dir(tmp_path):
     (tmp_path / "usr/lib64").unlink()
     (tmp_path / "usr/lib64").symlink_to("/usr/nonexistent")
     assert ctx.has_separate_lib64() is False
+
+
+def test_read_file_returns_none_on_missing_dir_and_bad_utf8(tmp_path):
+    subdir = tmp_path / "subdir"
+    subdir.mkdir()
+    bad_utf8 = tmp_path / "bad.txt"
+    bad_utf8.write_bytes(b"\xff\xfe\x00\x80")
+
+    ctx = SystemContext(tmp_path)
+    assert ctx.read_file("/missing.txt") is None
+    assert ctx.read_file("/subdir") is None
+    assert ctx.read_file("/bad.txt") is None
+    assert ctx.read_file_bytes("/missing.bin") is None
+    assert ctx.read_file_bytes("/subdir") is None
+
+
+def test_read_file_still_raises_elevation_request(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    from nix_scribe.lib.context import ElevationRequest
+
+    target = tmp_path / "secret.txt"
+    target.write_text("hidden")
+
+    def deny_text(self, encoding="utf-8"):
+        raise PermissionError("denied")
+
+    def deny_bytes(self):
+        raise PermissionError("denied")
+
+    monkeypatch.setattr(Path, "read_text", deny_text)
+    monkeypatch.setattr(Path, "read_bytes", deny_bytes)
+
+    ctx = SystemContext(tmp_path, use_sudo=False)
+    with pytest.raises(ElevationRequest):
+        ctx.read_file("/secret.txt")
+    with pytest.raises(ElevationRequest):
+        ctx.read_file_bytes("/secret.txt")

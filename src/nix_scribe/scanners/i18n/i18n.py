@@ -60,7 +60,9 @@ def _read_locale_gen_entries(context: SystemContext) -> list[tuple[str, str]]:
                 for content in context.read_directory_files(path):
                     entries.extend(parse_locale_gen(content))
             else:
-                entries.extend(parse_locale_gen(context.read_file(path)))
+                content = context.read_file(path)
+                if content is not None:
+                    entries.extend(parse_locale_gen(content))
         except (OSError, UnicodeDecodeError) as e:
             logger.warning("Failed to read %s: %s", path, e)
     return entries

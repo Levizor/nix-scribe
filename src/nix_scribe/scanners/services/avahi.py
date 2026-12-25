@@ -213,10 +213,8 @@ def _scan_service_files(context: SystemContext) -> dict[str, Asset]:
         if os.path.isdir(context.resolve_path(file_path)):
             continue
 
-        try:
-            content = context.read_file(file_path)
-        except (OSError, UnicodeDecodeError) as e:
-            logger.warning("Failed to read Avahi service file %s: %s", file_path, e)
+        content = context.read_file(file_path)
+        if content is None:
             continue
 
         service_files[name] = Asset(f"avahi-{name}.service", content)

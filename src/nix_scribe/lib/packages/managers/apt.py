@@ -69,7 +69,10 @@ class AptManager(PackageManager):
         for path in OS_RELEASE_PATHS:
             if context.path_exists(path):
                 try:
-                    data = parse_kv(context.read_file(path))
+                    content = context.read_file(path)
+                    if content is None:
+                        continue
+                    data = parse_kv(content)
                     os_id = data.get("ID", "").lower()
                     id_like = data.get("ID_LIKE", "").lower()
                     if os_id == "ubuntu" or "ubuntu" in id_like:
@@ -130,14 +133,16 @@ class AptManager(PackageManager):
                 history_files.sort(key=_history_file_sort_key, reverse=True)
                 for filename in history_files:
                     path = f"{APT_LOG_DIR}/{filename}"
-                    records.extend(parse_apt_history(context.read_file(path)))
+                    content = context.read_file(path)
+                    if content is not None:
+                        records.extend(parse_apt_history(content))
             except Exception:
                 pass
         elif context.path_exists(APT_HISTORY_LOG_PATH):
             try:
-                records.extend(
-                    parse_apt_history(context.read_file(APT_HISTORY_LOG_PATH))
-                )
+                content = context.read_file(APT_HISTORY_LOG_PATH)
+                if content is not None:
+                    records.extend(parse_apt_history(content))
             except Exception:
                 pass
 
@@ -191,13 +196,16 @@ class AptManager(PackageManager):
         if not context.path_exists(DPKG_STATUS_PATH):
             return []
 
-        status_records = parse_dpkg_status(context.read_file(DPKG_STATUS_PATH))
+        status_content = context.read_file(DPKG_STATUS_PATH)
+        if status_content is None:
+            return []
+        status_records = parse_dpkg_status(status_content)
 
         extended_records: dict[str, dict[str, str]] = {}
         if context.path_exists(APT_EXTENDED_STATES_PATH):
-            extended_records = parse_extended_states(
-                context.read_file(APT_EXTENDED_STATES_PATH)
-            )
+            ext_content = context.read_file(APT_EXTENDED_STATES_PATH)
+            if ext_content is not None:
+                extended_records = parse_extended_states(ext_content)
 
         explicit_from_history = self._read_history_explicit_packages(context)
 

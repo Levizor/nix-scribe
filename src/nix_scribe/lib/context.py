@@ -63,7 +63,8 @@ class SystemContext:
             if self.path_exists(path):
                 try:
                     content = self.read_file(path)
-                    return parse_kv(content)
+                    if content is not None:
+                        return parse_kv(content)
                 except Exception as e:
                     logger.debug("Failed to read os-release at %s: %s", path, e)
         return {}
@@ -373,25 +374,33 @@ class SystemContext:
 
         return self.use_sudo
 
-    def read_file(self, path: str) -> str:
-        rpath = self.resolve_path(path)
-        return self._with_elevation(
-            path,
-            unprivileged=lambda: rpath.read_text(encoding="utf-8"),
-            privileged=lambda: self._run_command(
-                ["sudo", "-n", "cat", str(rpath)], text=True
-            ).stdout,
-        )
+    def read_file(self, path: str) -> str | None:
+        try:
+            rpath = self.resolve_path(path)
+            return self._with_elevation(
+                path,
+                unprivileged=lambda: rpath.read_text(encoding="utf-8"),
+                privileged=lambda: self._run_command(
+                    ["sudo", "-n", "cat", str(rpath)], text=True
+                ).stdout,
+            )
+        except (OSError, UnicodeDecodeError) as e:
+            logger.warning("Failed to read %s: %s", path, e)
+            return None
 
-    def read_file_bytes(self, path: str) -> bytes:
-        rpath = self.resolve_path(path)
-        return self._with_elevation(
-            path,
-            unprivileged=lambda: rpath.read_bytes(),
-            privileged=lambda: self._run_command(
-                ["sudo", "-n", "cat", str(rpath)]
-            ).stdout,
-        )
+    def read_file_bytes(self, path: str) -> bytes | None:
+        try:
+            rpath = self.resolve_path(path)
+            return self._with_elevation(
+                path,
+                unprivileged=lambda: rpath.read_bytes(),
+                privileged=lambda: self._run_command(
+                    ["sudo", "-n", "cat", str(rpath)]
+                ).stdout,
+            )
+        except OSError as e:
+            logger.warning("Failed to read %s: %s", path, e)
+            return None
 
     def list_directory(self, path: str, full_paths: bool = False) -> list[str]:
         try:
@@ -432,7 +441,9 @@ class SystemContext:
         result = []
         for filename in self.list_directory(path):
             file_path = os.path.join(path, filename)
-            result.append(self.read_file(file_path))
+            content = self.read_file(file_path)
+            if content is not None:
+                result.append(content)
 
         return result
 
