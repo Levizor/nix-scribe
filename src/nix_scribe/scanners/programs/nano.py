@@ -23,7 +23,7 @@ def scan(context: SystemContext) -> Nano | None:
 
     if context.path_exists("/etc/nanorc"):
         content = context.read_file("/etc/nanorc")
-        if not _is_default_nanorc(content):
+        if content is not None and not _is_default_nanorc(content):
             mod.nanorc = content
 
     return mod

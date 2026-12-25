@@ -74,7 +74,11 @@ def _has_docker_compat(context: SystemContext) -> bool:
             st = context.stat(bin_path)
             if st is not None and 0 < st.st_size <= MAX_SHIM_BYTES:
                 raw = context.read_file_bytes(bin_path)
-                if not raw.startswith(b"\x7fELF") and b"podman" in raw:
+                if (
+                    raw is not None
+                    and not raw.startswith(b"\x7fELF")
+                    and b"podman" in raw
+                ):
                     return True
 
     return False

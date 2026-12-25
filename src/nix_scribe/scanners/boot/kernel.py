@@ -45,7 +45,8 @@ def scan(context: SystemContext) -> Kernel | None:
 
     cmdline_path = next((p for p in ETC_CMDLINE_PATHS if context.path_exists(p)), None)
     if cmdline_path:
-        content = context.read_file(cmdline_path).strip()
+        raw_cmdline = context.read_file(cmdline_path)
+        content = raw_cmdline.strip() if raw_cmdline is not None else ""
         if content:
             mod.kernelParams = content.split()
 

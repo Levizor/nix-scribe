@@ -40,7 +40,10 @@ def scan(context: SystemContext) -> Bash | None:
 
     for path in BASHRC_PATHS:
         if context.path_exists(path):
-            aliases = _parse_aliases(context.read_file(path))
+            content = context.read_file(path)
+            if content is None:
+                continue
+            aliases = _parse_aliases(content)
             if aliases:
                 mod.shellAliases = aliases
             break

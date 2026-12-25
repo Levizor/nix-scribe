@@ -208,11 +208,7 @@ class Systemctl:
         return None, False
 
     def _read_unit_file(self, path: str) -> str | None:
-        try:
-            return self.context.read_file(path)
-        except (OSError, UnicodeDecodeError) as e:
-            logger.warning("Failed to read %s: %s", path, e)
-            return None
+        return self.context.read_file(path)
 
     def read_unit(
         self,

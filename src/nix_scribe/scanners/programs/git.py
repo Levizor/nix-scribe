@@ -15,16 +15,13 @@ GITCONFIG_PATH = "/etc/gitconfig"
 def _check_prompt_enabled(context: SystemContext) -> bool:
     for shell_init in ["/etc/bashrc", "/etc/bash.bashrc", "/etc/profile"]:
         if context.path_exists(shell_init):
-            try:
-                content = context.read_file(shell_init)
-                if (
-                    "__git_ps1" in content
-                    or "git-prompt.sh" in content
-                    or "git-sh-prompt" in content
-                ):
-                    return True
-            except Exception:
-                pass
+            content = context.read_file(shell_init)
+            if content is not None and (
+                "__git_ps1" in content
+                or "git-prompt.sh" in content
+                or "git-sh-prompt" in content
+            ):
+                return True
     return False
 
 
@@ -39,11 +36,12 @@ def scan(context: SystemContext) -> Git | None:
         mod.lfs = GitLfs(enable=True)
 
     if context.path_exists(GITCONFIG_PATH):
-        try:
-            content = context.read_file(GITCONFIG_PATH)
-            mod.config = parse_ini(content)
-        except Exception as e:
-            logger.warning(f"Failed to parse {GITCONFIG_PATH}: {e}")
+        content = context.read_file(GITCONFIG_PATH)
+        if content is not None:
+            try:
+                mod.config = parse_ini(content)
+            except Exception as e:
+                logger.warning(f"Failed to parse {GITCONFIG_PATH}: {e}")
 
     mod.prompt_enable = _check_prompt_enabled(context)
 

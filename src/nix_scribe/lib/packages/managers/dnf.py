@@ -124,7 +124,10 @@ class DnfManager(PackageManager):
         for path in OS_RELEASE_PATHS:
             if context.path_exists(path):
                 try:
-                    data = parse_kv(context.read_file(path))
+                    content = context.read_file(path)
+                    if content is None:
+                        continue
+                    data = parse_kv(content)
                     os_id = data.get("ID", "").lower()
                     id_like = data.get("ID_LIKE", "").lower()
                     version = str(data.get("VERSION_ID", "")).strip().strip('"')

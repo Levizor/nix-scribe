@@ -175,7 +175,9 @@ def _detect_early_setup(context: SystemContext) -> bool:
             if context.is_dir(path):
                 contents.extend(context.read_directory_files(path))
             else:
-                contents.append(context.read_file(path))
+                content = context.read_file(path)
+                if content is not None:
+                    contents.append(content)
         except (OSError, UnicodeDecodeError) as e:
             logger.warning("Failed to read %s: %s", path, e)
 

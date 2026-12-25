@@ -68,12 +68,10 @@ def _analyze_config(config: dict[str, Any], mod: Grub, context: SystemContext) -
     if "GRUB_BACKGROUND" in config:
         bg_path = config["GRUB_BACKGROUND"]
         if context.path_exists(bg_path):
-            try:
-                content = context.read_file_bytes(bg_path)
+            content = context.read_file_bytes(bg_path)
+            if content is not None:
                 target_filename = f"boot-loader-grub-{Path(bg_path).name}"
                 mod.splashImage = Asset(target_filename, content)
-            except Exception as e:
-                logger.warning(f"Failed to read GRUB splash image: {e}")
 
 
 @grub.scanner()
@@ -96,18 +94,14 @@ def scan(context: SystemContext) -> Grub | None:
         mod.device = "nodev"
 
     if context.path_exists("/etc/fstab"):
-        try:
-            if "zfs" in context.read_file("/etc/fstab"):
-                mod.zfsSupport = True
-        except Exception:
-            pass
+        fstab = context.read_file("/etc/fstab")
+        if fstab is not None and "zfs" in fstab:
+            mod.zfsSupport = True
 
     if not mod.zfsSupport and context.path_exists("/proc/mounts"):
-        try:
-            if "zfs" in context.read_file("/proc/mounts"):
-                mod.zfsSupport = True
-        except Exception:
-            pass
+        mounts = context.read_file("/proc/mounts")
+        if mounts is not None and "zfs" in mounts:
+            mod.zfsSupport = True
 
     if has_default:
         try:

@@ -45,6 +45,8 @@ class PacmanManager(PackageManager):
                 log_found = True
                 try:
                     content = context.read_file(path)
+                    if content is None:
+                        continue
                     for _, cmdline in parse_pacman_log_cmdlines(content):
                         action, pkgs = parse_pacman_cmdline(cmdline)
                         if action == "install":
@@ -71,6 +73,8 @@ class PacmanManager(PackageManager):
 
             try:
                 content = context.read_file(desc_path)
+                if content is None:
+                    continue
                 data = parse_pacman_desc(content)
             except Exception as e:
                 logger.warning(f"Failed to read pacman desc for {entry}: {e}")

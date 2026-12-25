@@ -35,8 +35,10 @@ def scan(context: SystemContext) -> Rtkit | None:
 
     for path in service_paths:
         if context.path_exists(path):
+            content = context.read_file(path)
+            if content is None:
+                continue
             try:
-                content = context.read_file(path)
                 args = _parse_exec_start_args(content)
                 if args:
                     mod.args = args
