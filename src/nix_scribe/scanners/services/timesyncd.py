@@ -3,7 +3,9 @@
 Checks `systemd-timesyncd.service` (alias `dbus-org.freedesktop.timesync1.service`)
 and reads `/etc/systemd/timesyncd.conf` with `/etc/systemd/timesyncd.conf.d/*.conf`
 drop-ins. Because NixOS defaults `services.timesyncd.enable` to `!config.boot.isContainer`,
-emits `enable = false` when the unit is explicitly disabled or masked.
+only `enable = false` is emitted when disabled or masked; `enable = true` is omitted
+so it does not conflict with `qemu-vm.nix` (`services.timesyncd.enable = false;`)
+when building a VM.
 """
 
 from typing import Any
@@ -34,14 +36,16 @@ def scan(context: SystemContext) -> Timesyncd | None:
     if not context.systemctl.is_enabled(UNIT_NAME):
         return None
 
-    mod = Timesyncd(enable=True)
+    # Omit enable = true: NixOS already enables timesyncd outside containers, and an
+    # explicit `true` conflicts with qemu-vm.nix's unconditional `enable = false`.
+    mod = Timesyncd()
 
     reader = ConfigReader(context, parse_ini, suffix=".conf")
     config = reader.read_merge_configs_from_paths_list(TIMESYNCD_PATHS)
 
     raw_time = config.get("Time")
     if not isinstance(raw_time, dict) or not raw_time:
-        return mod
+        return None
 
     settings: dict[str, Any] = {}
     for key, value in raw_time.items():
