@@ -1,5 +1,38 @@
 from typing import Any
 
+from nix_scribe.lib.parsers.scalars import parse_int
+
+MIN_PORT = 0
+MAX_PORT = 65535
+
+
+def parse_host_port(raw: str) -> tuple[str, int] | None:
+    """Parse ``host:port`` or ``[ipv6]:port`` into ``(host, port)``."""
+    text = raw.strip()
+    if not text:
+        return None
+
+    if text.startswith("["):
+        closing = text.find("]:")
+        if closing == -1:
+            return None
+        host = text[1:closing].strip()
+        port_raw = text[closing + 2 :]
+    else:
+        if text.count(":") != 1:
+            return None
+        host, port_raw = text.split(":", 1)
+        host = host.strip()
+
+    if not host:
+        return None
+
+    port = parse_int(port_raw, minimum=MIN_PORT, maximum=MAX_PORT)
+    if port is None:
+        return None
+
+    return host, port
+
 
 def parse_hosts(content: str) -> dict[str, list[str]]:
     """
