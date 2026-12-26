@@ -5,7 +5,7 @@ import pytest
 
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.emitter import emit_config
-from nix_scribe.scanners.services.nginx import nginx
+from nix_scribe.scanners.services.nginx import load_nginx_config, nginx
 from nix_scribe.tools.eval import NixEvalResult
 
 UBUNTU_NGINX_CONF = """\
@@ -268,17 +268,35 @@ def test_nginx_scanner_ubuntu_stock_skips_welcome_vhost_and_plumbing(
     assert mod.resolve_claims() == {"nginx"}
 
 
+def test_nginx_scanner_disabled_or_masked_returns_none(tmp_path: Path) -> None:
+    disabled_root = tmp_path / "disabled"
+    _write_file(disabled_root, "/etc/nginx/nginx.conf", UBUNTU_NGINX_CONF)
+    assert nginx.scan(SystemContext(disabled_root)) is None
+
+    masked_root = tmp_path / "masked"
+    _write_file(masked_root, "/etc/nginx/nginx.conf", UBUNTU_NGINX_CONF)
+    unit = masked_root / "usr" / "lib" / "systemd" / "system" / "nginx.service"
+    unit.parent.mkdir(parents=True, exist_ok=True)
+    unit.write_text("[Unit]\nDescription=nginx\n", encoding="utf-8")
+    mask_link = masked_root / "etc" / "systemd" / "system" / "nginx.service"
+    mask_link.parent.mkdir(parents=True, exist_ok=True)
+    mask_link.symlink_to("/dev/null")
+    assert nginx.scan(SystemContext(masked_root)) is None
+
+
 def test_nginx_scanner_fedora_and_arch_stock_vhosts(tmp_path: Path) -> None:
     fedora_root = tmp_path / "fedora"
+    _enable_nginx_service(fedora_root)
     _write_file(fedora_root, "/etc/nginx/nginx.conf", FEDORA_NGINX_CONF)
     mod_f = nginx.scan(SystemContext(fedora_root))
     assert mod_f is not None
     assert mod_f.enable is True
-    assert mod_f.user is None
+    assert mod_f.user == "nginx"
     assert mod_f.typesHashMaxSize == 4096
     assert not mod_f.virtualHosts
 
     arch_root = tmp_path / "arch"
+    _enable_nginx_service(arch_root)
     _write_file(arch_root, "/etc/nginx/nginx.conf", ARCH_NGINX_CONF)
     mod_a = nginx.scan(SystemContext(arch_root))
     assert mod_a is not None
@@ -286,6 +304,106 @@ def test_nginx_scanner_fedora_and_arch_stock_vhosts(tmp_path: Path) -> None:
     assert mod_a.workerProcesses == 1
     assert mod_a.user is None
     assert not mod_a.virtualHosts
+
+
+def test_load_nginx_config_expands_globs_reuses_snippets_and_drops_out_of_tree(
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    nginx_dir = tmp_path / "etc" / "nginx"
+    conf_d = nginx_dir / "conf.d"
+    sites_available = nginx_dir / "sites-available"
+    sites_enabled = nginx_dir / "sites-enabled"
+    snippets = nginx_dir / "snippets"
+    for d in (conf_d, sites_available, sites_enabled, snippets):
+        d.mkdir(parents=True)
+
+    (nginx_dir / "nginx.conf").write_text(
+        """\
+events {
+    include /opt/outside/events.conf;
+    worker_connections 1024;
+}
+http {
+    include /etc/nginx/conf.d/*.conf;
+    include sites-enabled/*;
+    include /etc/nginx/modules-enabled/*.conf;
+    include /usr/share/nginx/modules/*.conf;
+}
+stream {
+    include /etc/nginx/modules-enabled/*.conf;
+}
+""",
+        encoding="utf-8",
+    )
+    (conf_d / "01-a.conf").write_text(
+        "include /etc/nginx/conf.d/02-b.conf;\nkeepalive_timeout 30;\n",
+        encoding="utf-8",
+    )
+    (conf_d / "02-b.conf").write_text(
+        "include /etc/nginx/conf.d/01-a.conf;\nsendfile on;\n",
+        encoding="utf-8",
+    )
+    (snippets / "tls.conf").write_text(
+        "ssl_certificate /etc/ssl/site.crt;\nssl_certificate_key /etc/ssl/site.key;\n",
+        encoding="utf-8",
+    )
+    site_a = sites_available / "a.conf"
+    site_a.write_text(
+        """\
+server {
+    server_name a.example;
+    include snippets/tls.conf;
+    location / {
+        if ($host = a.example) {
+            include /opt/outside/if.conf;
+            return 200 "ok";
+        }
+    }
+}
+""",
+        encoding="utf-8",
+    )
+    site_b = sites_available / "b.conf"
+    site_b.write_text(
+        "server { server_name b.example; include snippets/tls.conf; }\n",
+        encoding="utf-8",
+    )
+    (sites_enabled / "a.conf").symlink_to("/etc/nginx/sites-available/a.conf")
+    (sites_enabled / "b.conf").symlink_to("/etc/nginx/sites-available/b.conf")
+
+    outside = tmp_path / "usr" / "share" / "nginx" / "modules"
+    outside.mkdir(parents=True)
+    (outside / "mod.conf").write_text("load_module foo.so;\n", encoding="utf-8")
+
+    (conf_d / "03-escape.conf").write_text(
+        "include ../../etc/passwd;\n", encoding="utf-8"
+    )
+
+    ast = load_nginx_config(
+        SystemContext(tmp_path),
+        skip_include=lambda p: "modules-enabled" in p
+        or p.startswith("/usr/share/nginx/modules/"),
+    )
+    events, http, stream = ast
+    assert events.children is not None
+    assert [d.name for d in events.children] == ["worker_connections"]
+    assert stream.children == ()
+    assert http.children is not None
+
+    servers = [d for d in http.children if d.name == "server"]
+    assert len(servers) == 2
+    for server in servers:
+        assert server.children is not None
+        assert any(c.name == "ssl_certificate" for c in server.children)
+
+    assert any(d.name == "sendfile" for d in http.children)
+    assert any(d.name == "keepalive_timeout" for d in http.children)
+    assert not any(d.name == "include" for d in http.children)
+    assert not any(d.name == "load_module" for d in http.children)
+    assert "Dropping out-of-tree nginx include: /opt/outside/events.conf" in caplog.text
+    assert "Dropping out-of-tree nginx include: /opt/outside/if.conf" in caplog.text
+    assert "Dropping out-of-tree nginx include: ../../etc/passwd" in caplog.text
 
 
 def test_nginx_scanner_complex_config(tmp_path: Path) -> None:
@@ -342,15 +460,17 @@ def test_nginx_scanner_complex_config(tmp_path: Path) -> None:
     assert app.onlySSL is None
     assert app.http2 is True
     assert app.quic is True
-    assert app.reuseport is True
-    assert app.default is True
+    # default_server and reuseport are not set on all applicable listeners.
+    assert app.default is None
+    assert app.reuseport is None
     assert app.sslCertificate == "/etc/ssl/app.crt"
     assert app.sslCertificateKey == "/etc/ssl/app.key"
     assert app.sslTrustedCertificate == "/etc/ssl/chain.pem"
     assert app.basicAuthFile == "/etc/nginx/.htpasswd"
     assert app.root == "/srv/www/app"
-    # Standalone quic line should not duplicate a bare 443 HTTP listener.
+    # Standalone quic line matching 0.0.0.0:443 SSL listener should be dropped.
     assert len(app.listen) == 3
+    assert app.listen[1].extraParameters == ["default_server", "reuseport"]
 
     api = app.locations["/api/"]
     assert api.proxyPass == "http://backend"
@@ -394,6 +514,7 @@ def test_nginx_scanner_complex_config(tmp_path: Path) -> None:
 
 
 def test_nginx_scanner_strips_ssl_listen_without_cert_pair(tmp_path: Path) -> None:
+    _enable_nginx_service(tmp_path)
     _write_file(
         tmp_path,
         "/etc/nginx/nginx.conf",
@@ -409,6 +530,12 @@ http {
             proxy_pass http://127.0.0.1:3000;
             uwsgi_pass unix:/run/app.sock;
         }
+        location /reversed/ {
+            alias /srv/other;
+            root /srv/site;
+            uwsgi_pass unix:/run/app.sock;
+            proxy_pass http://127.0.0.1:3000;
+        }
     }
 }
 """,
@@ -421,21 +548,87 @@ http {
     assert vh.sslCertificate is None
     assert vh.listen[0].ssl is None
 
-    loc = vh.locations["/"]
-    assert loc.root == "/srv/site"
-    assert loc.alias is None
-    assert loc.proxyPass == "http://127.0.0.1:3000"
-    assert loc.uwsgiPass is None
+    for key in ("/", "/reversed/"):
+        loc = vh.locations[key]
+        assert loc.root == "/srv/site"
+        assert loc.alias is None
+        assert loc.proxyPass == "http://127.0.0.1:3000"
+        assert loc.uwsgiPass is None
+
+
+def test_nginx_scanner_edge_cases_quotes_priority_listeners_and_collisions(
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    _enable_nginx_service(tmp_path)
+    _write_file(
+        tmp_path,
+        "/etc/nginx/nginx.conf",
+        """\
+user nginx nginx;
+http {
+    default_type text/plain;
+    server_tokens build;
+
+    server {
+        listen 80 http2 default_server reuseport;
+        listen 443 ssl default_server reuseport;
+        listen 8443 quic;
+        server_name edge.example;
+        ssl_certificate /etc/ssl/e.crt;
+        ssl_certificate_key /etc/ssl/e.key;
+        ssl_reject_handshake on;
+
+        location ~ "^/z/[0-9]{1,4}$" {
+            index "my index.html" index.htm;
+            try_files $uri "/fallback page.html" =404;
+            return 200 "hello world";
+        }
+        location ~ "^/a/.*" {
+            return 410;
+        }
+    }
+}
+""",
+    )
+    mod = nginx.scan(SystemContext(tmp_path))
+    assert mod is not None
+    assert mod.user == "nginx"
+    assert mod.group == "nginx"
+    assert mod.commonHttpConfig is None
+    assert "Dropping conflicting http default_type 'text/plain'" in caplog.text
+    assert "Dropping conflicting http server_tokens 'build'" in caplog.text
+    assert "Dropping ssl_reject_handshake on vhost edge.example" in caplog.text
+
+    vh = mod.virtualHosts["edge.example"]
+    assert vh.default is None
+    assert vh.reuseport is None
+    assert vh.quic is None
+    assert vh.http2 is None
+    assert vh.listen[0].extraParameters == ["default_server", "reuseport", "http2"]
+    assert vh.listen[1].extraParameters == ["default_server", "reuseport"]
+    assert vh.listen[2].port == 8443
+    assert vh.listen[2].extraParameters == ["quic"]
+
+    z_loc = vh.locations['~ "^/z/[0-9]{1,4}$"']
+    a_loc = vh.locations['~ "^/a/.*"']
+    assert z_loc.index == '"my index.html" index.htm'
+    assert z_loc.tryFiles == '$uri "/fallback page.html" =404'
+    assert z_loc.return_ == '200 "hello world"'
+    assert z_loc.priority == 1000
+    assert a_loc.return_ == 410
+    assert a_loc.priority == 1001
 
 
 def test_nginx_scanner_only_ssl_and_dropin_fallback(tmp_path: Path) -> None:
+    _enable_nginx_service(tmp_path)
     _write_file(
         tmp_path,
         "/etc/nginx/conf.d/onlyssl.conf",
         """\
 server {
-    listen 443 ssl;
-    listen [::]:443 ssl;
+    listen 443 ssl default_server reuseport;
+    listen [::]:443 ssl default_server reuseport;
     server_name secure.example;
     ssl_certificate /etc/ssl/s.crt;
     ssl_certificate_key /etc/ssl/s.key;
@@ -451,6 +644,8 @@ server {
     vh = mod.virtualHosts["secure.example"]
     assert vh.onlySSL is True
     assert vh.addSSL is None
+    assert vh.default is True
+    assert vh.reuseport is True
     assert vh.http2 is False
 
 
@@ -483,6 +678,7 @@ def test_nginx_only_ssl_and_ubuntu_evaluates_against_nixos(
     tmp_path: Path,
     assert_nix_evaluates: Callable[..., NixEvalResult],
 ) -> None:
+    _enable_nginx_service(tmp_path)
     _write_file(tmp_path, "/etc/nginx/nginx.conf", UBUNTU_NGINX_CONF)
     _write_file(
         tmp_path,
@@ -493,7 +689,10 @@ server {
     server_name secure.example;
     ssl_certificate /etc/ssl/s.crt;
     ssl_certificate_key /etc/ssl/s.key;
-    location / {
+    location ~ "^/z/[0-9]{1,4}$" {
+        return 200 "hello world";
+    }
+    location ~ "^/a/.*" {
         proxy_pass http://127.0.0.1:5000;
     }
 }

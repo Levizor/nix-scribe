@@ -10,8 +10,11 @@ Maps structured `virtualHosts`, `locations`, and `upstreams` instead of verbatim
 
 from __future__ import annotations
 
+import fnmatch
 import logging
 import posixpath
+import re
+from collections.abc import Callable
 
 from nix_scribe.export.expr import nix_raw
 from nix_scribe.lib.context import SystemContext
@@ -19,8 +22,8 @@ from nix_scribe.lib.parsers.nginx import (
     NginxDirective,
     NginxListen,
     format_nginx_directives,
-    load_nginx_config,
     parse_nginx_bool,
+    parse_nginx_config,
     parse_nginx_listen,
     parse_nginx_upstream_server,
 )
@@ -42,8 +45,12 @@ SERVICE_UNIT = "nginx.service"
 NGINX_CONF_DIR = "/etc/nginx"
 NGINX_CONF_PATH = "/etc/nginx/nginx.conf"
 FALLBACK_INCLUDE_DIRS = ("/etc/nginx/conf.d", "/etc/nginx/sites-enabled")
+MAX_INCLUDE_DEPTH = 16
 
-STOCK_USERS = frozenset({"www-data", "http", "nginx"})
+_GLOB_CHARS_RE = re.compile(r"[*?\[\]]")
+
+# Skip distro default users (www-data, http); keep "nginx" for --defaults filtering.
+STOCK_DISTRO_USERS = frozenset({"www-data", "http"})
 SKIPPED_INCLUDE_BASENAMES = frozenset(
     {
         "mime.types",
@@ -130,6 +137,14 @@ def _is_absolute_path(value: str) -> bool:
     return value.startswith("/")
 
 
+def _raw_value(directive: NginxDirective) -> str:
+    return directive.raw_args or directive.value
+
+
+def _is_regex_location(directive: NginxDirective) -> bool:
+    return bool(directive.args) and directive.args[0] in ("~", "~*")
+
+
 def _map_location(
     block: NginxDirective,
 ) -> NginxVirtualHostsEntryLocationsEntry | None:
@@ -151,12 +166,6 @@ def _map_location(
         if d.name == "proxy_pass" and d.args:
             loc.proxyPass = d.args[0]
         elif d.name == "uwsgi_pass" and d.args:
-            if loc.proxyPass is not None:
-                logger.warning(
-                    "Ignoring uwsgi_pass alongside proxy_pass in location %s",
-                    block.value,
-                )
-                continue
             loc.uwsgiPass = d.args[0]
         elif d.name == "root" and d.args:
             if _is_absolute_path(d.args[0]):
@@ -164,21 +173,16 @@ def _map_location(
             else:
                 extra.append(d)
         elif d.name == "alias" and d.args:
-            if loc.root is not None:
-                logger.warning(
-                    "Ignoring alias alongside root in location %s", block.value
-                )
-                continue
             if _is_absolute_path(d.args[0]):
                 loc.alias = d.args[0]
             else:
                 extra.append(d)
         elif d.name == "index" and d.args:
-            loc.index = d.value
+            loc.index = _raw_value(d)
         elif d.name == "try_files" and d.args:
-            loc.tryFiles = d.value
+            loc.tryFiles = _raw_value(d)
         elif d.name == "return" and d.args:
-            raw_ret = d.value
+            raw_ret = _raw_value(d)
             if len(d.args) == 1:
                 parsed_code = parse_int(d.args[0])
                 loc.return_ = parsed_code if parsed_code is not None else raw_ret
@@ -216,6 +220,20 @@ def _map_location(
             continue
         else:
             extra.append(d)
+
+    # Resolve NixOS mutual-exclusion assertions regardless of directive order.
+    if loc.proxyPass is not None and loc.uwsgiPass is not None:
+        logger.warning(
+            "Ignoring uwsgi_pass alongside proxy_pass in location %s",
+            _raw_value(block),
+        )
+        loc.uwsgiPass = None
+    if loc.root is not None and loc.alias is not None:
+        logger.warning(
+            "Ignoring alias alongside root in location %s",
+            _raw_value(block),
+        )
+        loc.alias = None
 
     if extra:
         loc.extraConfig = format_nginx_directives(extra)
@@ -304,6 +322,7 @@ def _map_server(
     listens: list[NginxListen] = []
     vhost = NginxVirtualHostsEntry()
     locations: dict[str, NginxVirtualHostsEntryLocationsEntry] = {}
+    regex_loc_keys: list[str] = []
     extra: list[NginxDirective] = []
 
     ssl_cert: str | None = None
@@ -315,11 +334,13 @@ def _map_server(
 
     for d in children:
         if d.is_block and d.name == "location":
-            loc_key = d.value
+            loc_key = _raw_value(d)
             if loc_key:
                 mapped_loc = _map_location(d)
                 if mapped_loc is not None:
                     locations[loc_key] = mapped_loc
+                    if _is_regex_location(d) and loc_key not in regex_loc_keys:
+                        regex_loc_keys.append(loc_key)
             continue
         if d.is_block:
             extra.append(d)
@@ -413,15 +434,31 @@ def _map_server(
 
     has_listen_ssl = any(ls.ssl for ls in listens)
     has_listen_http = any(not ls.ssl and not ls.quic for ls in listens)
-    has_listen_http2 = any(ls.http2 for ls in listens)
-    has_listen_quic = any(ls.quic for ls in listens)
+    has_listen_ssl_http2 = any(ls.ssl and ls.http2 for ls in listens)
+    ssl_endpoints = (
+        {(ls.addr, ls.port) for ls in listens if ls.ssl} if has_cert else set()
+    )
+    has_matching_quic = any(
+        ls.quic and (ls.addr, ls.port) in ssl_endpoints for ls in listens
+    )
 
-    if any(ls.default_server for ls in listens):
+    hoist_default = bool(listens) and all(ls.default_server for ls in listens)
+    non_unix_listens = [ls for ls in listens if not ls.addr.startswith("unix:")]
+    hoist_reuseport = bool(non_unix_listens) and all(
+        ls.reuseport for ls in non_unix_listens
+    )
+
+    if hoist_default:
         vhost.default = True
-    if any(ls.reuseport for ls in listens):
+    if hoist_reuseport:
         vhost.reuseport = True
 
     if has_cert:
+        if reject_ssl:
+            logger.warning(
+                "Dropping ssl_reject_handshake on vhost %s: certificate/key pair is configured",
+                vhost_key,
+            )
         vhost.sslCertificate = ssl_cert
         vhost.sslCertificateKey = ssl_cert_key
         if ssl_trusted_cert is not None:
@@ -433,9 +470,9 @@ def _map_server(
             vhost.addSSL = True
         if http2_flag is not None:
             vhost.http2 = http2_flag
-        elif has_listen_http2:
+        elif has_listen_ssl_http2:
             vhost.http2 = True
-        if has_listen_quic:
+        if has_matching_quic:
             vhost.quic = True
     elif reject_ssl:
         vhost.rejectSSL = True
@@ -447,8 +484,8 @@ def _map_server(
 
     listen_items: list[NginxVirtualHostsEntryListenItem] = []
     for ls in listens:
-        # NixOS generates the UDP QUIC listener automatically from ssl=true + quic=true.
-        if ls.quic and not ls.ssl and has_cert:
+        # NixOS generates the UDP QUIC listener automatically only for matching SSL endpoints.
+        if ls.quic and not ls.ssl and has_cert and (ls.addr, ls.port) in ssl_endpoints:
             continue
         item = NginxVirtualHostsEntryListenItem(addr=ls.addr)
         if ls.port is not None:
@@ -457,9 +494,24 @@ def _map_server(
             item.ssl = True
         if ls.proxy_protocol:
             item.proxyProtocol = True
-        if ls.extra_parameters:
-            item.extraParameters = list(ls.extra_parameters)
+
+        extra_params = list(ls.extra_parameters)
+        if ls.default_server and not hoist_default:
+            extra_params.append("default_server")
+        if ls.reuseport and not hoist_reuseport:
+            extra_params.append("reuseport")
+        if ls.quic and not (has_cert and (ls.addr, ls.port) in ssl_endpoints):
+            extra_params.append("quic")
+        if ls.http2 and not ls.ssl:
+            extra_params.append("http2")
+        if extra_params:
+            item.extraParameters = extra_params
         listen_items.append(item)
+
+    if len(regex_loc_keys) > 1:
+        # NixOS sorts locations alphabetically unless priority preserves regex config order.
+        for idx, loc_key in enumerate(regex_loc_keys):
+            locations[loc_key].priority = 1000 + idx
 
     if listen_items:
         vhost.listen = listen_items
@@ -505,6 +557,147 @@ def _unique_vhost_key(base: str, existing: dict[str, NginxVirtualHostsEntry]) ->
     return f"{base}-{suffix}"
 
 
+def _expand_glob_paths(context: SystemContext, pattern: str) -> list[str]:
+    normalized = posixpath.normpath(pattern)
+    if not _GLOB_CHARS_RE.search(normalized):
+        return [normalized] if context.is_file(normalized) else []
+
+    parts = [p for p in normalized.split("/") if p]
+    candidates = ["/"]
+    for part in parts:
+        next_candidates: list[str] = []
+        has_glob = bool(_GLOB_CHARS_RE.search(part))
+        for base in candidates:
+            if has_glob:
+                if not context.is_dir(base):
+                    continue
+                for entry in context.list_directory(base):
+                    if fnmatch.fnmatchcase(entry, part):
+                        next_candidates.append(posixpath.join(base, entry))
+            else:
+                child = posixpath.join(base, part)
+                if context.path_exists(child):
+                    next_candidates.append(child)
+        candidates = next_candidates
+        if not candidates:
+            break
+
+    return [p for p in sorted(candidates) if context.is_file(p)]
+
+
+def _is_within_base_dir(path: str, base_dir: str) -> bool:
+    norm_base = posixpath.normpath(base_dir).rstrip("/")
+    norm_path = posixpath.normpath(path)
+    return norm_path == norm_base or norm_path.startswith(norm_base + "/")
+
+
+def _expand_directives(
+    context: SystemContext,
+    directives: list[NginxDirective] | tuple[NginxDirective, ...],
+    *,
+    base_dir: str,
+    active_stack: frozenset[str],
+    depth: int,
+    max_depth: int,
+    skip_include: Callable[[str], bool] | None,
+) -> list[NginxDirective]:
+    expanded: list[NginxDirective] = []
+    for directive in directives:
+        if (
+            directive.name == "include"
+            and directive.children is None
+            and directive.args
+        ):
+            raw_target = directive.args[0]
+            if skip_include is not None and skip_include(raw_target):
+                continue
+            # Nginx resolves relative include paths against the directory of nginx.conf.
+            resolved = (
+                posixpath.normpath(raw_target)
+                if raw_target.startswith("/")
+                else posixpath.normpath(posixpath.join(base_dir, raw_target))
+            )
+            if skip_include is not None and skip_include(resolved):
+                continue
+            if not _is_within_base_dir(resolved, base_dir):
+                logger.warning("Dropping out-of-tree nginx include: %s", raw_target)
+                continue
+            if depth >= max_depth:
+                logger.warning("Max nginx include depth reached at %s", resolved)
+                continue
+            for inc_path in _expand_glob_paths(context, resolved):
+                if inc_path in active_stack:
+                    logger.warning("Skipping cyclic nginx include: %s", inc_path)
+                    continue
+                if skip_include is not None and skip_include(inc_path):
+                    continue
+                content = context.read_file(inc_path)
+                if content is None:
+                    continue
+                parsed = parse_nginx_config(content)
+                expanded.extend(
+                    _expand_directives(
+                        context,
+                        parsed,
+                        base_dir=base_dir,
+                        active_stack=active_stack | {inc_path},
+                        depth=depth + 1,
+                        max_depth=max_depth,
+                        skip_include=skip_include,
+                    )
+                )
+            continue
+
+        if directive.children is not None:
+            new_children = _expand_directives(
+                context,
+                directive.children,
+                base_dir=base_dir,
+                active_stack=active_stack,
+                depth=depth,
+                max_depth=max_depth,
+                skip_include=skip_include,
+            )
+            expanded.append(
+                NginxDirective(
+                    name=directive.name,
+                    args=directive.args,
+                    raw_args=directive.raw_args,
+                    children=tuple(new_children),
+                )
+            )
+        else:
+            expanded.append(directive)
+
+    return expanded
+
+
+def load_nginx_config(
+    context: SystemContext,
+    entry_path: str = NGINX_CONF_PATH,
+    *,
+    base_dir: str = NGINX_CONF_DIR,
+    max_depth: int = MAX_INCLUDE_DEPTH,
+    skip_include: Callable[[str], bool] | None = None,
+) -> list[NginxDirective]:
+    """Reads, parses, and expands ``include`` directives confined within ``base_dir``."""
+    norm_entry = posixpath.normpath(entry_path)
+    norm_base = posixpath.normpath(base_dir)
+    content = context.read_file(norm_entry)
+    if content is None:
+        return []
+    parsed = parse_nginx_config(content)
+    return _expand_directives(
+        context,
+        parsed,
+        base_dir=norm_base,
+        active_stack=frozenset({norm_entry}),
+        depth=0,
+        max_depth=max_depth,
+        skip_include=skip_include,
+    )
+
+
 def _load_directives(context: SystemContext) -> list[NginxDirective]:
     if context.is_file(NGINX_CONF_PATH):
         return load_nginx_config(
@@ -542,12 +735,7 @@ def _load_directives(context: SystemContext) -> list[NginxDirective]:
 @nginx.scanner()
 def scan(context: SystemContext) -> Nginx | None:
     """Scans nginx systemd state and /etc/nginx configuration."""
-    service_enabled = context.systemctl.is_enabled(SERVICE_UNIT)
-    has_config = context.is_file(NGINX_CONF_PATH) or any(
-        context.is_dir(d) and bool(context.list_directory(d))
-        for d in FALLBACK_INCLUDE_DIRS
-    )
-    if not service_enabled and not has_config:
+    if not context.systemctl.is_enabled(SERVICE_UNIT):
         return None
 
     mod = Nginx(enable=True)
@@ -568,9 +756,9 @@ def scan(context: SystemContext) -> Nginx | None:
                     mod.workerProcesses = parsed_wp
         elif d.name == "user" and d.args:
             user_val = d.args[0]
-            if user_val not in STOCK_USERS:
+            if user_val not in STOCK_DISTRO_USERS:
                 mod.user = user_val
-            if len(d.args) >= 2 and d.args[1] not in STOCK_USERS:
+            if len(d.args) >= 2 and d.args[1] not in STOCK_DISTRO_USERS:
                 mod.group = d.args[1]
         elif d.name in ("pid", "daemon", "load_module"):
             continue
@@ -603,10 +791,12 @@ def scan(context: SystemContext) -> Nginx | None:
                 ):
                     # NixOS already defines this websocket upgrade map in http {}.
                     continue
-                elif (
-                    hd.name == "default_type" and hd.value == "application/octet-stream"
-                ):
+                elif hd.name == "default_type":
                     # NixOS always emits `default_type application/octet-stream;`.
+                    if hd.value != "application/octet-stream":
+                        logger.warning(
+                            "Dropping conflicting http default_type %r", hd.value
+                        )
                     continue
                 elif hd.name in ("access_log", "error_log") and _is_default_log(
                     hd.args
@@ -619,7 +809,10 @@ def scan(context: SystemContext) -> Nginx | None:
                     if parsed_st is not None:
                         mod.serverTokens = parsed_st
                     else:
-                        common_http.append(hd)
+                        # NixOS always emits `server_tokens on/off;`.
+                        logger.warning(
+                            "Dropping conflicting http server_tokens %r", hd.value
+                        )
                 elif hd.name == "ssl_protocols" and hd.args:
                     mod.sslProtocols = hd.value
                 elif hd.name == "ssl_ciphers" and hd.args:

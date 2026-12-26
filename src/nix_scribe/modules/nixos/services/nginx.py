@@ -21,6 +21,7 @@ class NginxVirtualHostsEntryLocationsEntry(NixModule):
     basicAuthFile: str = option()
     extraConfig: str = option()
     index: str = option()
+    priority: int = option(nix_default=1000)
     proxyPass: str = option()
     proxyWebsockets: bool = option()
     return_: str | int = option("return")

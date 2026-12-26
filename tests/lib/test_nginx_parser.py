@@ -1,12 +1,8 @@
-from pathlib import Path
-
-from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.nginx import (
     NginxDirective,
     NginxListen,
     format_nginx_directive,
     format_nginx_directives,
-    load_nginx_config,
     parse_nginx_bool,
     parse_nginx_config,
     parse_nginx_listen,
@@ -105,88 +101,6 @@ def test_format_nginx_directives_without_raw_args() -> None:
     assert rendered == (
         'keepalive 16;\nadd_header X-Frame-Options "SAME ORIGIN";\nempty_block {}'
     )
-
-
-def test_load_nginx_config_expands_globs_reuses_snippets_and_prevents_cycles(
-    tmp_path: Path,
-) -> None:
-    nginx_dir = tmp_path / "etc" / "nginx"
-    conf_d = nginx_dir / "conf.d"
-    sites_available = nginx_dir / "sites-available"
-    sites_enabled = nginx_dir / "sites-enabled"
-    snippets = nginx_dir / "snippets"
-    for d in (conf_d, sites_available, sites_enabled, snippets):
-        d.mkdir(parents=True)
-
-    (nginx_dir / "nginx.conf").write_text(
-        """\
-http {
-    include /etc/nginx/conf.d/*.conf;
-    include sites-enabled/*;
-    include /etc/nginx/modules-enabled/*.conf;
-    include /usr/share/nginx/modules/*.conf;
-}
-""",
-        encoding="utf-8",
-    )
-    (conf_d / "01-a.conf").write_text(
-        "include /etc/nginx/conf.d/02-b.conf;\nkeepalive_timeout 30;\n",
-        encoding="utf-8",
-    )
-    (conf_d / "02-b.conf").write_text(
-        "include /etc/nginx/conf.d/01-a.conf;\nsendfile on;\n",
-        encoding="utf-8",
-    )
-    (snippets / "tls.conf").write_text(
-        "ssl_certificate /etc/ssl/site.crt;\nssl_certificate_key /etc/ssl/site.key;\n",
-        encoding="utf-8",
-    )
-    site_a = sites_available / "a.conf"
-    site_a.write_text(
-        "server { server_name a.example; include snippets/tls.conf; }\n",
-        encoding="utf-8",
-    )
-    site_b = sites_available / "b.conf"
-    site_b.write_text(
-        "server { server_name b.example; include snippets/tls.conf; }\n",
-        encoding="utf-8",
-    )
-    (sites_enabled / "a.conf").symlink_to("/etc/nginx/sites-available/a.conf")
-    (sites_enabled / "b.conf").symlink_to("/etc/nginx/sites-available/b.conf")
-
-    outside = tmp_path / "usr" / "share" / "nginx" / "modules"
-    outside.mkdir(parents=True)
-    (outside / "mod.conf").write_text("load_module foo.so;\n", encoding="utf-8")
-
-    # Also test escaping via .. is ignored.
-    (conf_d / "03-escape.conf").write_text(
-        "include ../../etc/passwd;\n", encoding="utf-8"
-    )
-
-    ast = load_nginx_config(
-        SystemContext(tmp_path),
-        skip_include=lambda p: "modules-enabled" in p,
-    )
-    assert len(ast) == 1
-    http_children = ast[0].children
-    assert http_children is not None
-
-    servers = [d for d in http_children if d.name == "server"]
-    assert len(servers) == 2
-    for server in servers:
-        assert server.children is not None
-        assert any(c.name == "ssl_certificate" for c in server.children)
-
-    assert any(d.name == "sendfile" for d in http_children)
-    assert any(d.name == "keepalive_timeout" for d in http_children)
-    assert any(
-        d.name == "include" and "modules-enabled" in d.value for d in http_children
-    )
-    assert any(
-        d.name == "include" and "/usr/share/nginx/modules" in d.value
-        for d in http_children
-    )
-    assert not any(d.name == "load_module" for d in http_children)
 
 
 def test_parse_nginx_listen_variants() -> None:

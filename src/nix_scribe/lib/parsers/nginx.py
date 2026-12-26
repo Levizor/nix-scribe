@@ -1,20 +1,15 @@
-"""Format-pure parser and AST formatter for nginx configuration files."""
+"""Format-pure, I/O-free parser and AST formatter for nginx configuration files."""
 
 from __future__ import annotations
 
-import fnmatch
 import logging
-import posixpath
 import re
-from collections.abc import Callable
 from dataclasses import dataclass
 
-from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.scalars import parse_int
 
 logger = logging.getLogger(__name__)
 
-_GLOB_CHARS_RE = re.compile(r"[*?\[\]]")
 _NEEDS_QUOTE_RE = re.compile(r'[\s;{}#\'"]')
 
 _UPSTREAM_BOOL_FLAGS = frozenset({"backup", "down", "resolve", "drain"})
@@ -255,152 +250,6 @@ def parse_nginx_config(content: str) -> list[NginxDirective]:
     tokens = _scan_tokens(content)
     directives, _ = _parse_block(tokens, 0, expect_close=False)
     return directives
-
-
-def _expand_glob_paths(
-    context: SystemContext,
-    pattern: str,
-) -> list[str]:
-    normalized = posixpath.normpath(pattern)
-    if not _GLOB_CHARS_RE.search(normalized):
-        return [normalized] if context.is_file(normalized) else []
-
-    parts = [p for p in normalized.split("/") if p]
-    candidates = ["/"]
-    for part in parts:
-        next_candidates: list[str] = []
-        has_glob = bool(_GLOB_CHARS_RE.search(part))
-        for base in candidates:
-            if has_glob:
-                if not context.is_dir(base):
-                    continue
-                for entry in context.list_directory(base):
-                    if fnmatch.fnmatchcase(entry, part):
-                        next_candidates.append(posixpath.join(base, entry))
-            else:
-                child = posixpath.join(base, part)
-                if context.path_exists(child):
-                    next_candidates.append(child)
-        candidates = next_candidates
-        if not candidates:
-            break
-
-    return [p for p in sorted(candidates) if context.is_file(p)]
-
-
-def _is_within_base_dir(path: str, base_dir: str) -> bool:
-    norm_base = posixpath.normpath(base_dir).rstrip("/")
-    norm_path = posixpath.normpath(path)
-    return norm_path == norm_base or norm_path.startswith(norm_base + "/")
-
-
-def _expand_directives(
-    context: SystemContext,
-    directives: list[NginxDirective] | tuple[NginxDirective, ...],
-    *,
-    base_dir: str,
-    active_stack: frozenset[str],
-    depth: int,
-    max_depth: int,
-    skip_include: Callable[[str], bool] | None,
-) -> list[NginxDirective]:
-    expanded: list[NginxDirective] = []
-    for directive in directives:
-        if (
-            directive.name == "include"
-            and directive.children is None
-            and directive.args
-        ):
-            raw_target = directive.args[0]
-            if skip_include is not None and skip_include(raw_target):
-                expanded.append(directive)
-                continue
-            # Nginx resolves relative include paths against the directory of nginx.conf.
-            resolved = (
-                posixpath.normpath(raw_target)
-                if raw_target.startswith("/")
-                else posixpath.normpath(posixpath.join(base_dir, raw_target))
-            )
-            if skip_include is not None and skip_include(resolved):
-                expanded.append(directive)
-                continue
-            if not _is_within_base_dir(resolved, base_dir):
-                expanded.append(directive)
-                continue
-            if depth >= max_depth:
-                logger.warning("Max nginx include depth reached at %s", resolved)
-                continue
-            for inc_path in _expand_glob_paths(context, resolved):
-                if inc_path in active_stack:
-                    logger.warning("Skipping cyclic nginx include: %s", inc_path)
-                    continue
-                if skip_include is not None and skip_include(inc_path):
-                    continue
-                content = context.read_file(inc_path)
-                if content is None:
-                    continue
-                parsed = parse_nginx_config(content)
-                expanded.extend(
-                    _expand_directives(
-                        context,
-                        parsed,
-                        base_dir=base_dir,
-                        active_stack=active_stack | {inc_path},
-                        depth=depth + 1,
-                        max_depth=max_depth,
-                        skip_include=skip_include,
-                    )
-                )
-            continue
-
-        if directive.children is not None:
-            new_children = _expand_directives(
-                context,
-                directive.children,
-                base_dir=base_dir,
-                active_stack=active_stack,
-                depth=depth,
-                max_depth=max_depth,
-                skip_include=skip_include,
-            )
-            expanded.append(
-                NginxDirective(
-                    name=directive.name,
-                    args=directive.args,
-                    raw_args=directive.raw_args,
-                    children=tuple(new_children),
-                )
-            )
-        else:
-            expanded.append(directive)
-
-    return expanded
-
-
-def load_nginx_config(
-    context: SystemContext,
-    entry_path: str = "/etc/nginx/nginx.conf",
-    *,
-    base_dir: str | None = None,
-    max_depth: int = 16,
-    skip_include: Callable[[str], bool] | None = None,
-) -> list[NginxDirective]:
-    """Reads, parses, and recursively expands ``include`` directives within ``base_dir``."""
-    norm_entry = posixpath.normpath(entry_path)
-    norm_base = posixpath.normpath(base_dir or posixpath.dirname(norm_entry))
-    content = context.read_file(norm_entry)
-    if content is None:
-        return []
-    parsed = parse_nginx_config(content)
-    return _expand_directives(
-        context,
-        parsed,
-        base_dir=norm_base,
-        active_stack=frozenset({norm_entry}),
-        depth=0,
-        max_depth=max_depth,
-        skip_include=skip_include,
-    )
 
 
 def _split_listen_target(target: str) -> tuple[str, int | None] | None:
