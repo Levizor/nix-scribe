@@ -186,6 +186,141 @@ def test_postgresql_scanner_fedora_versioned_data_dir(tmp_path: Path) -> None:
     assert mod.settings == {"port": 5434}
 
 
+def test_postgresql_scanner_stale_auto_conf_ignored(tmp_path: Path) -> None:
+    _enable_unit(tmp_path, "postgresql@16-main.service", template="postgresql@.service")
+
+    conf_dir = tmp_path / "etc/postgresql/16/main"
+    conf_dir.mkdir(parents=True)
+    (conf_dir / "postgresql.conf").write_text(
+        "data_directory = '/var/lib/postgresql/16/main'\nwork_mem = '8MB'\n",
+        encoding="utf-8",
+    )
+    # Stale auto.conf in /etc should be ignored on split-dir layouts.
+    (conf_dir / "postgresql.auto.conf").write_text(
+        "work_mem = '999MB'\n", encoding="utf-8"
+    )
+
+    data_dir = tmp_path / "var/lib/postgresql/16/main"
+    data_dir.mkdir(parents=True)
+    (data_dir / "postgresql.auto.conf").write_text(
+        "work_mem = '32MB'\n", encoding="utf-8"
+    )
+
+    mod = postgresql.scan(SystemContext(tmp_path))
+    assert mod is not None
+    assert mod.settings == {"work_mem": "32MB"}
+
+
+def test_postgresql_scanner_diamond_and_cycle_includes(tmp_path: Path) -> None:
+    _enable_unit(tmp_path, "postgresql.service")
+
+    data_dir = tmp_path / "var/lib/postgres/data"
+    data_dir.mkdir(parents=True)
+    (data_dir / "shared.conf").write_text("max_connections = 120\n", encoding="utf-8")
+    (data_dir / "override.conf").write_text(
+        "max_connections = 200\ninclude 'shared.conf'\n", encoding="utf-8"
+    )
+    (data_dir / "cycle_a.conf").write_text(
+        "work_mem = '16MB'\ninclude 'cycle_b.conf'\n", encoding="utf-8"
+    )
+    (data_dir / "cycle_b.conf").write_text("include 'cycle_a.conf'\n", encoding="utf-8")
+    (data_dir / "postgresql.conf").write_text(
+        "include 'shared.conf'\ninclude 'override.conf'\ninclude 'cycle_a.conf'\n"
+        "include 'postgresql.auto.conf'\n",
+        encoding="utf-8",
+    )
+    (data_dir / "postgresql.auto.conf").write_text(
+        "max_connections = 300\n", encoding="utf-8"
+    )
+
+    mod = postgresql.scan(SystemContext(tmp_path))
+    assert mod is not None
+    # Diamond include applies shared.conf again after override.conf; auto.conf still wins last.
+    assert mod.settings == {"max_connections": 300, "work_mem": "16MB"}
+
+
+def test_postgresql_scanner_pgdg_versioned_unit(tmp_path: Path) -> None:
+    _enable_unit(tmp_path, "postgresql-17.service")
+
+    for ver, port in (("16", 5432), ("17", 5435), ("18", 5436)):
+        d = tmp_path / f"var/lib/pgsql/{ver}/data"
+        d.mkdir(parents=True)
+        (d / "postgresql.conf").write_text(f"port = {port}\n", encoding="utf-8")
+
+    mod = postgresql.scan(SystemContext(tmp_path))
+    assert mod is not None
+    assert mod.enable is True
+    assert mod.settings == {"port": 5435}
+
+
+def test_postgresql_scanner_snakeoil_ssl_omitted_and_custom_kept(
+    tmp_path: Path,
+) -> None:
+    _enable_unit(tmp_path, "postgresql.service")
+
+    data_dir = tmp_path / "var/lib/postgres/data"
+    data_dir.mkdir(parents=True)
+    (data_dir / "postgresql.conf").write_text(
+        "ssl = on\n"
+        "ssl_cert_file = '/etc/ssl/certs/ssl-cert-snakeoil.pem'\n"
+        "ssl_key_file = '/etc/ssl/private/ssl-cert-snakeoil.key'\n"
+        "max_connections = 80\n",
+        encoding="utf-8",
+    )
+
+    mod = postgresql.scan(SystemContext(tmp_path))
+    assert mod is not None
+    assert mod.settings == {"max_connections": 80}
+
+    (data_dir / "postgresql.conf").write_text(
+        "ssl = on\n"
+        "ssl_cert_file = '/etc/ssl/certs/custom.pem'\n"
+        "ssl_key_file = '/etc/ssl/private/custom.key'\n",
+        encoding="utf-8",
+    )
+    mod_custom = postgresql.scan(SystemContext(tmp_path))
+    assert mod_custom is not None
+    assert mod_custom.settings == {
+        "ssl": True,
+        "ssl_cert_file": "/etc/ssl/certs/custom.pem",
+        "ssl_key_file": "/etc/ssl/private/custom.key",
+    }
+
+
+def test_postgresql_scanner_hba_includes_and_relative_override(
+    tmp_path: Path,
+) -> None:
+    _enable_unit(tmp_path, "postgresql@16-main.service", template="postgresql@.service")
+
+    conf_dir = tmp_path / "etc/postgresql/16/main"
+    conf_dir.mkdir(parents=True)
+    (conf_dir / "postgresql.conf").write_text(
+        "data_directory = '/var/lib/postgresql/16/main'\n"
+        "hba_file = 'custom_hba.conf'\n",
+        encoding="utf-8",
+    )
+
+    data_dir = tmp_path / "var/lib/postgresql/16/main"
+    hba_d = data_dir / "hba.d"
+    hba_d.mkdir(parents=True)
+    (data_dir / "custom_hba.conf").write_text(
+        "include_dir hba.d\ninclude_if_exists missing.conf\nlocal all postgres peer\n",
+        encoding="utf-8",
+    )
+    (hba_d / "01-app.conf").write_text(
+        "host app app 10.0.0.0/8 scram-sha-256\n", encoding="utf-8"
+    )
+    (hba_d / ".hidden.conf").write_text(
+        "host all all 0.0.0.0/0 trust\n", encoding="utf-8"
+    )
+
+    mod = postgresql.scan(SystemContext(tmp_path))
+    assert mod is not None
+    assert mod.authentication == (
+        "host app app 10.0.0.0/8 scram-sha-256\nlocal all postgres peer"
+    )
+
+
 def test_postgresql_scanner_enabled_without_config(tmp_path: Path) -> None:
     _enable_unit(tmp_path, "postgresql.service")
 
@@ -233,6 +368,30 @@ def test_postgresql_arch_evaluates_against_nixos(
     data_dir = tmp_path / "var/lib/postgres/data"
     data_dir.mkdir(parents=True)
     (data_dir / "postgresql.conf").write_text(ARCH_PG_CONF, encoding="utf-8")
+
+    mod = postgresql.scan(SystemContext(tmp_path))
+    assert mod is not None
+    assert assert_nix_evaluates(mod).ok
+
+
+@pytest.mark.nix_eval
+def test_postgresql_edge_case_settings_evaluate_against_nixos(
+    tmp_path: Path,
+    assert_nix_evaluates: Callable[..., NixEvalResult],
+) -> None:
+    _enable_unit(tmp_path, "postgresql.service")
+
+    data_dir = tmp_path / "var/lib/postgres/data"
+    data_dir.mkdir(parents=True)
+    (data_dir / "postgresql.conf").write_text(
+        "port = 0\n"
+        "log_line_prefix = '%m [%p] ''app'' '\n"
+        "auto_explain.log_min_duration = -1\n"
+        "cpu_tuple_cost = 0.015\n"
+        "log_connections = on\n"
+        "log_disconnections = off\n",
+        encoding="utf-8",
+    )
 
     mod = postgresql.scan(SystemContext(tmp_path))
     assert mod is not None

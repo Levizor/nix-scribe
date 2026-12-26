@@ -1,4 +1,5 @@
 from nix_scribe.lib.parsers.postgresql import (
+    parse_pg_hba_include,
     parse_pg_hba_lines,
     parse_postgresql_config,
 )
@@ -21,6 +22,9 @@ shared_buffers = 256MB
 log_line_prefix = '%m [%p] ''db=%d'' '
 empty_str = ''
 escaped = 'a\\nb\\tc\\\\d\\'e'
+octal = '\\101\\040\\7'
+unknown_escape = '\\x'
+numeric_underscore = 1_000
 auto_explain.log_min_duration = 500
 """
     entries = parse_postgresql_config(content)["entries"]
@@ -41,6 +45,9 @@ auto_explain.log_min_duration = 500
         "log_line_prefix": "%m [%p] 'db=%d' ",
         "empty_str": "",
         "escaped": "a\nb\tc\\d'e",
+        "octal": "A \x07",
+        "unknown_escape": "x",
+        "numeric_underscore": "1_000",
         "auto_explain.log_min_duration": 500,
     }
 
@@ -74,12 +81,18 @@ work_mem = '8MB'
 def test_parse_postgresql_config_ignores_unterminated_and_invalid() -> None:
     content = """\
 bad line without value
+bad-key = 1
 unterminated = 'missing quote
+trailing = 'value' garbage
 empty_rhs =
-valid = yes
+valid = yes # trailing comment after unquoted
+valid_quoted = 'ok' # trailing comment after quote
 """
     entries = parse_postgresql_config(content)["entries"]
-    assert entries == [{"kind": "setting", "key": "valid", "value": True}]
+    assert entries == [
+        {"kind": "setting", "key": "valid", "value": True},
+        {"kind": "setting", "key": "valid_quoted", "value": "ok"},
+    ]
 
 
 def test_parse_pg_hba_lines_strips_comments_and_blanks() -> None:
@@ -88,6 +101,12 @@ def test_parse_pg_hba_lines_strips_comments_and_blanks() -> None:
 
 local   all             postgres                                peer
 host    "app#db"        appuser         10.0.0.0/8              scram-sha-256 # allow LAN
+host    "dir\\"         appuser         10.0.1.0/24             md5 # trailing backslash closes quote
+hostssl my_db           my_user \\
+        192.168.1.0/24 \\
+        scram-sha-256
+# continued \\
+still comment
    # indented comment
 host    all             all             127.0.0.1/32            md5
 """
@@ -95,5 +114,22 @@ host    all             all             127.0.0.1/32            md5
     assert lines == [
         "local   all             postgres                                peer",
         'host    "app#db"        appuser         10.0.0.0/8              scram-sha-256',
+        'host    "dir\\"         appuser         10.0.1.0/24             md5',
+        "hostssl my_db           my_user         192.168.1.0/24         scram-sha-256",
         "host    all             all             127.0.0.1/32            md5",
     ]
+
+
+def test_parse_pg_hba_include() -> None:
+    assert parse_pg_hba_include("include_dir hba.d") == ("include_dir", "hba.d")
+    assert parse_pg_hba_include('include "/etc/pg/extra rules.conf"') == (
+        "include",
+        "/etc/pg/extra rules.conf",
+    )
+    assert parse_pg_hba_include("include_if_exists opt.conf") == (
+        "include_if_exists",
+        "opt.conf",
+    )
+    assert parse_pg_hba_include('include "unterminated') is None
+    assert parse_pg_hba_include("include a.conf b.conf") is None
+    assert parse_pg_hba_include("host all all 127.0.0.1/32 md5") is None
