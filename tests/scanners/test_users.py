@@ -67,6 +67,7 @@ def test_users_scanner(tmp_path):
     assert hashed_pw_rec is not None
     assert hashed_pw_rec.value == "$6$hash"
     assert hashed_pw_rec.comment == SHADOW_HASH_WARNING
+    assert hashed_pw_rec.secret is True
     assert ("users", "users", "bob", "description") not in cfg
 
     rendered = NixRenderer().render_configuration(cfg)

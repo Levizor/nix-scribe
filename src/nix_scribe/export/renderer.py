@@ -193,6 +193,23 @@ def _format_block_comment(text: str) -> str:
     return f"/* {safe} */"
 
 
+def _is_hidden_comment_only_attrset(node: AttrSetNode) -> bool:
+    """Returns True when a non-empty attrset contains only comments or nested such attrsets."""
+    if not node.items:
+        return False
+    for item in node.items:
+        if isinstance(item, (CommentNode, EmptyLineNode)):
+            continue
+        if isinstance(item, BindingNode):
+            inner, _, _ = _unwrap_annotations(item.value)
+            if isinstance(inner, AttrSetNode) and _is_hidden_comment_only_attrset(
+                inner
+            ):
+                continue
+        return False
+    return True
+
+
 def _unwrap_annotations(value: Any) -> tuple[Any, list[str], list[str]]:
     """Peels outer AnnotatedExpr wrappers into `(inner_value, block_comments, inline_comments)`."""
     block_comments: list[str] = []
@@ -356,6 +373,12 @@ class NixRenderer:
                 inner_value, block_comments, inline_comments = _unwrap_annotations(
                     node.value
                 )
+                if (
+                    not self.options.include_comments
+                    and isinstance(inner_value, AttrSetNode)
+                    and _is_hidden_comment_only_attrset(inner_value)
+                ):
+                    continue
                 if node.comment:
                     self._write_comment(buf, node.comment, level)
                 for comment in block_comments:

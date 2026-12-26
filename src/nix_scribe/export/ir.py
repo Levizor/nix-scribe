@@ -186,6 +186,7 @@ class Conflict:
 
     source: str
     rejected_value: Any
+    secret: bool = False
 
 
 @dataclass(frozen=True)
@@ -199,6 +200,8 @@ class OptionRecord:
     source: str | None = None
     conflicts: tuple[Conflict, ...] = ()
     nix_default: Any = UNSET
+    secret: bool = False
+    redacted: bool = False
 
     @property
     def key(self) -> str:
@@ -313,6 +316,8 @@ class SystemConfiguration:
             else record.nix_default
         )
         merged_conflicts = (*existing.conflicts, *record.conflicts)
+        merged_secret = existing.secret or record.secret
+        merged_redacted = existing.redacted or record.redacted
 
         if isinstance(existing.value, list) and isinstance(record.value, list):
             self.options[record.path] = replace(
@@ -322,6 +327,8 @@ class SystemConfiguration:
                 arguments=merged_args,
                 conflicts=merged_conflicts,
                 nix_default=merged_default,
+                secret=merged_secret,
+                redacted=merged_redacted,
             )
             return None
 
@@ -332,16 +339,22 @@ class SystemConfiguration:
                 arguments=merged_args,
                 conflicts=merged_conflicts,
                 nix_default=merged_default,
+                secret=merged_secret,
+                redacted=merged_redacted,
             )
             return None
 
         conflict = Conflict(
-            source=record.source or "<unknown>", rejected_value=record.value
+            source=record.source or "<unknown>",
+            rejected_value=record.value,
+            secret=merged_secret,
         )
         self.options[record.path] = replace(
             existing,
             conflicts=(*existing.conflicts, conflict, *record.conflicts),
             nix_default=merged_default,
+            secret=merged_secret,
+            redacted=merged_redacted,
         )
         return conflict
 
@@ -354,6 +367,8 @@ class SystemConfiguration:
         arguments: Iterable[str] = (),
         source: str | None = None,
         nix_default: Any = UNSET,
+        secret: bool = False,
+        redacted: bool = False,
     ) -> Conflict | None:
         """Inserts or merges a leaf option, returning a Conflict if values disagree."""
         norm_path = self._to_path(path)
@@ -365,6 +380,8 @@ class SystemConfiguration:
                 arguments=frozenset(arguments),
                 source=source,
                 nix_default=nix_default,
+                secret=secret,
+                redacted=redacted,
             )
         )
 

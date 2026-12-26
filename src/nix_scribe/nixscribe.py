@@ -12,9 +12,11 @@ from typing import Any, Protocol
 from nix_scribe.export import (
     DefaultsMode,
     OptionRecord,
+    SecretsHandler,
     SystemConfiguration,
     SystemMetadata,
     filter_defaults,
+    get_secrets_handler,
 )
 from nix_scribe.lib.claims import ClaimRegistry
 from nix_scribe.lib.context import ElevationRequest, SystemContext
@@ -50,6 +52,7 @@ class NixScribe:
         use_sudo: bool | None = None,
         prompt_sudo: Callable[[str, str], bool] | None = None,
         defaults_mode: DefaultsMode = DefaultsMode.KEEP_ENABLE,
+        secrets_handler: SecretsHandler | str = "redact",
     ) -> None:
         resolved_sudo = use_sudo if use_sudo is not None else (os.geteuid() == 0)
         self.context = SystemContext(root_path, use_sudo=resolved_sudo)
@@ -57,7 +60,13 @@ class NixScribe:
         self.state: ScanState = ScanState(results=dict.fromkeys(self.scanners))
         self.config: SystemConfiguration | None = None
         self.defaults_mode: DefaultsMode = defaults_mode
+        self.secrets_handler: SecretsHandler = (
+            get_secrets_handler(secrets_handler)
+            if isinstance(secrets_handler, str)
+            else secrets_handler
+        )
         self.stripped_defaults: list[OptionRecord] = []
+        self.matched_secrets: list[OptionRecord] = []
         self._prompt_sudo = prompt_sudo
 
     @property
@@ -97,6 +106,7 @@ class NixScribe:
         scan_start = time.perf_counter()
         self.state = ScanState(results=dict.fromkeys(self.scanners))
         self.stripped_defaults = []
+        self.matched_secrets = []
         system_config = SystemConfiguration(metadata=self._collect_metadata())
 
         for scanner in self.scanners.values():
@@ -117,7 +127,10 @@ class NixScribe:
                     len(matched_defaults),
                 )
                 for rec in matched_defaults:
-                    logger.debug("Omitted default option: %s = %r", rec.key, rec.value)
+                    display_val = "<redacted>" if rec.secret else repr(rec.value)
+                    logger.debug(
+                        "Omitted default option: %s = %s", rec.key, display_val
+                    )
             # Clear scanners whose emitted options were all stripped and have no standalone assets
             for scanner_name, result in list(self.state.results.items()):
                 if result is not None and scanner_name not in system_config.sources:
@@ -128,7 +141,30 @@ class NixScribe:
                 len(matched_defaults),
             )
             for rec in matched_defaults:
-                logger.debug("Annotated default option: %s = %r", rec.key, rec.value)
+                display_val = "<redacted>" if rec.secret else repr(rec.value)
+                logger.debug("Annotated default option: %s = %s", rec.key, display_val)
+
+        system_config, matched_secrets = self.secrets_handler.handle(system_config)
+        self.matched_secrets = matched_secrets
+        if matched_secrets:
+            handler_name = self.secrets_handler.name
+            if handler_name == "include":
+                logger.warning(
+                    "Included %d secret(s) in generated configuration; do not commit publicly",
+                    len(matched_secrets),
+                )
+            else:
+                logger.info(
+                    "Handled %d secret(s) using '%s' handler",
+                    len(matched_secrets),
+                    handler_name,
+                )
+            for rec in matched_secrets:
+                logger.debug("Handled secret (%s): %s", handler_name, rec.key)
+            # Clear scanners whose emitted options were all removed and have no standalone assets
+            for scanner_name, result in list(self.state.results.items()):
+                if result is not None and scanner_name not in system_config.sources:
+                    self.state.record_result(scanner_name, None)
 
         total_scanners = len(self.scanners)
         scan_duration = time.perf_counter() - scan_start
@@ -186,8 +222,13 @@ class NixScribe:
                         self.state.record_result(scanner.name, scan_data)
                         conflicts = target.merge(mod_cfg)
                         for conflict in conflicts:
+                            rejected = (
+                                "<redacted>"
+                                if conflict.secret
+                                else repr(conflict.rejected_value)
+                            )
                             logger.warning(
-                                f"Conflict from '{conflict.source}': rejected '{conflict.rejected_value}'"
+                                f"Conflict from '{conflict.source}': rejected {rejected}"
                             )
                         typed_claims = scan_data.resolve_typed_claims()
                         if typed_claims:

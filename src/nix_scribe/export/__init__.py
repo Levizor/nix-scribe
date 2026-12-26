@@ -58,13 +58,32 @@ from nix_scribe.export.renderer import (
     NixRenderer,
     escape_nix_string,
 )
+from nix_scribe.export.secrets import (
+    SECRETS_HANDLER_REGISTRY,
+    IncludeSecretsHandler,
+    RedactSecretsHandler,
+    SecretsHandler,
+    SecretsHandlerRegistry,
+    StripSecretsHandler,
+    UnknownSecretsHandlerError,
+    apply_secrets_handler,
+    get_secrets_handler,
+    list_secrets_handlers,
+    register_secrets_handler,
+    unregister_secrets_handler,
+)
 
 register_exporter(ClassicExporter())
 register_exporter(FlakeExporter())
 register_exporter(FlakePartsExporter())
 
+register_secrets_handler(RedactSecretsHandler())
+register_secrets_handler(StripSecretsHandler())
+register_secrets_handler(IncludeSecretsHandler())
+
 __all__ = [
     "EXPORTER_REGISTRY",
+    "SECRETS_HANDLER_REGISTRY",
     "AnnotatedExpr",
     "AssetPathResolver",
     "AssetRecord",
@@ -82,6 +101,7 @@ __all__ = [
     "FileTree",
     "FlakeExporter",
     "FlakePartsExporter",
+    "IncludeSecretsHandler",
     "InlineComment",
     "LambdaNode",
     "ModularizationLevel",
@@ -92,18 +112,26 @@ __all__ = [
     "OptionPath",
     "OptionRecord",
     "RawExpr",
+    "RedactSecretsHandler",
+    "SecretsHandler",
+    "SecretsHandlerRegistry",
+    "StripSecretsHandler",
     "SystemConfiguration",
     "SystemMetadata",
     "UNSET",
     "UnknownExporterError",
+    "UnknownSecretsHandlerError",
     "WithExpr",
+    "apply_secrets_handler",
     "collect_expr_assets",
     "escape_nix_string",
     "filter_defaults",
     "format_option_path",
     "format_segment",
     "get_exporter",
+    "get_secrets_handler",
     "list_exporters",
+    "list_secrets_handlers",
     "nix_annotated",
     "nix_call",
     "nix_raw",
@@ -111,5 +139,7 @@ __all__ = [
     "normalize_literal_segment",
     "parse_option_path",
     "register_exporter",
+    "register_secrets_handler",
     "unregister_exporter",
+    "unregister_secrets_handler",
 ]

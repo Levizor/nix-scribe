@@ -136,6 +136,7 @@ def _emit_value_records(
     records: list[OptionRecord],
     root_records: list[OptionRecord],
     nix_default: Any = UNSET,
+    secret: bool = False,
 ) -> None:
     """Recursively collects leaf OptionRecord instances from a configured option value."""
     if isinstance(val, AnnotatedExpr) and not val.inline:
@@ -148,6 +149,7 @@ def _emit_value_records(
             records,
             root_records,
             nix_default=nix_default,
+            secret=secret,
         )
         return
 
@@ -160,6 +162,7 @@ def _emit_value_records(
             records=records,
             root_records=root_records,
             inherited_args=field_args,
+            inherited_secret=secret,
         )
         if comment and len(records) > before:
             first = records[before]
@@ -189,6 +192,7 @@ def _emit_value_records(
                 records,
                 root_records,
                 nix_default=child_default,
+                secret=secret,
             )
         if comment and len(records) > before:
             first = records[before]
@@ -214,6 +218,7 @@ def _emit_value_records(
                 arguments=field_args | frozenset(list_args),
                 source=source,
                 nix_default=nix_default,
+                secret=secret,
             )
         )
         return
@@ -229,6 +234,7 @@ def _emit_value_records(
             arguments=field_args,
             source=source,
             nix_default=nix_default,
+            secret=secret,
         )
     )
 
@@ -240,6 +246,7 @@ def _collect_module_records(
     records: list[OptionRecord],
     root_records: list[OptionRecord],
     inherited_args: frozenset[str] = frozenset(),
+    inherited_secret: bool = False,
 ) -> None:
     """Collects OptionRecord leaves from a NixModule instance."""
     module_args = (
@@ -259,6 +266,7 @@ def _collect_module_records(
         meta = get_option_metadata(f)
         merged_comment = _combine_comments(meta.comment, dyn_comment)
         field_args = module_args | frozenset(meta.arguments)
+        field_secret = inherited_secret or meta.secret
 
         nix_path: str = meta.path if meta.path is not None else f.name
         is_inline: bool = meta.inline or nix_path == ""
@@ -281,6 +289,7 @@ def _collect_module_records(
             target,
             root_records,
             nix_default=meta.nix_default,
+            secret=field_secret,
         )
 
 
