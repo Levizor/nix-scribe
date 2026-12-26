@@ -39,6 +39,7 @@ KNOWN_SECTIONS = frozenset(
         "cdma",
         "modem-gps",
         "wifi",
+        "compass",
         "static-source",
     }
 )
@@ -172,7 +173,7 @@ def scan(context: SystemContext) -> Geoclue2 | None:
                 mod.staticAccuracy,
             ) = location
         else:
-            logger.warning(
+            logger.info(
                 "Skipping enableStatic because %s is missing or invalid",
                 GEOLOCATION_PATH,
             )

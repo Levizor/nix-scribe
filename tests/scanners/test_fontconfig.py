@@ -169,6 +169,31 @@ def test_fontconfig_preserves_numeric_font_names(tmp_path: Path) -> None:
     assert mod.defaultFonts.monospace == ["3270"]
 
 
+def test_fontconfig_skips_vendor_conf_d_symlinks(tmp_path: Path) -> None:
+    vendor_dir = tmp_path / "usr" / "share" / "fontconfig" / "conf.default"
+    vendor_dir.mkdir(parents=True)
+    vendor_file = vendor_dir / "60-latin.conf"
+    vendor_file.write_text(
+        "<fontconfig><alias><family>monospace</family><prefer><family>DejaVu Sans Mono</family></prefer></alias></fontconfig>",
+        encoding="utf-8",
+    )
+    conf_d = tmp_path / "etc" / "fonts" / "conf.d"
+    conf_d.mkdir(parents=True)
+    (conf_d / "60-latin.conf").symlink_to(
+        "/usr/share/fontconfig/conf.default/60-latin.conf"
+    )
+
+    assert fontconfig.scan(SystemContext(tmp_path)) is None
+
+    (conf_d / "99-user.conf").write_text(
+        "<fontconfig><alias><family>monospace</family><prefer><family>Fira Code</family></prefer></alias></fontconfig>",
+        encoding="utf-8",
+    )
+    mod = fontconfig.scan(SystemContext(tmp_path))
+    assert mod is not None
+    assert mod.defaultFonts.monospace == ["Fira Code"]
+
+
 @pytest.mark.nix_eval
 def test_fontconfig_evaluates_against_nixos(
     tmp_path: Path,

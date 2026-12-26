@@ -24,6 +24,10 @@ fontconfig = Scanner("fonts.fontconfig", phase=ScannerPhase.NORMAL)
 
 CONF_D_DIR = "/etc/fonts/conf.d"
 LOCAL_CONF_PATH = "/etc/fonts/local.conf"
+VENDOR_FONTCONFIG_PREFIXES = (
+    "/usr/share/fontconfig/",
+    "/usr/share/fonts/",
+)
 
 DEFAULT_FONT_FAMILIES = {
     "serif": "serif",
@@ -101,6 +105,21 @@ def _build_custom_aliases(
     return result
 
 
+def _read_user_conf_d(context: SystemContext, reader: ConfigReader) -> dict[str, Any]:
+    # Distros populate /etc/fonts/conf.d with symlinks into /usr/share/fontconfig/;
+    # skip those vendor defaults so stock fallback font lists are not echoed.
+    files: list[str] = []
+    for path in context.list_files(CONF_D_DIR, suffix=".conf"):
+        if context.is_symlink(path):
+            target = context.readlink(path, recursive=True)
+            if target and target.startswith(VENDOR_FONTCONFIG_PREFIXES):
+                continue
+        files.append(path)
+    if not files:
+        return {}
+    return reader.read_merge_configs_from_paths_list(files)
+
+
 @fontconfig.scanner()
 def scan(context: SystemContext) -> Fontconfig | None:
     has_conf_d = context.path_exists(CONF_D_DIR)
@@ -110,7 +129,7 @@ def scan(context: SystemContext) -> Fontconfig | None:
 
     # Keep normalize=False so numeric font names (e.g. "3270") stay strings.
     reader = ConfigReader(context, parse_fontconfig, normalize=False, suffix=".conf")
-    conf_d_data = reader.read_config(CONF_D_DIR) if has_conf_d else {}
+    conf_d_data = _read_user_conf_d(context, reader) if has_conf_d else {}
     local_data = reader.read_config(LOCAL_CONF_PATH) if has_local else {}
 
     edits: dict[str, Any] = {

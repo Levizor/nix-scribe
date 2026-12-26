@@ -166,7 +166,7 @@ def test_plasma_login_manager_scanner_disabled(tmp_path, monkeypatch):
 
 
 def test_plasma_login_manager_scanner_configured(tmp_path, monkeypatch):
-    plasma_conf = "[General]\nTheme=default\n"
+    plasma_conf = "[General]\nTheme=default\n[Autologin]\nSession=plasma\n"
     etc_dir = tmp_path / "etc"
     etc_dir.mkdir(parents=True, exist_ok=True)
     (etc_dir / "plasmalogin.conf").write_text(plasma_conf)
@@ -181,7 +181,11 @@ def test_plasma_login_manager_scanner_configured(tmp_path, monkeypatch):
     mod = plasma_login_manager.scan(context)
     assert isinstance(mod, PlasmaLoginManager)
     assert mod.enable is True
-    assert mod.settings == {"General": {"Theme": "default"}}
+    assert mod.settings == {
+        "General": {"Theme": "default"},
+        "Autologin": {"Session": "plasma"},
+    }
+    assert mod.defaultSession == "plasma"
     assert mod.resolve_claims() == {"kdePackages.plasma-login-manager"}
 
     cfg = mod.to_config()
@@ -189,6 +193,7 @@ def test_plasma_login_manager_scanner_configured(tmp_path, monkeypatch):
         cfg.get(("services", "displayManager", "plasma-login-manager", "enable")).value
         is True
     )
+    assert cfg.get(("services", "displayManager", "defaultSession")).value == "plasma"
     assert (
         cfg.get(
             (

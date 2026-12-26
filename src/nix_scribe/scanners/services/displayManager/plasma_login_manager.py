@@ -25,5 +25,11 @@ def scan(context: SystemContext) -> PlasmaLoginManager | None:
     mod = PlasmaLoginManager(enable=True)
     if config:
         mod.settings = config
+        autologin = config.get("Autologin")
+        if isinstance(autologin, dict):
+            session = autologin.get("Session")
+            if isinstance(session, str) and session.strip():
+                # Overrides conflicting mkDefault defaultSession when multiple DEs/WMs (e.g. plasma6 + niri) are enabled.
+                mod.defaultSession = session.strip()
 
     return mod

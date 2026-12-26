@@ -12,3 +12,4 @@ class PlasmaLoginManager(
 
     enable: bool = option(nix_default=False)
     settings: dict[str, Any] = option()
+    defaultSession: str = option("services.displayManager.defaultSession", root=True)
