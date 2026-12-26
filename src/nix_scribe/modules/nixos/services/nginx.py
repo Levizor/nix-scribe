@@ -54,6 +54,7 @@ class Nginx(NixModule, prefix="services.nginx", claims={"nginx"}):
     """services.nginx configuration."""
 
     enable: bool = option(nix_default=False)
+    appendConfig: str = option(nix_default="")
     commonHttpConfig: str = option(nix_default="")
     clientMaxBodySize: str = option(nix_default="10m")
     eventsConfig: str = option(nix_default="")

@@ -744,6 +744,8 @@ def scan(context: SystemContext) -> Nginx | None:
     common_http: list[NginxDirective] = []
     upstreams: dict[str, NginxUpstreamsEntry] = {}
     vhosts: dict[str, NginxVirtualHostsEntry] = {}
+    worker_rlimit_nofile: int | None = None
+    worker_connections: int | None = None
 
     for d in directives:
         if d.name == "worker_processes" and d.args:
@@ -766,8 +768,17 @@ def scan(context: SystemContext) -> Nginx | None:
             continue
         elif d.name == "include" and _should_skip_include(d.value):
             continue
+        elif d.name == "worker_rlimit_nofile" and d.args:
+            parsed_rl = parse_int(d.args[0], minimum=1)
+            if parsed_rl is not None:
+                worker_rlimit_nofile = parsed_rl
         elif d.name == "events" and d.children:
             mod.eventsConfig = format_nginx_directives(d.children)
+            for ed in d.children:
+                if ed.name == "worker_connections" and ed.args:
+                    parsed_wc = parse_int(ed.args[0], minimum=1)
+                    if parsed_wc is not None:
+                        worker_connections = parsed_wc
         elif d.name == "stream" and d.children:
             mod.streamConfig = format_nginx_directives(d.children)
         elif d.name == "http" and d.children:
@@ -828,6 +839,13 @@ def scan(context: SystemContext) -> Nginx | None:
                         common_http.append(hd)
                 else:
                     common_http.append(hd)
+
+    # NixOS runs gixy on nginx.conf and fails build when worker_connections is set
+    # without worker_rlimit_nofile >= 2 * worker_connections.
+    if worker_rlimit_nofile is not None:
+        mod.appendConfig = f"worker_rlimit_nofile {worker_rlimit_nofile};"
+    elif worker_connections is not None:
+        mod.appendConfig = f"worker_rlimit_nofile {worker_connections * 2};"
 
     if common_http:
         mod.commonHttpConfig = format_nginx_directives(common_http)
