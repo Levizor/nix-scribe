@@ -10,6 +10,7 @@ paths and NixOS-owned keys (`listen_addresses`, `jit`, `log_destination`,
 import posixpath
 from typing import Any
 
+from nix_scribe.export.expr import nix_raw
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.parser import ConfigReader
 from nix_scribe.lib.parsers.postgresql import (
@@ -27,15 +28,110 @@ UNIT_NAMES = ["postgresql.service"]
 TEMPLATE_UNIT = "postgresql@.service"
 
 DEBIAN_ETC_DIR = "/etc/postgresql"
+DEBIAN_SHARE_DIR = "/usr/share/postgresql"
+DEBIAN_LIB_DIR = "/usr/lib/postgresql"
 FEDORA_PGSQL_DIR = "/var/lib/pgsql"
 FEDORA_DATA_DIR = "/var/lib/pgsql/data"
+FEDORA_SHARE_EXT_DIR = "/usr/share/pgsql/extension"
+FEDORA_LIB_DIRS = ("/usr/lib64/pgsql", "/usr/lib/pgsql")
 ARCH_DATA_DIR = "/var/lib/postgres/data"
+ARCH_SHARE_EXT_DIR = "/usr/share/postgresql/extension"
+ARCH_LIB_DIR = "/usr/lib/postgresql"
+PGDG_PREFIX = "pgsql-"
 
 SNAKEOIL_SSL_CERT = "/etc/ssl/certs/ssl-cert-snakeoil.pem"
 SNAKEOIL_SSL_KEY = "/etc/ssl/private/ssl-cert-snakeoil.key"
 
 MAX_INCLUDE_DEPTH = 10
 LOCAL_LISTEN_ADDRESSES = frozenset({"localhost", "127.0.0.1", "::1"})
+
+# Maps .control stems to non-broken, free attrs in pkgs.postgresql.pkgs.
+# Built-in contrib extensions (pg_stat_statements, pg_trgm, uuid-ossp, etc.) are omitted.
+EXTENSION_CONTROL_MAP: dict[str, str] = {
+    "address_standardizer": "postgis",
+    "address_standardizer_data_us": "postgis",
+    "age": "age",
+    "anon": "anonymizer",
+    "byteamagic": "pg_byteamagic",
+    "citus": "citus",
+    "datasketches": "apache_datasketches",
+    "ddlx": "pgddl",
+    "h3": "h3-pg",
+    "h3_postgis": "h3-pg",
+    "hll": "pg_hll",
+    "http": "pgsql-http",
+    "hypopg": "hypopg",
+    "ip4r": "ip4r",
+    "ogr_fdw": "ogr_fdw",
+    "periods": "periods",
+    "pg_background": "pg_background",
+    "pg_bigm": "pg_bigm",
+    "pg_cron": "pg_cron",
+    "pg_csv": "pg_csv",
+    "pg_duckdb": "pg_duckdb",
+    "pg_graphql": "pg_graphql",
+    "pg_hint_plan": "pg_hint_plan",
+    "pg_ivm": "pg_ivm",
+    "pg_jsonschema": "pg_jsonschema",
+    "pg_libversion": "pg_libversion",
+    "pg_net": "pg_net",
+    "pg_partman": "pg_partman",
+    "pg_rational": "pg_rational",
+    "pg_relusage": "pg_relusage",
+    "pg_repack": "pg_repack",
+    "pg_search": "pg_search",
+    "pg_similarity": "pg_similarity",
+    "pg_squeeze": "pg_squeeze",
+    "pg_textsearch": "pg_textsearch",
+    "pg_tle": "pg_tle",
+    "pg_uuidv7": "pg_uuidv7",
+    "pg_when": "pg_when",
+    "pgactive": "pgactive",
+    "pgaudit": "pgaudit",
+    "pgjwt": "pgjwt",
+    "pgmq": "pgmq",
+    "pgroonga": "pgroonga",
+    "pgrouting": "pgrouting",
+    "pgsodium": "pgsodium",
+    "pgtap": "pgtap",
+    "pgx_ulid": "pgx_ulid",
+    "plperl": "plperl",
+    "plperlu": "plperl",
+    "plpgsql_check": "plpgsql_check",
+    "plpython3u": "plpython3",
+    "plr": "plr",
+    "pltcl": "pltcl",
+    "pltclu": "pltcl",
+    "pointcloud": "pointcloud",
+    "pointcloud_postgis": "pointcloud",
+    "postgis": "postgis",
+    "postgis_raster": "postgis",
+    "postgis_sfcgal": "postgis",
+    "postgis_tiger_geocoder": "postgis",
+    "postgis_topology": "postgis",
+    "roaringbitmap": "pg_roaringbitmap",
+    "rum": "rum",
+    "semver": "pg-semver",
+    "system_stats": "system_stats",
+    "tds_fdw": "tds_fdw",
+    "temporal_tables": "temporal_tables",
+    # Upstream timescaledb is unfree; default to the Apache-2.0 build.
+    "timescaledb": "timescaledb-apache",
+    "tin": "lead",
+    "topn": "pg_topn",
+    "vchord": "vectorchord",
+    "vector": "pgvector",
+    "vectorscale": "pgvectorscale",
+}
+
+# Maps shared_preload_libraries / .so stems (including preload-only modules without .control files).
+EXTENSION_LIB_MAP: dict[str, str] = {
+    **EXTENSION_CONTROL_MAP,
+    "pg_partman_bgw": "pg_partman",
+    "repmgr": "repmgr",
+    "safeupdate": "pg_safeupdate",
+    "wal2json": "wal2json",
+}
 
 # Distro plumbing or keys managed directly by NixOS services.postgresql.
 OMITTED_SETTINGS = frozenset(
@@ -239,6 +335,126 @@ def _load_auth_lines(
     return lines
 
 
+def _detect_major_version(
+    context: SystemContext, config_dir: str, data_dir: str | None
+) -> str | None:
+    if config_dir.startswith(f"{DEBIAN_ETC_DIR}/"):
+        rel = config_dir.removeprefix(f"{DEBIAN_ETC_DIR}/")
+        first = rel.split("/", 1)[0]
+        if first and all(part.isdigit() for part in first.split(".")):
+            return first.split(".", 1)[0]
+    if config_dir.startswith(f"{FEDORA_PGSQL_DIR}/"):
+        rel = config_dir.removeprefix(f"{FEDORA_PGSQL_DIR}/")
+        first = rel.split("/", 1)[0]
+        if (
+            first
+            and first != "data"
+            and all(part.isdigit() for part in first.split("."))
+        ):
+            return first.split(".", 1)[0]
+
+    for candidate_dir in (data_dir, config_dir):
+        if not candidate_dir:
+            continue
+        pg_version_path = posixpath.join(candidate_dir, "PG_VERSION")
+        if context.is_file(pg_version_path):
+            content = context.read_file(pg_version_path)
+            if content:
+                ver = content.strip().split(".", 1)[0]
+                if ver.isdigit():
+                    return ver
+    return None
+
+
+def _pgdg_dirs(context: SystemContext, suffix: str) -> list[str]:
+    dirs: list[str] = []
+    for entry in context.list_directory("/usr"):
+        if entry.startswith(PGDG_PREFIX) and entry.removeprefix(PGDG_PREFIX).isdigit():
+            candidate = posixpath.join("/usr", entry, suffix)
+            if context.is_dir(candidate):
+                dirs.append(candidate)
+    return dirs
+
+
+def _discover_extension_dirs(
+    context: SystemContext, major_version: str | None
+) -> list[str]:
+    candidates: list[str] = []
+    if major_version is not None:
+        candidates.extend(
+            [
+                posixpath.join(DEBIAN_SHARE_DIR, major_version, "extension"),
+                posixpath.join(
+                    "/usr", f"{PGDG_PREFIX}{major_version}", "share", "extension"
+                ),
+                ARCH_SHARE_EXT_DIR,
+                FEDORA_SHARE_EXT_DIR,
+            ]
+        )
+    else:
+        candidates.extend([ARCH_SHARE_EXT_DIR, FEDORA_SHARE_EXT_DIR])
+        for entry in context.list_directory(DEBIAN_SHARE_DIR):
+            if entry.isdigit():
+                candidates.append(posixpath.join(DEBIAN_SHARE_DIR, entry, "extension"))
+        candidates.extend(_pgdg_dirs(context, "share/extension"))
+    return [d for d in dict.fromkeys(candidates) if context.is_dir(d)]
+
+
+def _discover_lib_dirs(context: SystemContext, major_version: str | None) -> list[str]:
+    candidates: list[str] = []
+    if major_version is not None:
+        candidates.extend(
+            [
+                posixpath.join(DEBIAN_LIB_DIR, major_version, "lib"),
+                posixpath.join("/usr", f"{PGDG_PREFIX}{major_version}", "lib"),
+                ARCH_LIB_DIR,
+                *FEDORA_LIB_DIRS,
+            ]
+        )
+    else:
+        candidates.extend([ARCH_LIB_DIR, *FEDORA_LIB_DIRS])
+        for entry in context.list_directory(DEBIAN_LIB_DIR):
+            if entry.isdigit():
+                candidates.append(posixpath.join(DEBIAN_LIB_DIR, entry, "lib"))
+        candidates.extend(_pgdg_dirs(context, "lib"))
+    return [d for d in dict.fromkeys(candidates) if context.is_dir(d)]
+
+
+def _detect_extensions(
+    context: SystemContext,
+    *,
+    config_dir: str,
+    data_dir: str | None,
+    raw_settings: dict[str, Any],
+) -> list[str]:
+    major_version = _detect_major_version(context, config_dir, data_dir)
+    found: set[str] = set()
+
+    for ext_dir in _discover_extension_dirs(context, major_version):
+        for file_path in context.list_files(ext_dir, suffix=".control"):
+            stem = posixpath.basename(file_path).removesuffix(".control")
+            attr = EXTENSION_CONTROL_MAP.get(stem)
+            if attr is not None:
+                found.add(attr)
+
+    for lib_dir in _discover_lib_dirs(context, major_version):
+        for file_path in context.list_files(lib_dir, suffix=".so"):
+            stem = posixpath.basename(file_path).removesuffix(".so")
+            attr = EXTENSION_LIB_MAP.get(stem)
+            if attr is not None:
+                found.add(attr)
+
+    preload_raw = raw_settings.get("shared_preload_libraries")
+    if isinstance(preload_raw, str):
+        for entry in preload_raw.split(","):
+            name = posixpath.basename(entry.strip()).removesuffix(".so")
+            attr = EXTENSION_LIB_MAP.get(name)
+            if attr is not None:
+                found.add(attr)
+
+    return sorted(found)
+
+
 @postgresql.scanner()
 def scan(context: SystemContext) -> Postgresql | None:
     enabled_instances = context.systemctl.enabled_instances(TEMPLATE_UNIT)
@@ -341,5 +557,15 @@ def scan(context: SystemContext) -> Postgresql | None:
     ident_lines = _load_auth_lines(context, auth_reader, ident_path, set(), 0)
     if ident_lines:
         mod.identMap = "\n".join(ident_lines)
+
+    extensions = _detect_extensions(
+        context,
+        config_dir=config_dir,
+        data_dir=data_dir,
+        raw_settings=raw_settings,
+    )
+    if extensions:
+        mod.extensions = nix_raw(f"ps: with ps; [ {' '.join(extensions)} ]")
+        mod.claim(*(f"postgresqlPackages.{ext}" for ext in extensions))
 
     return mod

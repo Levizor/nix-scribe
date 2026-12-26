@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 
+from nix_scribe.export.expr import nix_raw
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.emitter import emit_config
 from nix_scribe.scanners.services.postgresql import postgresql
@@ -374,6 +375,115 @@ def test_postgresql_arch_evaluates_against_nixos(
     assert assert_nix_evaluates(mod).ok
 
 
+def test_postgresql_scanner_extensions_debian_ubuntu(tmp_path: Path) -> None:
+    _enable_unit(tmp_path, "postgresql@16-main.service", template="postgresql@.service")
+
+    conf_dir = tmp_path / "etc/postgresql/16/main"
+    conf_dir.mkdir(parents=True)
+    (conf_dir / "postgresql.conf").write_text(
+        "shared_preload_libraries = 'wal2json, pg_stat_statements, timescaledb'\n",
+        encoding="utf-8",
+    )
+
+    ext_16 = tmp_path / "usr/share/postgresql/16/extension"
+    ext_16.mkdir(parents=True)
+    for name in (
+        "vector.control",
+        "postgis.control",
+        "postgis_topology.control",
+        "pg_stat_statements.control",
+        "pg_trgm.control",
+        "h3.control",
+        "semver.control",
+        "http.control",
+        "anon.control",
+        "plpython3u.control",
+    ):
+        (ext_16 / name).write_text("default_version = '1.0'\n", encoding="utf-8")
+
+    # Older cluster version directory must be ignored when active cluster is 16.
+    ext_14 = tmp_path / "usr/share/postgresql/14/extension"
+    ext_14.mkdir(parents=True)
+    (ext_14 / "citus.control").write_text(
+        "default_version = '12.0'\n", encoding="utf-8"
+    )
+
+    lib_16 = tmp_path / "usr/lib/postgresql/16/lib"
+    lib_16.mkdir(parents=True)
+    (lib_16 / "safeupdate.so").write_bytes(b"")
+
+    mod = postgresql.scan(SystemContext(tmp_path))
+    assert mod is not None
+    expected = [
+        "anonymizer",
+        "h3-pg",
+        "pg-semver",
+        "pg_safeupdate",
+        "pgsql-http",
+        "pgvector",
+        "plpython3",
+        "postgis",
+        "timescaledb-apache",
+        "wal2json",
+    ]
+    assert mod.extensions == nix_raw(f"ps: with ps; [ {' '.join(expected)} ]")
+    assert mod.resolve_claims() == {
+        "postgresql",
+        *(f"postgresqlPackages.{ext}" for ext in expected),
+    }
+
+
+def test_postgresql_scanner_extensions_fedora_pgdg_and_arch(tmp_path: Path) -> None:
+    _enable_unit(tmp_path, "postgresql-17.service")
+
+    data_dir = tmp_path / "var/lib/pgsql/17/data"
+    data_dir.mkdir(parents=True)
+    (data_dir / "postgresql.conf").write_text("port = 5432\n", encoding="utf-8")
+
+    pgdg_ext = tmp_path / "usr/pgsql-17/share/extension"
+    pgdg_ext.mkdir(parents=True)
+    (pgdg_ext / "timescaledb.control").write_text(
+        "default_version = '2.0'\n", encoding="utf-8"
+    )
+    (pgdg_ext / "pg_trgm.control").write_text(
+        "default_version = '1.6'\n", encoding="utf-8"
+    )
+
+    pgdg_lib = tmp_path / "usr/pgsql-17/lib"
+    pgdg_lib.mkdir(parents=True)
+    (pgdg_lib / "pgaudit.so").write_bytes(b"")
+
+    mod = postgresql.scan(SystemContext(tmp_path))
+    assert mod is not None
+    assert mod.extensions == nix_raw("ps: with ps; [ pgaudit timescaledb-apache ]")
+    assert mod.resolve_claims() == {
+        "postgresql",
+        "postgresqlPackages.pgaudit",
+        "postgresqlPackages.timescaledb-apache",
+    }
+
+    # Arch layout with unversioned /usr/share/postgresql/extension and /usr/lib/postgresql
+    arch_root = tmp_path / "arch"
+    _enable_unit(arch_root, "postgresql.service")
+    arch_data = arch_root / "var/lib/postgres/data"
+    arch_data.mkdir(parents=True)
+    (arch_data / "postgresql.conf").write_text(
+        "shared_preload_libraries = 'pg_partman_bgw'\n", encoding="utf-8"
+    )
+    (arch_data / "PG_VERSION").write_text("17\n", encoding="utf-8")
+    arch_ext = arch_root / "usr/share/postgresql/extension"
+    arch_ext.mkdir(parents=True)
+    (arch_ext / "vector.control").write_text(
+        "default_version = '0.8'\n", encoding="utf-8"
+    )
+    arch_ext_contrib = arch_ext / "uuid-ossp.control"
+    arch_ext_contrib.write_text("default_version = '1.1'\n", encoding="utf-8")
+
+    arch_mod = postgresql.scan(SystemContext(arch_root))
+    assert arch_mod is not None
+    assert arch_mod.extensions == nix_raw("ps: with ps; [ pg_partman pgvector ]")
+
+
 @pytest.mark.nix_eval
 def test_postgresql_edge_case_settings_evaluate_against_nixos(
     tmp_path: Path,
@@ -393,6 +503,16 @@ def test_postgresql_edge_case_settings_evaluate_against_nixos(
         encoding="utf-8",
     )
 
+    ext_dir = tmp_path / "usr/share/postgresql/extension"
+    ext_dir.mkdir(parents=True)
+    (ext_dir / "vector.control").write_text(
+        "default_version = '0.8'\n", encoding="utf-8"
+    )
+    (ext_dir / "postgis.control").write_text(
+        "default_version = '3.5'\n", encoding="utf-8"
+    )
+
     mod = postgresql.scan(SystemContext(tmp_path))
     assert mod is not None
+    assert mod.extensions == nix_raw("ps: with ps; [ pgvector postgis ]")
     assert assert_nix_evaluates(mod).ok

@@ -13,6 +13,7 @@ class Postgresql(
     enable: bool = option(nix_default=False)
     enableTCPIP: bool = option(nix_default=False)
     enableJIT: bool = option(nix_default=False)
+    extensions: Any = option()
     authentication: str = option(nix_default="")
     identMap: str = option(nix_default="")
     settings: dict[str, Any] = option(
