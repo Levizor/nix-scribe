@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 
+from nix_scribe.export.renderer import NixRenderer
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.emitter import emit_config
 from nix_scribe.scanners.services.fail2ban import fail2ban
@@ -257,6 +258,156 @@ port = 2200
     mod = fail2ban.scan(SystemContext(tmp_path))
     assert mod is not None
     assert mod.jails == {"sshd": {"settings": {"port": 2200}}}
+
+
+def test_multiline_continuations_reindented_in_rendered_config(
+    tmp_path: Path,
+) -> None:
+    _enable_unit(tmp_path)
+    _write_file(
+        tmp_path,
+        "/etc/fail2ban/jail.local",
+        """\
+[nginx-http-auth]
+enabled = true
+logpath = /var/log/nginx/error.log
+    /var/log/nginx/vhosts.error.log
+action = %(action_mwl)s
+    %(action_abuseipdb)s
+""",
+    )
+    _write_file(
+        tmp_path,
+        "/etc/fail2ban/fail2ban.local",
+        """\
+[Thread]
+stacksize = 0
+""",
+    )
+
+    mod = fail2ban.scan(SystemContext(tmp_path))
+    assert mod is not None
+    cfg = emit_config(mod, source="services.fail2ban", prefix=mod.prefix)
+    assert (
+        cfg.get(
+            ("services", "fail2ban", "jails", "nginx-http-auth", "settings", "logpath")
+        ).value
+        == "/var/log/nginx/error.log\n  /var/log/nginx/vhosts.error.log"
+    )
+    assert (
+        cfg.get(
+            ("services", "fail2ban", "jails", "nginx-http-auth", "settings", "action")
+        ).value
+        == "%(action_mwl)s\n  %(action_abuseipdb)s"
+    )
+    rendered = NixRenderer().render_configuration(cfg)
+    assert (
+        "        logpath = ''\n"
+        "          /var/log/nginx/error.log\n"
+        "            /var/log/nginx/vhosts.error.log'';"
+    ) in rendered
+    assert (
+        "        action = ''\n"
+        "          %(action_mwl)s\n"
+        "            %(action_abuseipdb)s'';"
+    ) in rendered
+    assert mod.daemonSettings == {"Thread": {"stacksize": 0}}
+
+
+def test_mixed_case_keys_and_cross_file_overrides(tmp_path: Path) -> None:
+    _enable_unit(tmp_path)
+    _write_file(
+        tmp_path,
+        "/etc/fail2ban/jail.d/10-base.conf",
+        """\
+[DEFAULT]
+bantime = 15m
+bantime.increment = true
+BanTime = 30m
+ignoreIP = 10.0.0.0/8
+
+[sshd]
+Enabled = true
+""",
+    )
+    _write_file(
+        tmp_path,
+        "/etc/fail2ban/jail.local",
+        """\
+[DEFAULT]
+bantime = 1h
+Bantime.Increment = false
+
+[sshd]
+Enabled = false
+""",
+    )
+
+    mod = fail2ban.scan(SystemContext(tmp_path))
+    assert mod is not None
+    assert mod.bantime == "1h"
+    assert mod.ignoreIP == ["10.0.0.0/8"]
+    assert mod.bantime_increment is not None
+    assert mod.bantime_increment.enable is False
+    assert mod.jails == {"sshd": {"enabled": False}}
+
+
+def test_warns_on_non_systemd_backend_and_skips_empty_socket(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    _enable_unit(tmp_path)
+    _write_file(
+        tmp_path,
+        "/etc/fail2ban/jail.local",
+        "[DEFAULT]\nbackend = pyinotify\n",
+    )
+    _write_file(
+        tmp_path,
+        "/etc/fail2ban/fail2ban.local",
+        "[Definition]\nsocket =\nloglevel = INFO\n",
+    )
+
+    with caplog.at_level("WARNING"):
+        mod = fail2ban.scan(SystemContext(tmp_path))
+
+    assert mod is not None
+    assert not mod.jails
+    assert mod.daemonSettings == {"Definition": {"loglevel": "INFO"}}
+    assert any("pyinotify" in rec.message for rec in caplog.records)
+    assert any("Definition.socket" in rec.message for rec in caplog.records)
+
+
+@pytest.mark.nix_eval
+def test_fail2ban_multiline_interpolation_and_daemon_sections_eval(
+    tmp_path: Path,
+    assert_nix_evaluates: Callable[..., NixEvalResult],
+) -> None:
+    _enable_unit(tmp_path)
+    _write_file(
+        tmp_path,
+        "/etc/fail2ban/jail.d/20-custom.conf",
+        """\
+[apache-auth]
+enabled = true
+filter = apache-auth
+action = iptables-multiport[name=HTTP, port="http,https"]
+logpath = %(apache_error_log)s
+    /var/log/httpd/ssl_error_log
+""",
+    )
+    _write_file(
+        tmp_path,
+        "/etc/fail2ban/fail2ban.local",
+        """\
+[Thread]
+stacksize = 0
+""",
+    )
+
+    mod = fail2ban.scan(SystemContext(tmp_path))
+    assert mod is not None
+    result = assert_nix_evaluates(mod)
+    assert result.ok, result.stderr
 
 
 @pytest.mark.nix_eval

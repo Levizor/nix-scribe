@@ -87,6 +87,35 @@ def _ordered_config_paths(
     return paths
 
 
+def _reindent_multiline(value: str) -> str:
+    # Re-indent continuation lines so formats.ini/formats.keyValue emit valid Fail2ban INI.
+    return value.replace("\n", "\n  ")
+
+
+def _format_ini_atom(value: str) -> bool | int | float | str:
+    atom = coerce_fail2ban_atom(value)
+    if isinstance(atom, str) and "\n" in atom:
+        return _reindent_multiline(atom)
+    return atom
+
+
+def _read_merged_jail_sections(
+    reader: ConfigReader, paths: list[str]
+) -> dict[str, dict[str, str]]:
+    # Merge per file with lowercased keys to match configparser's optionxform = str.lower
+    # so mixed-case overrides replace earlier keys across files instead of duplicating them.
+    merged: dict[str, dict[str, str]] = {}
+    for path in paths:
+        if not reader.context.path_exists(path):
+            continue
+        parsed = reader.read_config(path)
+        for section, values in parsed.items():
+            target = merged.setdefault(section, {})
+            for key, value in values.items():
+                target[key.lower()] = value
+    return merged
+
+
 def _apply_bantime_increment(mod: Fail2ban, defaults: dict[str, str]) -> None:
     inc = Fail2banBantimeIncrement()
     has_any = False
@@ -122,7 +151,7 @@ def _apply_bantime_increment(mod: Fail2ban, defaults: dict[str, str]) -> None:
     }
     for attr, value in str_fields.items():
         if value:
-            setattr(inc, attr, value)
+            setattr(inc, attr, _reindent_multiline(value))
             has_any = True
 
     if has_any:
@@ -132,11 +161,21 @@ def _apply_bantime_increment(mod: Fail2ban, defaults: dict[str, str]) -> None:
 def _apply_jail_config(mod: Fail2ban, sections: dict[str, dict[str, str]]) -> None:
     jails: dict[str, Any] = {}
 
-    defaults = sections.get("DEFAULT", {})
+    defaults = {
+        key.lower(): value for key, value in sections.get("DEFAULT", {}).items()
+    }
     if defaults:
+        backend = defaults.get("backend", "").strip()
+        if backend and backend.lower() != "systemd":
+            logger.warning(
+                "Dropping non-systemd Fail2ban [DEFAULT] backend %r; "
+                'nixpkgs fail2ban.nix hardcodes backend = "systemd"',
+                backend,
+            )
+
         bantime = defaults.get("bantime", "").strip()
         if bantime:
-            mod.bantime = bantime
+            mod.bantime = _reindent_multiline(bantime)
 
         if "maxretry" in defaults:
             maxretry = parse_int(defaults["maxretry"], minimum=0)
@@ -150,16 +189,16 @@ def _apply_jail_config(mod: Fail2ban, sections: dict[str, dict[str, str]]) -> No
 
         banaction = defaults.get("banaction", "").strip()
         if banaction:
-            mod.banaction = banaction
+            mod.banaction = _reindent_multiline(banaction)
 
         banaction_allports = defaults.get("banaction_allports", "").strip()
         if banaction_allports:
-            mod.banaction_allports = banaction_allports
+            mod.banaction_allports = _reindent_multiline(banaction_allports)
 
         _apply_bantime_increment(mod, defaults)
 
         extra_defaults = {
-            key: coerce_fail2ban_atom(value)
+            key: _format_ini_atom(value)
             for key, value in defaults.items()
             if key not in DEFAULT_HANDLED_KEYS
         }
@@ -174,12 +213,13 @@ def _apply_jail_config(mod: Fail2ban, sections: dict[str, dict[str, str]]) -> No
         entry: dict[str, Any] = {}
         settings: dict[str, Any] = {}
         for key, value in values.items():
-            if key == "enabled":
+            lowered = key.lower()
+            if lowered == "enabled":
                 enabled = parse_bool(value)
                 if enabled is not None:
                     entry["enabled"] = enabled
                 continue
-            settings[key] = coerce_fail2ban_atom(value)
+            settings[key] = _format_ini_atom(value)
 
         if settings:
             entry["settings"] = settings
@@ -197,9 +237,21 @@ def _build_daemon_settings(
     for section, values in sections.items():
         if section in IGNORED_SECTIONS or not values:
             continue
-        daemon[section] = {
-            key: coerce_fail2ban_atom(value) for key, value in values.items()
-        }
+        rendered: dict[str, Any] = {}
+        for key, value in values.items():
+            if (
+                section == "Definition"
+                and key.lower() == "socket"
+                and not value.strip()
+            ):
+                logger.warning(
+                    "Skipping empty Fail2ban Definition.socket override to preserve "
+                    "systemd.sockets.fail2ban.listenStreams"
+                )
+                continue
+            rendered[key] = _format_ini_atom(value)
+        if rendered:
+            daemon[section] = rendered
     return daemon
 
 
@@ -219,7 +271,7 @@ def scan(context: SystemContext) -> Fail2ban | None:
         JAIL_LOCAL_PATH,
         skip_conf_files=STOCK_JAIL_D_FILES,
     )
-    jail_sections = reader.read_merge_configs_from_paths_list(jail_paths)
+    jail_sections = _read_merged_jail_sections(reader, jail_paths)
     if jail_sections:
         _apply_jail_config(mod, jail_sections)
 
