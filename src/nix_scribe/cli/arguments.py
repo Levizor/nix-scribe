@@ -17,6 +17,7 @@ class CLIArguments:
     format: str = "classic"
     flat: bool = False
     defaults_mode: DefaultsMode = DefaultsMode.KEEP_ENABLE
+    secrets: str = "redact"
     confirm: bool = False
     verbosity: int = 1
     mod_verbosity: int = 1

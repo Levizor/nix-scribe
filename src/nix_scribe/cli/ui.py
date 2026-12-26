@@ -138,6 +138,8 @@ def print_summary(
     written_paths: list[Path] | None = None,
     log_file: Path | None = None,
     omitted_defaults: int = 0,
+    secrets_count: int = 0,
+    secrets_handler: str = "redact",
 ) -> None:
     """Renders the end-of-run Rich execution summary panel."""
     grid = Table.grid(padding=(0, 2))
@@ -183,6 +185,21 @@ def print_summary(
             "",
             f"[dim]{omitted_defaults} default {noun} omitted (use --defaults keep to include)[/dim]",
         )
+
+    if secrets_count:
+        noun = "secret" if secrets_count == 1 else "secrets"
+        if secrets_handler == "include":
+            msg = (
+                f"[bold yellow]Warning: {secrets_count} {noun} included in output "
+                "— do not commit publicly[/bold yellow]"
+            )
+        elif secrets_handler == "redact":
+            msg = f"[yellow]{secrets_count} {noun} redacted (use --secrets include to include)[/yellow]"
+        elif secrets_handler == "strip":
+            msg = f"[dim]{secrets_count} {noun} omitted (use --secrets include to include)[/dim]"
+        else:
+            msg = f"[dim]{secrets_count} {noun} handled by '{secrets_handler}'[/dim]"
+        grid.add_row("", msg)
 
     pkg_state = context._packages
     if pkg_state is not None and (pkg_state.resolved or pkg_state.unmapped):

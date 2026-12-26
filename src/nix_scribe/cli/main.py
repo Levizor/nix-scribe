@@ -18,7 +18,9 @@ from nix_scribe.export import (
     ExportOptions,
     ModularizationLevel,
     UnknownExporterError,
+    UnknownSecretsHandlerError,
     get_exporter,
+    get_secrets_handler,
 )
 from nix_scribe.lib.loader import ScannerLoader
 from nix_scribe.lib.registry import (
@@ -80,6 +82,13 @@ def main(
             help="How to handle options matching NixOS defaults: keep-enable, strip, comment, or keep",
         ),
     ] = DefaultsMode.KEEP_ENABLE,
+    secrets: Annotated[
+        str,
+        typer.Option(
+            "--secrets",
+            help="Secrets handler for secret options (e.g. redact, strip, include, or registered plugin)",
+        ),
+    ] = "redact",
     no_comment: Annotated[
         bool,
         typer.Option("--no-comment", help="Don't write comments to the output files"),
@@ -168,6 +177,7 @@ def main(
     args.format = export_format
     args.flat = flat
     args.defaults_mode = defaults
+    args.secrets = secrets
     args.verbosity = verbosity
     args.mod_verbosity = verbosity if not mod_verbosity else mod_verbosity
     args.no_comment = no_comment
@@ -218,6 +228,7 @@ def main(
             modules=valid_modules, filter_spec=filter_spec
         )
         exporter = get_exporter(args.format)
+        secrets_handler = get_secrets_handler(args.secrets)
 
         args.check()
 
@@ -235,6 +246,7 @@ def main(
             root_path=args.root_path,
             prompt_sudo=lambda scanner, path: prompt_for_sudo(console, scanner, path),
             defaults_mode=args.defaults_mode,
+            secrets_handler=secrets_handler,
         )
 
         with create_scan_progress(console) as progress:
@@ -265,8 +277,10 @@ def main(
             written_paths=written_files,
             log_file=args.log_file,
             omitted_defaults=len(scribe.stripped_defaults),
+            secrets_count=len(scribe.matched_secrets),
+            secrets_handler=secrets_handler.name,
         )
-    except (InvalidModuleError, UnknownExporterError) as e:
+    except (InvalidModuleError, UnknownExporterError, UnknownSecretsHandlerError) as e:
         raise typer.BadParameter(str(e)) from e
 
 

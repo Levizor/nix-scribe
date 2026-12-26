@@ -7,6 +7,7 @@ according to the selected ``DefaultsMode``.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from enum import StrEnum
 
 from nix_scribe.export.expr import NixExpr
@@ -68,14 +69,9 @@ def filter_defaults(
             else:
                 matched_records.append(record)
         elif mode == DefaultsMode.COMMENT:
-            annotated = OptionRecord(
-                path=record.path,
-                value=record.value,
+            annotated = replace(
+                record,
                 comment=_merge_comments(record.comment, DEFAULT_COMMENT),
-                arguments=record.arguments,
-                source=record.source,
-                conflicts=record.conflicts,
-                nix_default=record.nix_default,
             )
             kept_records.append(annotated)
             matched_records.append(record)

@@ -46,6 +46,8 @@ class OptionMetadata:
     inline: bool = False
     # Upstream NixOS default value (or nested dict of leaf defaults) for post-scan filtering.
     nix_default: Any = UNSET
+    # Marks secret-bearing options (e.g. password hashes) for post-scan --secrets handling.
+    secret: bool = False
 
 
 _DEFAULT_OPTION_METADATA = OptionMetadata()
@@ -65,6 +67,7 @@ def option(
     root: bool = False,
     inline: bool = False,
     nix_default: Any = UNSET,
+    secret: bool = False,
     **kwargs: Any,
 ) -> Any:
     """Declares a NixModule field with Nix option metadata."""
@@ -77,6 +80,7 @@ def option(
         root=root,
         inline=inline,
         nix_default=nix_default,
+        secret=secret,
     )
     return field(default=None, metadata=metadata, **kwargs)
 

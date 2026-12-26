@@ -10,7 +10,12 @@ from nix_scribe.export.ast import (
     EmptyLineNode,
     NixNode,
 )
-from nix_scribe.export.ir import OptionPath, OptionRecord, SystemConfiguration
+from nix_scribe.export.ir import (
+    OptionPath,
+    OptionRecord,
+    SystemConfiguration,
+    format_option_path,
+)
 
 
 @dataclass
@@ -29,36 +34,46 @@ def _record_comment(record: OptionRecord) -> str | None:
     return " | ".join(parts) if parts else None
 
 
+def _leaf_node(path: OptionPath, record: OptionRecord) -> NixNode:
+    if record.redacted:
+        key = format_option_path(path)
+        text = (
+            f"{key} = <redacted>; ({record.comment})"
+            if record.comment
+            else f"{key} = <redacted>;"
+        )
+        return CommentNode(text)
+    return BindingNode(
+        path=path,
+        value=record.value,
+        comment=_record_comment(record),
+    )
+
+
 def _emit_trie(
     node: _TrieNode,
     rel_prefix: OptionPath,
     *,
     is_root: bool = False,
-) -> list[BindingNode]:
-    """Recursively converts an option-path trie into folded BindingNode entries.
+) -> list[NixNode]:
+    """Recursively converts an option-path trie into folded NixNode entries.
 
     Folding rules for a node at `rel_prefix`:
-    - Pure leaf: emits `rel_prefix = value;`.
+    - Pure leaf: emits `rel_prefix = value;` (or a comment if redacted).
     - Single-child branch: collapses the chain into a dotted path (`a.b = value;`).
     - Multi-child non-root branch: wraps children in `rel_prefix = { ... };`.
     - Root node or mixed leaf+children node: emits the leaf (if any) and recurses
       into each child without wrapping `rel_prefix` in an attribute set.
     """
     if node.leaf is not None and not node.children:
-        return [
-            BindingNode(
-                path=rel_prefix,
-                value=node.leaf.value,
-                comment=_record_comment(node.leaf),
-            )
-        ]
+        return [_leaf_node(rel_prefix, node.leaf)]
 
     if node.leaf is None and len(node.children) == 1:
         seg, child = next(iter(node.children.items()))
         return _emit_trie(child, (*rel_prefix, seg))
 
     if not is_root and node.leaf is None and len(node.children) >= 2:
-        folded_children: list[BindingNode] = []
+        folded_children: list[NixNode] = []
         for seg, child in node.children.items():
             folded_children.extend(_emit_trie(child, (seg,)))
         return [
@@ -68,15 +83,9 @@ def _emit_trie(
             )
         ]
 
-    bindings: list[BindingNode] = []
+    bindings: list[NixNode] = []
     if node.leaf is not None:
-        bindings.append(
-            BindingNode(
-                path=rel_prefix,
-                value=node.leaf.value,
-                comment=_record_comment(node.leaf),
-            )
-        )
+        bindings.append(_leaf_node(rel_prefix, node.leaf))
     for seg, child in node.children.items():
         bindings.extend(_emit_trie(child, (*rel_prefix, seg)))
     return bindings
@@ -94,8 +103,8 @@ class NixAttrFolder:
         records: Sequence[OptionRecord],
         *,
         flat: bool = False,
-    ) -> tuple[BindingNode, ...]:
-        """Folds a single group of OptionRecords into BindingNode items.
+    ) -> tuple[NixNode, ...]:
+        """Folds a single group of OptionRecords into NixNode items.
 
         Example:
             [('networking', 'networkmanager', 'enable'): True,
@@ -109,14 +118,7 @@ class NixAttrFolder:
             return ()
 
         if flat:
-            return tuple(
-                BindingNode(
-                    path=record.path,
-                    value=record.value,
-                    comment=_record_comment(record),
-                )
-                for record in records
-            )
+            return tuple(_leaf_node(record.path, record) for record in records)
 
         root = _TrieNode()
         for record in records:

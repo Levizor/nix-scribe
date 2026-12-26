@@ -20,7 +20,7 @@ class UserEntry(NixModule):
     home: str = option()
     group: str = option()
     extraGroups: list[str] = option()
-    hashedPassword: str = option()
+    hashedPassword: str = option(secret=True)
     expires: str = option()
     shell: Any = option(arguments={"pkgs"})
     authorized_keys: list[str] = option("openssh.authorizedKeys.keys")
