@@ -91,16 +91,10 @@ def test_timesyncd_enabled_with_comments_only(tmp_path: Path) -> None:
     conf.parent.mkdir(parents=True, exist_ok=True)
     conf.write_text(ARCH_DEFAULT_TIMESYNCD, encoding="utf-8")
 
-    mod = timesyncd.scan(SystemContext(tmp_path))
-    assert mod is not None
-    assert mod.enable is True
-    assert not mod.servers
-    assert not mod.fallbackServers
-    assert not mod.settings_Time
-    assert mod.resolve_claims() == set()
+    assert timesyncd.scan(SystemContext(tmp_path)) is None
 
 
-def test_timesyncd_enabled_via_alias_symlink(tmp_path: Path) -> None:
+def test_timesyncd_enabled_via_alias_symlink_with_config(tmp_path: Path) -> None:
     _install_unit(tmp_path, enabled=False)
     alias_link = (
         tmp_path
@@ -112,9 +106,17 @@ def test_timesyncd_enabled_via_alias_symlink(tmp_path: Path) -> None:
     alias_link.parent.mkdir(parents=True, exist_ok=True)
     alias_link.symlink_to("/usr/lib/systemd/system/systemd-timesyncd.service")
 
+    # Without custom [Time] settings, alias enablement alone is omitted.
+    assert timesyncd.scan(SystemContext(tmp_path)) is None
+
+    conf = tmp_path / "etc" / "systemd" / "timesyncd.conf"
+    conf.parent.mkdir(parents=True, exist_ok=True)
+    conf.write_text("[Time]\nNTP=ntp.example.org\n", encoding="utf-8")
+
     mod = timesyncd.scan(SystemContext(tmp_path))
     assert mod is not None
-    assert mod.enable is True
+    assert mod.enable is None
+    assert mod.servers == ["ntp.example.org"]
 
 
 def test_timesyncd_full_config_and_dropin_override(tmp_path: Path) -> None:
@@ -136,7 +138,7 @@ def test_timesyncd_full_config_and_dropin_override(tmp_path: Path) -> None:
 
     mod = timesyncd.scan(SystemContext(tmp_path))
     assert mod is not None
-    assert mod.enable is True
+    assert mod.enable is None
     assert mod.servers == ["ntp.internal.example"]
     assert not mod.fallbackServers
     assert mod.settings_Time == {
@@ -150,7 +152,7 @@ def test_timesyncd_full_config_and_dropin_override(tmp_path: Path) -> None:
     assert "NTP" not in mod.settings_Time
 
     cfg = emit_config(mod, source="services.timesyncd", prefix=mod.prefix)
-    assert cfg.get(("services", "timesyncd", "enable")).value is True
+    assert cfg.get(("services", "timesyncd", "enable")) is None
     assert cfg.get(("services", "timesyncd", "servers")).value == [
         "ntp.internal.example"
     ]
