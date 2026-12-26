@@ -12,6 +12,8 @@ logger = logging.getLogger(__name__)
 
 openssh = Scanner("services.openssh")
 
+SSHD_UNIT_NAMES = ("sshd", "ssh", "ssh.socket")
+
 SSHD_CONFIG_PATHS = [
     "/etc/ssh/sshd_config",
     "/etc/ssh/sshd_config.d",
@@ -47,7 +49,8 @@ def _infer_key_type(path: str) -> str:
 
 @openssh.scanner()
 def scan(context: SystemContext) -> OpenSSH | None:
-    if not context.systemctl.is_enabled("sshd"):
+    # Debian/Ubuntu use ssh.service (with sshd.service as an alias symlink) or ssh.socket.
+    if not any(context.systemctl.is_enabled(unit) for unit in SSHD_UNIT_NAMES):
         return None
 
     mod = OpenSSH(enable=True, ports=[])
@@ -81,6 +84,9 @@ def scan(context: SystemContext) -> OpenSSH | None:
     settings: dict[str, Any] = {}
     for key, val in raw_config.items():
         if key in SETTINGS_KEYS:
+            # NixOS types services.openssh.settings.PermitRootLogin as an enum string, not bool.
+            if key == "PermitRootLogin" and isinstance(val, bool):
+                val = "yes" if val else "no"
             settings[key] = val
 
     if settings:

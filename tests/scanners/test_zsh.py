@@ -166,6 +166,21 @@ def test_zsh_scanner_discovered() -> None:
     assert "programs.zsh" in scanners
 
 
+def test_zsh_scanner_reads_zshrc_local(tmp_path: Path) -> None:
+    _install_zsh(tmp_path)
+    etc_zsh = tmp_path / "etc/zsh"
+    etc_zsh.mkdir(parents=True)
+    (etc_zsh / "zshrc.local").write_text(
+        'alias ll="ls -la"\nexport HISTSIZE=50000\n',
+        encoding="utf-8",
+    )
+
+    mod = zsh.scan(SystemContext(tmp_path))
+    assert mod is not None
+    assert mod.shellAliases == {"ll": "ls -la"}
+    assert mod.histSize == 50000
+
+
 @pytest.mark.nix_eval
 def test_zsh_evaluates_against_nixos(
     tmp_path: Path,

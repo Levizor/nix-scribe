@@ -26,9 +26,11 @@ ZSH_RC_PATHS = [
     "/etc/zsh/zshenv",
     "/etc/zsh/zprofile",
     "/etc/zsh/zshrc",
+    "/etc/zsh/zshrc.local",
     "/etc/zshenv",
     "/etc/zprofile",
     "/etc/zshrc",
+    "/etc/zshrc.local",
 ]
 AUTOSUGGESTIONS_PLUGIN_PATHS = [
     "/usr/share/zsh/plugins/zsh-autosuggestions/zsh-autosuggestions.zsh",

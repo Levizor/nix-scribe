@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import gzip
 import re
 from typing import TYPE_CHECKING
 
@@ -51,7 +52,8 @@ PACKAGE_NAME_PATTERN = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9+.-]+$")
 def _history_file_sort_key(filename: str) -> int:
     if filename == "history.log":
         return 0
-    parts = filename.rsplit(".", 1)
+    stem = filename[:-3] if filename.endswith(".gz") else filename
+    parts = stem.rsplit(".", 1)
     if len(parts) == 2 and parts[1].isdigit():
         return int(parts[1])
     return 9999
@@ -128,14 +130,27 @@ class AptManager(PackageManager):
                     entry
                     for entry in entries
                     if entry.startswith("history.log")
-                    and not entry.endswith((".gz", ".xz", ".bz2", ".zst", ".tmp"))
+                    and not entry.endswith((".xz", ".bz2", ".zst", ".tmp"))
                 ]
                 history_files.sort(key=_history_file_sort_key, reverse=True)
                 for filename in history_files:
                     path = f"{APT_LOG_DIR}/{filename}"
-                    content = context.read_file(path)
-                    if content is not None:
-                        records.extend(parse_apt_history(content))
+                    if filename.endswith(".gz"):
+                        # Logrotate compresses rotated history.log files; losing them drops explicit installs.
+                        raw = context.read_file_bytes(path)
+                        if raw is None:
+                            continue
+                        try:
+                            content = gzip.decompress(raw).decode(
+                                "utf-8", errors="replace"
+                            )
+                        except (OSError, gzip.BadGzipFile):
+                            continue
+                    else:
+                        content = context.read_file(path)
+                        if content is None:
+                            continue
+                    records.extend(parse_apt_history(content))
             except Exception:
                 pass
         elif context.path_exists(APT_HISTORY_LOG_PATH):
