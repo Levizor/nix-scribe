@@ -10,8 +10,8 @@ class Geoclue2AppConfigEntry(NixModule):
 class Geoclue2(NixModule, prefix="services.geoclue2", claims={"geoclue2"}):
     """GeoClue 2 location daemon configuration."""
 
-    appConfig: dict[str, Geoclue2AppConfigEntry] = option()
     enable: bool = option(nix_default=False)
+    appConfig: dict[str, Geoclue2AppConfigEntry] = option()
     enable3G: bool = option(nix_default=True)
     enableCDMA: bool = option(nix_default=True)
     enableDemoAgent: bool = option(nix_default=True)
