@@ -53,6 +53,7 @@ class NginxVirtualHostsEntry(NixModule):
 class Nginx(NixModule, prefix="services.nginx", claims={"nginx"}):
     """services.nginx configuration."""
 
+    appendConfig: str = option(nix_default="")
     commonHttpConfig: str = option(nix_default="")
     clientMaxBodySize: str = option(nix_default="10m")
     enable: bool = option(nix_default=False)

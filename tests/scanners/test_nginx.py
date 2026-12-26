@@ -262,6 +262,7 @@ def test_nginx_scanner_ubuntu_stock_skips_welcome_vhost_and_plumbing(
     assert mod.sslProtocols == "TLSv1 TLSv1.1 TLSv1.2 TLSv1.3"
     assert mod.typesHashMaxSize == 2048
     assert mod.eventsConfig == "worker_connections 768;"
+    assert mod.appendConfig == "worker_rlimit_nofile 1536;"
     assert not mod.virtualHosts
     assert "mime.types" not in (mod.commonHttpConfig or "")
     assert "access_log" not in (mod.commonHttpConfig or "")
