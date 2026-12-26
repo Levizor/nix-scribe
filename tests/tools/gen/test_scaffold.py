@@ -278,3 +278,22 @@ def test_generate_module_source_scaffolds_static_nix_defaults() -> None:
         }
     finally:
         sys.modules.pop("_test_gen_defaults", None)
+
+
+def test_generate_module_source_places_enable_first() -> None:
+    opts: dict[str, dict[str, Any]] = {
+        "services.widget.appendConfig": {"type": "string", "readOnly": False},
+        "services.widget.clientMaxBodySize": {"type": "string", "readOnly": False},
+        "services.widget.enable": {"type": "boolean", "readOnly": False},
+        "services.widget.sub.autoStart": {"type": "boolean", "readOnly": False},
+        "services.widget.sub.enable": {"type": "boolean", "readOnly": False},
+    }
+
+    source = generate_module_source("services.widget", opts, min_submodule_options=1)
+    assert source.index("enable: bool = option()") < source.index(
+        "appendConfig: str = option()"
+    )
+    sub_block = source.split("class WidgetSub")[1].split("class Widget(")[0]
+    assert sub_block.index("enable: bool = option()") < sub_block.index(
+        "autoStart: bool = option()"
+    )

@@ -5,7 +5,7 @@ from nix_scribe.lib.nix_module import NixModule, option
 class Thermald(NixModule, prefix="services.thermald", claims={"thermald"}):
     """thermald temperature management daemon."""
 
+    enable: bool = option(nix_default=False)
     configFile: Asset = option()
     debug: bool = option(nix_default=False)
-    enable: bool = option(nix_default=False)
     ignoreCpuidCheck: bool = option(nix_default=False)

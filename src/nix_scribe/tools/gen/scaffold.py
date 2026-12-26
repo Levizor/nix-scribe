@@ -334,7 +334,10 @@ class _ModuleEmitter:
                     inline=True,
                 )
         else:
-            for seg, child in node.children.items():
+            for seg, child in sorted(
+                node.children.items(),
+                key=lambda item: (item[0] != "enable", item[0]),
+            ):
                 if seg in _WILDCARD_SPECS:
                     continue
                 if _is_open_submodule(child.option_meta) and child.option_meta:
