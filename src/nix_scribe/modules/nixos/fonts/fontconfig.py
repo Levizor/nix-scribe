@@ -16,8 +16,8 @@ class FontconfigDefaultFonts(NixModule):
 
 
 class FontconfigHinting(NixModule):
-    autohint: bool = option(nix_default=False)
     enable: bool = option(nix_default=True)
+    autohint: bool = option(nix_default=False)
     style: str = option(nix_default="slight")
 
 
@@ -28,11 +28,11 @@ class Fontconfig(
 ):
     """System-wide Fontconfig rendering and default font configuration."""
 
+    enable: bool = option(nix_default=True)
     aliases: dict[str, FontconfigAliasesEntry] = option()
     allowBitmaps: bool = option(nix_default=True)
     antialias: bool = option(nix_default=True)
     defaultFonts: FontconfigDefaultFonts = option()
-    enable: bool = option(nix_default=True)
     hinting: FontconfigHinting = option()
     subpixel_lcdfilter: str = option("subpixel.lcdfilter", nix_default="default")
     subpixel_rgba: str = option("subpixel.rgba", nix_default="none")

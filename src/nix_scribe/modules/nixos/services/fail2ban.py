@@ -16,12 +16,12 @@ class Fail2banBantimeIncrement(NixModule):
 class Fail2ban(NixModule, prefix="services.fail2ban", claims={"fail2ban"}):
     """Fail2ban intrusion prevention service."""
 
+    enable: bool = option(nix_default=False)
     banaction: str = option()
     banaction_allports: str = option("banaction-allports")
     bantime: str = option(nix_default="10m")
     bantime_increment: Fail2banBantimeIncrement = option("bantime-increment")
     daemonSettings: dict[str, Any] = option()
-    enable: bool = option(nix_default=False)
     ignoreIP: list[str] = option()
     jails: dict[str, Any] = option()
     maxretry: int = option(nix_default=3)
