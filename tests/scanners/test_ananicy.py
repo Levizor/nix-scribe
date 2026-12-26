@@ -13,6 +13,7 @@ MOCK_ANANICY_CONF = """\
 # /etc/ananicy.d/ananicy.conf
 check_freq = 10 # seconds
 apply_nice = true
+apply_latnice = true
 apply_ioclass = false
 cgroup_realtime_workaround = true
 log_applied_rule = false
@@ -87,6 +88,7 @@ def test_ananicy_scanner_cpp_enabled(tmp_path: Path) -> None:
     assert mod.settings == {
         "check_freq": 10,
         "apply_nice": True,
+        "apply_latnice": True,
         "apply_ioclass": False,
         "cgroup_realtime_workaround": True,
         "log_applied_rule": False,

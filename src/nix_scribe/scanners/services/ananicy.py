@@ -30,6 +30,7 @@ BOOL_KEYS = frozenset(
         "type_load",
         "rule_load",
         "apply_nice",
+        "apply_latnice",
         "apply_ioclass",
         "apply_ionice",
         "apply_sched",
