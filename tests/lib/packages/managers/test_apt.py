@@ -367,3 +367,43 @@ def test_apt_manager_extract_explicit_packages():
 
     explicit = AptManager._extract_explicit_packages(records)
     assert explicit == {"ripgrep", "htop"}
+
+
+def test_apt_manager_reads_gzipped_rotated_history_logs(tmp_path):
+    import gzip
+
+    dpkg_status = """
+Package: btop
+Status: install ok installed
+Section: utils
+
+Package: ripgrep
+Status: install ok installed
+Section: utils
+"""
+    rotated_history = """
+Start-Date: 2026-10-14  10:00:00
+Commandline: apt install btop ripgrep
+Install: btop:amd64 (1.4.0), ripgrep:amd64 (14.1.0)
+End-Date: 2026-10-14  10:00:05
+"""
+    status_file = tmp_path / "var/lib/dpkg/status"
+    status_file.parent.mkdir(parents=True)
+    status_file.write_text(dpkg_status)
+
+    log_dir = tmp_path / "var/log/apt"
+    log_dir.mkdir(parents=True)
+    (log_dir / "history.log").write_text("")
+    (log_dir / "history.log.1.gz").write_bytes(
+        gzip.compress(rotated_history.encode("utf-8"))
+    )
+
+    packages = AptManager().discover_packages(SystemContext(root=tmp_path))
+    assert packages == [
+        DiscoveredPackage(
+            name="btop", repository="debian", reason=InstallReason.EXPLICIT
+        ),
+        DiscoveredPackage(
+            name="ripgrep", repository="debian", reason=InstallReason.EXPLICIT
+        ),
+    ]
