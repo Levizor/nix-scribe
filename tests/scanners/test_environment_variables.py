@@ -65,6 +65,7 @@ NIX_PATH=nixpkgs=/nix/var/nix/profiles/per-user/root/channels/nixos
 EDITOR=nvim
 MOZ_ENABLE_WAYLAND=1
 XDG_CONFIG_HOME="$HOME/.config"
+GTK_MODULES=${GTK_MODULES:+$GTK_MODULES:}gail:atk-bridge
 http_proxy=http://proxy.internal:8080
 """,
         encoding="utf-8",

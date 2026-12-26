@@ -6,6 +6,8 @@ from nix_scribe.scanners.networking.networking import networking
 MOCK_HOSTS = """
 127.0.0.1 localhost
 ::1 localhost ip6-localhost ip6-loopback
+fe00::0 ip6-localnet
+ff00::0 ip6-mcastprefix
 ff02::1 ip6-allnodes
 ff02::2 ip6-allrouters
 127.0.1.1 my-hostname
@@ -54,6 +56,8 @@ def test_networking_scanner(tmp_path, monkeypatch):
     assert '"127.0.0.1"' not in mod.hosts
     assert '"127.0.1.1"' not in mod.hosts
     assert '"::1"' not in mod.hosts
+    assert '"fe00::0"' not in mod.hosts
+    assert '"ff00::0"' not in mod.hosts
     assert '"ff02::1"' not in mod.hosts
     assert '"ff02::2"' not in mod.hosts
     assert mod.nameservers == ["1.1.1.1", "8.8.8.8"]

@@ -27,6 +27,8 @@ LOCAL_CONF_PATH = "/etc/fonts/local.conf"
 VENDOR_FONTCONFIG_PREFIXES = (
     "/usr/share/fontconfig/",
     "/usr/share/fonts/",
+    # Debian/Ubuntu ship stock font rules in /etc/fonts/conf.avail/ and symlink them relatively.
+    "/etc/fonts/conf.avail/",
 )
 
 DEFAULT_FONT_FAMILIES = {

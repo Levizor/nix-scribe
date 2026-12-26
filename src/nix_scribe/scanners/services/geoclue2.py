@@ -173,7 +173,7 @@ def scan(context: SystemContext) -> Geoclue2 | None:
                 mod.staticAccuracy,
             ) = location
         else:
-            logger.info(
+            logger.debug(
                 "Skipping enableStatic because %s is missing or invalid",
                 GEOLOCATION_PATH,
             )

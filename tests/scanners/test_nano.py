@@ -60,3 +60,17 @@ def test_nano_scanner_with_commented_nanorc(tmp_path):
     assert not mod.nanorc
     cfg = mod.to_config()
     assert ("programs", "nano", "nanorc") not in cfg
+
+
+def test_nano_scanner_strips_comments_and_distro_includes(tmp_path):
+    (tmp_path / "usr/bin").mkdir(parents=True)
+    (tmp_path / "usr/bin/nano").touch()
+    (tmp_path / "etc").mkdir()
+    (tmp_path / "etc/nanorc").write_text(
+        '## Stock header\n# set autoindent\nset colonparsing\n\ninclude "/usr/share/nano/*.nanorc"\nset stateflags\n',
+        encoding="utf-8",
+    )
+
+    mod = nano.scan(SystemContext(tmp_path))
+    assert isinstance(mod, Nano)
+    assert mod.nanorc == "set colonparsing\nset stateflags"
