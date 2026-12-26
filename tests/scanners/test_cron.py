@@ -116,6 +116,28 @@ def test_cron_scanner_empty_mailto_preserved(tmp_path: Path) -> None:
     assert mod.systemCronJobs == ["0 4 * * * root /usr/local/bin/clean.sh"]
 
 
+def test_cron_scanner_filters_debian_boilerplate_jobs(tmp_path: Path) -> None:
+    _enable_unit(tmp_path, "cron.service")
+    etc = tmp_path / "etc"
+    cron_d = etc / "cron.d"
+    cron_d.mkdir(parents=True)
+    (etc / "crontab").write_text(
+        "17 * * * * root cd / && run-parts --report /etc/cron.hourly\n"
+        "25 6 * * * root test -x /usr/sbin/anacron || { cd / && run-parts --report /etc/cron.daily; }\n"
+        "0 5 * * * root /usr/local/bin/custom.sh\n",
+        encoding="utf-8",
+    )
+    (cron_d / "e2scrub_all").write_text(
+        "30 3 * * 0 root test -e /run/systemd/system || SERVICE_MODE=1 /usr/libexec/e2fsprogs/e2scrub_all_cron\n"
+        "10 3 * * * root test -e /run/systemd/system || SERVICE_MODE=1 /sbin/e2scrub_all -A -r\n",
+        encoding="utf-8",
+    )
+
+    mod = cron.scan(SystemContext(tmp_path))
+    assert mod is not None
+    assert mod.systemCronJobs == ["0 5 * * * root /usr/local/bin/custom.sh"]
+
+
 def test_cron_scanner_ignores_dropins_when_unit_disabled(tmp_path: Path) -> None:
     cron_d = tmp_path / "etc" / "cron.d"
     cron_d.mkdir(parents=True)

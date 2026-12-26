@@ -238,6 +238,23 @@ def test_chrony_scanner_custom_nts_offline_autotrim_and_flags(tmp_path: Path) ->
     assert cfg.get(("services", "chrony", "extraFlags")).value == ["-s", "-4"]
 
 
+def test_chrony_scanner_omits_distro_path_directives(tmp_path: Path) -> None:
+    _enable_unit(tmp_path, "chrony.service")
+    chrony_dir = tmp_path / "etc" / "chrony"
+    chrony_dir.mkdir(parents=True)
+    (chrony_dir / "chrony.conf").write_text(
+        "leapseclist /usr/share/zoneinfo/leap-seconds.list\n"
+        "ntstrustedcerts 1 /etc/chrony/nts-bootstrap-ubuntu.crt\n"
+        "ntstrustedcerts 2 /opt/certs/custom.crt\n"
+        "makestep 1 3\n",
+        encoding="utf-8",
+    )
+
+    mod = chrony.scan(SystemContext(tmp_path))
+    assert mod is not None
+    assert mod.extraConfig == "ntstrustedcerts 2 /opt/certs/custom.crt\nmakestep 1 3"
+
+
 @pytest.mark.nix_eval
 def test_chrony_fedora_rtcsync_evaluates_against_nixos(
     tmp_path: Path,

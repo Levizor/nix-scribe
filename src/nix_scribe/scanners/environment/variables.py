@@ -88,6 +88,9 @@ def _is_user_env_var(key: str, value: str) -> bool:
         return False
     if key in IGNORED_VARS or key.startswith("LC_"):
         return False
+    # NixOS writes environment.variables literally and does not expand shell ${...} syntax.
+    if "${" in value:
+        return False
     return True
 
 

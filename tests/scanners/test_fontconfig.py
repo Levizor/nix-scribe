@@ -182,6 +182,15 @@ def test_fontconfig_skips_vendor_conf_d_symlinks(tmp_path: Path) -> None:
     (conf_d / "60-latin.conf").symlink_to(
         "/usr/share/fontconfig/conf.default/60-latin.conf"
     )
+    conf_avail = tmp_path / "etc" / "fonts" / "conf.avail"
+    conf_avail.mkdir(parents=True)
+    (conf_avail / "58-dejavu-lgc-sans.conf").write_text(
+        "<fontconfig><alias><family>sans-serif</family><prefer><family>DejaVu LGC Sans</family></prefer></alias></fontconfig>",
+        encoding="utf-8",
+    )
+    (conf_d / "58-dejavu-lgc-sans.conf").symlink_to(
+        "../conf.avail/58-dejavu-lgc-sans.conf"
+    )
 
     assert fontconfig.scan(SystemContext(tmp_path)) is None
 

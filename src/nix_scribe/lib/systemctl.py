@@ -91,7 +91,10 @@ class Systemctl:
             self._existing.add(name)
             self._masked.discard(name)
 
-            if self.context.is_symlink(path):
+            # Only direct symlinks under /etc/systemd/* are enablement aliases (e.g.
+            # display-manager.service -> gdm.service). Direct symlinks in /lib or
+            # /usr/lib (e.g. gdm3.service -> gdm.service) are vendor unit aliases.
+            if guest_parent.startswith("/etc/") and self.context.is_symlink(path):
                 target = self.context.readlink(path)
                 if target:
                     target_name = os.path.basename(target)

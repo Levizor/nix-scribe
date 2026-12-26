@@ -70,6 +70,15 @@ OMITTED_DIRECTIVES = frozenset(
 )
 SKIPPED_FLAGS_NO_ARG = frozenset({"-n", "-d", "-m", "-q", "-Q"})
 SKIPPED_FLAGS_WITH_ARG = frozenset({"-u", "-f", "-F"})
+# Distro-shipped certificate/leap-second paths do not exist on NixOS.
+_DISTRO_PATH_DIRECTIVES = frozenset({"leapseclist", "ntstrustedcerts"})
+_DISTRO_PATH_PREFIXES = ("/usr/share/", "/etc/chrony/")
+
+
+def _is_distro_path_directive(name: str, args: list[str]) -> bool:
+    if name not in _DISTRO_PATH_DIRECTIVES:
+        return False
+    return any(arg.startswith(_DISTRO_PATH_PREFIXES) for arg in args)
 
 
 def _is_runtime_path(path: str) -> bool:
@@ -283,7 +292,7 @@ def scan(context: SystemContext) -> Chrony | None:
                 extra_lines.append(raw)
         elif name == "ntsdumpdir" and args:
             ntsdumpdir_entries.append((args[0], raw))
-        elif name in OMITTED_DIRECTIVES:
+        elif name in OMITTED_DIRECTIVES or _is_distro_path_directive(name, args):
             continue
         else:
             extra_lines.append(raw)

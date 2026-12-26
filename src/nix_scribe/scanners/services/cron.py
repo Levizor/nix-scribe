@@ -35,12 +35,25 @@ _IGNORED_SUFFIXES = (
     ".rpmorig",
 )
 
+# Debian/Ubuntu stock crontab/cron.d entries invoke FHS paths or SysV shims absent on NixOS.
+_DISTRO_JOB_MARKERS = (
+    "run-parts --report /etc/cron.",
+    "/usr/sbin/anacron",
+    "/etc/init.d/anacron",
+    "/usr/libexec/e2fsprogs/e2scrub_all_cron",
+    "/sbin/e2scrub_all",
+)
+
 
 def _is_valid_dropin(name: str) -> bool:
     # Skip Debian .placeholder dotfiles and packaging backups ignored by cron.
     if not name or name.startswith(".") or name.startswith("#"):
         return False
     return not name.endswith(_IGNORED_SUFFIXES)
+
+
+def _is_distro_boilerplate_job(job: str) -> bool:
+    return any(marker in job for marker in _DISTRO_JOB_MARKERS)
 
 
 @cron.scanner()
@@ -69,6 +82,8 @@ def scan(context: SystemContext) -> Cron | None:
                 continue
             dropin = reader.read_config(dropin_path)
             jobs.extend(dropin.get("jobs", []))
+
+    jobs = [job for job in jobs if not _is_distro_boilerplate_job(job)]
 
     mod = Cron(enable=True)
     if mailto is not None:
