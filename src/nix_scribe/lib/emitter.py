@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import replace
 from typing import Any
 
 from nix_scribe.export.expr import AnnotatedExpr
@@ -162,13 +163,9 @@ def _emit_value_records(
         )
         if comment and len(records) > before:
             first = records[before]
-            records[before] = OptionRecord(
-                path=first.path,
-                value=first.value,
+            records[before] = replace(
+                first,
                 comment=_combine_comments(comment, first.comment),
-                arguments=first.arguments,
-                source=first.source,
-                nix_default=first.nix_default,
             )
         return
 
@@ -195,13 +192,9 @@ def _emit_value_records(
             )
         if comment and len(records) > before:
             first = records[before]
-            records[before] = OptionRecord(
-                path=first.path,
-                value=first.value,
+            records[before] = replace(
+                first,
                 comment=_combine_comments(comment, first.comment),
-                arguments=first.arguments,
-                source=first.source,
-                nix_default=first.nix_default,
             )
         return
 
@@ -330,14 +323,7 @@ def emit_config(
     cfg.sources[effective_source] = description or doc_description
 
     for rec in (*records, *root_records):
-        cfg.set_option(
-            rec.path,
-            rec.value,
-            comment=rec.comment,
-            arguments=rec.arguments,
-            source=rec.source,
-            nix_default=rec.nix_default,
-        )
+        cfg.add_record(rec)
 
     for asset in assets:
         cfg.add_asset(asset, source=effective_source)

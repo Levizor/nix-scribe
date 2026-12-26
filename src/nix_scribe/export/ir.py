@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable, Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from nix_scribe.export.expr import AnnotatedExpr, collect_expr_assets
@@ -295,6 +295,56 @@ class SystemConfiguration:
     def _to_path(self, path: OptionPath | str) -> OptionPath:
         return parse_option_path(path) if isinstance(path, str) else path
 
+    def add_record(self, record: OptionRecord) -> Conflict | None:
+        """Inserts or merges an OptionRecord, returning a Conflict if values disagree."""
+        if not record.path:
+            raise ValueError("Option path must not be empty.")
+
+        if record.path not in self.options:
+            self.options[record.path] = record
+            return None
+
+        existing = self.options[record.path]
+        merged_comment = _merge_comments(existing.comment, record.comment)
+        merged_args = existing.arguments | record.arguments
+        merged_default = (
+            existing.nix_default
+            if existing.nix_default is not UNSET
+            else record.nix_default
+        )
+        merged_conflicts = (*existing.conflicts, *record.conflicts)
+
+        if isinstance(existing.value, list) and isinstance(record.value, list):
+            self.options[record.path] = replace(
+                existing,
+                value=_dedupe_list([*existing.value, *record.value]),
+                comment=merged_comment,
+                arguments=merged_args,
+                conflicts=merged_conflicts,
+                nix_default=merged_default,
+            )
+            return None
+
+        if _values_equal(existing.value, record.value):
+            self.options[record.path] = replace(
+                existing,
+                comment=merged_comment,
+                arguments=merged_args,
+                conflicts=merged_conflicts,
+                nix_default=merged_default,
+            )
+            return None
+
+        conflict = Conflict(
+            source=record.source or "<unknown>", rejected_value=record.value
+        )
+        self.options[record.path] = replace(
+            existing,
+            conflicts=(*existing.conflicts, conflict, *record.conflicts),
+            nix_default=merged_default,
+        )
+        return conflict
+
     def set_option(
         self,
         path: OptionPath | str,
@@ -307,64 +357,16 @@ class SystemConfiguration:
     ) -> Conflict | None:
         """Inserts or merges a leaf option, returning a Conflict if values disagree."""
         norm_path = self._to_path(path)
-        if not norm_path:
-            raise ValueError("Option path must not be empty.")
-        arg_set = frozenset(arguments)
-
-        if norm_path not in self.options:
-            self.options[norm_path] = OptionRecord(
+        return self.add_record(
+            OptionRecord(
                 path=norm_path,
                 value=value,
                 comment=comment,
-                arguments=arg_set,
+                arguments=frozenset(arguments),
                 source=source,
                 nix_default=nix_default,
             )
-            return None
-
-        existing = self.options[norm_path]
-        merged_comment = _merge_comments(existing.comment, comment)
-        merged_args = existing.arguments | arg_set
-        merged_default = (
-            existing.nix_default if existing.nix_default is not UNSET else nix_default
         )
-
-        if isinstance(existing.value, list) and isinstance(value, list):
-            merged_val = _dedupe_list([*existing.value, *value])
-            self.options[norm_path] = OptionRecord(
-                path=norm_path,
-                value=merged_val,
-                comment=merged_comment,
-                arguments=merged_args,
-                source=existing.source,
-                conflicts=existing.conflicts,
-                nix_default=merged_default,
-            )
-            return None
-
-        if _values_equal(existing.value, value):
-            self.options[norm_path] = OptionRecord(
-                path=norm_path,
-                value=existing.value,
-                comment=merged_comment,
-                arguments=merged_args,
-                source=existing.source,
-                conflicts=existing.conflicts,
-                nix_default=merged_default,
-            )
-            return None
-
-        conflict = Conflict(source=source or "<unknown>", rejected_value=value)
-        self.options[norm_path] = OptionRecord(
-            path=norm_path,
-            value=existing.value,
-            comment=existing.comment,
-            arguments=existing.arguments,
-            source=existing.source,
-            conflicts=(*existing.conflicts, conflict),
-            nix_default=merged_default,
-        )
-        return conflict
 
     def add_asset(self, asset: Asset, source: str | None = None) -> None:
         record = AssetRecord(asset=asset, source=source)
@@ -379,27 +381,9 @@ class SystemConfiguration:
 
         conflicts: list[Conflict] = []
         for record in other.options.values():
-            conflict = self.set_option(
-                record.path,
-                record.value,
-                comment=record.comment,
-                arguments=record.arguments,
-                source=record.source,
-                nix_default=record.nix_default,
-            )
+            conflict = self.add_record(record)
             if conflict is not None:
                 conflicts.append(conflict)
-            if record.conflicts:
-                curr = self.options[record.path]
-                self.options[record.path] = OptionRecord(
-                    path=curr.path,
-                    value=curr.value,
-                    comment=curr.comment,
-                    arguments=curr.arguments,
-                    source=curr.source,
-                    conflicts=(*curr.conflicts, *record.conflicts),
-                    nix_default=curr.nix_default,
-                )
 
         for asset_record in other.assets:
             self.add_asset(asset_record.asset, source=asset_record.source)
@@ -433,14 +417,9 @@ class SystemConfiguration:
                             p for i, p in enumerate(config.options) if i == before_len
                         )
                         first = config.options[first_path]
-                        config.options[first_path] = OptionRecord(
-                            path=first.path,
-                            value=first.value,
+                        config.options[first_path] = replace(
+                            first,
                             comment=_merge_comments(comment, first.comment),
-                            arguments=first.arguments,
-                            source=first.source,
-                            conflicts=first.conflicts,
-                            nix_default=first.nix_default,
                         )
                 else:
                     config.set_option(path, v, comment=comment, source=source)
