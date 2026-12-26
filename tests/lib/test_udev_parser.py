@@ -1,4 +1,4 @@
-from nix_scribe.lib.parsers.udev import parse_udev_rules
+from nix_scribe.lib.parsers.udev import parse_udev_rule_tokens, parse_udev_rules
 
 
 def test_parse_udev_rules_empty_and_comments() -> None:
@@ -45,3 +45,14 @@ def test_parse_udev_rules_line_continuations() -> None:
 def test_parse_udev_rules_trailing_continuation_at_eof() -> None:
     content = 'ACTION=="add", \\\n'
     assert parse_udev_rules(content) == {"rules": ['ACTION=="add", ']}
+
+
+def test_parse_udev_rule_tokens() -> None:
+    rule = 'SUBSYSTEM=="usbmon", ENV{TEST}!="0", MODE="0640", GROUP:="wireshark", TAG+="uaccess"'
+    assert parse_udev_rule_tokens(rule) == [
+        ("SUBSYSTEM", "==", "usbmon"),
+        ("ENV{TEST}", "!=", "0"),
+        ("MODE", "=", "0640"),
+        ("GROUP", ":=", "wireshark"),
+        ("TAG", "+=", "uaccess"),
+    ]
