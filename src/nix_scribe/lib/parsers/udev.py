@@ -1,3 +1,8 @@
+import re
+
+_TOKEN_RE = re.compile(r'([A-Za-z0-9_]+(?:\{[^}]*\})?)\s*(==|!=|\+=|:=|=)\s*"([^"]*)"')
+
+
 def parse_udev_rules(content: str) -> dict[str, list[str]]:
     """Parse udev rules content into logical rule lines.
 
@@ -18,3 +23,8 @@ def parse_udev_rules(content: str) -> dict[str, list[str]]:
     if buf:
         rules.append(buf)
     return {"rules": rules}
+
+
+def parse_udev_rule_tokens(rule: str) -> list[tuple[str, str, str]]:
+    """Extract ``(key, operator, value)`` tokens from a single udev rule line."""
+    return [(key, op, value) for key, op, value in _TOKEN_RE.findall(rule)]
