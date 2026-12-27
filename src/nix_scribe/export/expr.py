@@ -48,6 +48,7 @@ class AnnotatedExpr(NixExpr):
     value: Any
     comment: str
     inline: bool = False
+    commented: bool = False
 
 
 def nix_raw(code: str) -> RawExpr:
@@ -62,8 +63,16 @@ def nix_with_expr(scope: str, body: Any) -> WithExpr:
     return WithExpr(scope=scope, body=body)
 
 
-def nix_annotated(value: Any, comment: str, *, inline: bool = False) -> AnnotatedExpr:
-    return AnnotatedExpr(value=value, comment=comment, inline=inline)
+def nix_annotated(
+    value: Any,
+    comment: str,
+    *,
+    inline: bool = False,
+    commented: bool = False,
+) -> AnnotatedExpr:
+    return AnnotatedExpr(
+        value=value, comment=comment, inline=inline, commented=commented
+    )
 
 
 def collect_expr_assets(val: Any) -> list[Asset]:

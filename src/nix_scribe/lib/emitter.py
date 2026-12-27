@@ -137,6 +137,7 @@ def _emit_value_records(
     root_records: list[OptionRecord],
     nix_default: Any = UNSET,
     secret: bool = False,
+    commented: bool = False,
 ) -> None:
     """Recursively collects leaf OptionRecord instances from a configured option value."""
     if isinstance(val, AnnotatedExpr) and not val.inline:
@@ -150,6 +151,7 @@ def _emit_value_records(
             root_records,
             nix_default=nix_default,
             secret=secret,
+            commented=commented or val.commented,
         )
         return
 
@@ -163,6 +165,7 @@ def _emit_value_records(
             root_records=root_records,
             inherited_args=field_args,
             inherited_secret=secret,
+            inherited_commented=commented,
         )
         if comment and len(records) > before:
             first = records[before]
@@ -193,6 +196,7 @@ def _emit_value_records(
                 root_records,
                 nix_default=child_default,
                 secret=secret,
+                commented=commented,
             )
         if comment and len(records) > before:
             first = records[before]
@@ -219,6 +223,7 @@ def _emit_value_records(
                 source=source,
                 nix_default=nix_default,
                 secret=secret,
+                commented=commented,
             )
         )
         return
@@ -235,6 +240,7 @@ def _emit_value_records(
             source=source,
             nix_default=nix_default,
             secret=secret,
+            commented=commented,
         )
     )
 
@@ -247,6 +253,7 @@ def _collect_module_records(
     root_records: list[OptionRecord],
     inherited_args: frozenset[str] = frozenset(),
     inherited_secret: bool = False,
+    inherited_commented: bool = False,
 ) -> None:
     """Collects OptionRecord leaves from a NixModule instance."""
     module_args = (
@@ -257,16 +264,15 @@ def _collect_module_records(
 
     for f, val in module.configured_fields():
         raw_val = getattr(module, f.name)
-        dyn_comment = (
-            raw_val.comment
-            if isinstance(raw_val, AnnotatedExpr) and not raw_val.inline
-            else None
-        )
+        is_block_ann = isinstance(raw_val, AnnotatedExpr) and not raw_val.inline
+        dyn_comment = raw_val.comment if is_block_ann else None
+        dyn_commented = raw_val.commented if is_block_ann else False
 
         meta = get_option_metadata(f)
         merged_comment = _combine_comments(meta.comment, dyn_comment)
         field_args = module_args | frozenset(meta.arguments)
         field_secret = inherited_secret or meta.secret
+        field_commented = inherited_commented or dyn_commented
 
         nix_path: str = meta.path if meta.path is not None else f.name
         is_inline: bool = meta.inline or nix_path == ""
@@ -290,6 +296,7 @@ def _collect_module_records(
             root_records,
             nix_default=meta.nix_default,
             secret=field_secret,
+            commented=field_commented,
         )
 
 

@@ -62,6 +62,7 @@ def filter_defaults(
         if mode in (DefaultsMode.KEEP_ENABLE, DefaultsMode.STRIP):
             if (
                 record.comment
+                or record.commented
                 or record.conflicts
                 or (mode == DefaultsMode.KEEP_ENABLE and record.path[-1] == "enable")
             ):

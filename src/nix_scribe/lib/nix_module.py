@@ -127,7 +127,12 @@ def _freeze_value(val: Any) -> Any:
     if isinstance(val, NixModule):
         return val.freeze()
     if isinstance(val, AnnotatedExpr):
-        return AnnotatedExpr(_freeze_value(val.value), val.comment, inline=val.inline)
+        return AnnotatedExpr(
+            _freeze_value(val.value),
+            val.comment,
+            inline=val.inline,
+            commented=val.commented,
+        )
     if isinstance(val, WithExpr):
         return WithExpr(val.scope, _freeze_value(val.body))
     if isinstance(val, CallExpr):

@@ -47,6 +47,7 @@ def _leaf_node(path: OptionPath, record: OptionRecord) -> NixNode:
         path=path,
         value=record.value,
         comment=_record_comment(record),
+        commented=record.commented,
     )
 
 

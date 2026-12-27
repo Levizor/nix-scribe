@@ -231,9 +231,6 @@ class FlakePartsExporter:
                 "Include your generated hardware configuration (prefix with '_' so import-tree ignores it):"
             ),
             InlineComment("./_hardware-configuration.nix"),
-            InlineComment(
-                "Set system.stateVersion to the NixOS release you originally installed."
-            ),
             *[_aspect_ref(aspect, self.module_namespace) for aspect in aspects],
         ]
         modules_value: Any = (
