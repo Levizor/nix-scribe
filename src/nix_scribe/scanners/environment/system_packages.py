@@ -37,7 +37,10 @@ system_packages = Scanner(
 def _package_provenance(pkg: ResolvedPackage | DiscoveredPackage) -> str:
     orig_name = getattr(pkg, "original_name", pkg.name)
     repo = pkg.repository or ""
-    return f"{repo}:{orig_name}" if repo else orig_name
+    base = f"{repo}:{orig_name}" if repo else orig_name
+    if not getattr(pkg, "exact_match", True):
+        return f"{base} (project match)"
+    return base
 
 
 def _format_package_report_line(pkg: ResolvedPackage | DiscoveredPackage) -> str:

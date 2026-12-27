@@ -27,6 +27,52 @@ class PkgmapPackageResolver(PackageResolver):
         pkgmap.set_default_variant(variant)
         self.db_path = Path(db_path) if db_path is not None else None
         self.fallback = fallback
+        self._known_repo_matchers: tuple[frozenset[str], frozenset[str]] | None = None
+
+    def _get_known_repo_matchers(self) -> tuple[frozenset[str], frozenset[str]]:
+        if self._known_repo_matchers is None:
+            try:
+                repos = pkgmap.list_repositories(db_path=self.db_path)
+                names = frozenset(getattr(r, "name", str(r)) for r in repos)
+                # Core DB stores a single snapshot per distro (e.g. fedora_42, ubuntu_27_04),
+                # while managers emit base or versioned keys (fedora_45, ubuntu, debian).
+                prefixes = frozenset(
+                    {
+                        *(
+                            getattr(r, "family", "")
+                            for r in repos
+                            if getattr(r, "family", "")
+                        ),
+                        *(n.split("_", 1)[0] for n in names if n),
+                    }
+                )
+                self._known_repo_matchers = (names, prefixes)
+            except Exception as e:
+                logger.debug("Failed to list pkgmap repositories: %s", e)
+                self._known_repo_matchers = (frozenset(), frozenset())
+        return self._known_repo_matchers
+
+    def _is_known_repo(self, repo: str) -> bool:
+        names, prefixes = self._get_known_repo_matchers()
+        if not names:
+            return True
+        if repo in names or repo in prefixes:
+            return True
+        return any(repo.startswith(f"{prefix}_") for prefix in prefixes)
+
+    def _build_resolved(
+        self,
+        package: DiscoveredPackage,
+        match: pkgmap.PackageResolution,
+        *,
+        exact_match: bool,
+    ) -> ResolvedPackage:
+        return ResolvedPackage(
+            name=match.name,
+            original=package,
+            category=match.category.value if match.category is not None else None,
+            exact_match=exact_match,
+        )
 
     def resolve(self, package: DiscoveredPackage) -> ResolvedPackage | None:
         """Resolves a single DiscoveredPackage into a ResolvedPackage using pkgmap."""
@@ -35,31 +81,36 @@ class PkgmapPackageResolver(PackageResolver):
             package.name,
             package.repository,
         )
-        match = pkgmap.resolve(
-            package=package.name,
-            from_repo=package.repository,
-            to_repo="nixpkgs",
-            db_path=self.db_path,
-            fallback=self.fallback,
-        )
-        if match is None:
-            logger.debug(
-                "Package '%s:%s' could not be resolved in nixpkgs",
-                package.repository,
-                package.name,
+        use_repo = self._is_known_repo(package.repository)
+        if use_repo:
+            match = pkgmap.resolve(
+                package=package.name,
+                from_repo=package.repository,
+                to_repo="nixpkgs",
+                db_path=self.db_path,
+                fallback=self.fallback,
             )
-            return None
+            if match is not None:
+                return self._build_resolved(package, match, exact_match=True)
+
+        # Third-party repos unknown to pkgmap and unmapped explicit installs fall back
+        # to exact Repology project-name lookup (from_repo=None).
+        if self.fallback and (not use_repo or package.is_explicit):
+            match = pkgmap.resolve(
+                package=package.name,
+                from_repo=None,
+                to_repo="nixpkgs",
+                db_path=self.db_path,
+            )
+            if match is not None:
+                return self._build_resolved(package, match, exact_match=False)
+
         logger.debug(
-            "Resolved '%s:%s' -> 'nixpkgs:%s'",
+            "Package '%s:%s' could not be resolved in nixpkgs",
             package.repository,
             package.name,
-            match.name,
         )
-        return ResolvedPackage(
-            name=match.name,
-            original=package,
-            category=match.category.value if match.category is not None else None,
-        )
+        return None
 
     def resolve_many(
         self, packages: list[DiscoveredPackage]
@@ -69,12 +120,21 @@ class PkgmapPackageResolver(PackageResolver):
             return [], []
 
         by_repo: dict[str, list[DiscoveredPackage]] = defaultdict(list)
+        unknown_repo_pkgs: list[DiscoveredPackage] = []
+        known_flags: dict[str, bool] = {}
         for pkg in packages:
-            by_repo[pkg.repository].append(pkg)
+            is_known = known_flags.get(pkg.repository)
+            if is_known is None:
+                is_known = self._is_known_repo(pkg.repository)
+                known_flags[pkg.repository] = is_known
+            if is_known:
+                by_repo[pkg.repository].append(pkg)
+            else:
+                unknown_repo_pkgs.append(pkg)
 
         logger.debug(
             "Batch resolving %d packages across %d repositories (%s) via pkgmap",
-            len(packages),
+            len(packages) - len(unknown_repo_pkgs),
             len(by_repo),
             ", ".join(sorted(by_repo.keys())),
         )
@@ -98,22 +158,45 @@ class PkgmapPackageResolver(PackageResolver):
             )
 
         resolved: list[ResolvedPackage] = []
+        pending_fallback: list[DiscoveredPackage] = []
         unmapped: list[DiscoveredPackage] = []
 
         for pkg in packages:
+            if not known_flags[pkg.repository]:
+                if self.fallback:
+                    pending_fallback.append(pkg)
+                else:
+                    unmapped.append(pkg)
+                continue
+
             match = match_map.get((pkg.repository, pkg.name))
             if match is not None:
-                resolved.append(
-                    ResolvedPackage(
-                        name=match.name,
-                        original=pkg,
-                        category=match.category.value
-                        if match.category is not None
-                        else None,
-                    )
-                )
+                resolved.append(self._build_resolved(pkg, match, exact_match=True))
+            elif self.fallback and pkg.is_explicit:
+                pending_fallback.append(pkg)
             else:
                 unmapped.append(pkg)
+
+        if pending_fallback:
+            fallback_names = list(dict.fromkeys(p.name for p in pending_fallback))
+            logger.debug(
+                "Fallback project-name lookup for %d package(s) via pkgmap",
+                len(fallback_names),
+            )
+            fallback_results = pkgmap.resolve_batch(
+                packages=fallback_names,
+                from_repo=None,
+                to_repo="nixpkgs",
+                db_path=self.db_path,
+            )
+            for pkg in pending_fallback:
+                fb_match = fallback_results.get(pkg.name)
+                if fb_match is not None:
+                    resolved.append(
+                        self._build_resolved(pkg, fb_match, exact_match=False)
+                    )
+                else:
+                    unmapped.append(pkg)
 
         logger.debug(
             "Resolution completed: %d mapped to nixpkgs, %d unmapped",
