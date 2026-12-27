@@ -52,13 +52,6 @@ class PkgmapPackageResolver(PackageResolver):
                 self._known_repo_matchers = (frozenset(), frozenset())
         return self._known_repo_matchers
 
-    def _to_pkgmap_repo(self, repo: str, fedora_repo: str = "fedora") -> str:
-        # Translate distro-native repo IDs to pkgmap/Repology keys inside the resolver
-        # so package managers stay independent of pkgmap naming conventions.
-        if repo.startswith(("rpmfusion-free", "rpmfusion-nonfree")):
-            return f"rpmfusion_{fedora_repo}"
-        return repo
-
     def _is_known_repo(self, repo: str) -> bool:
         names, prefixes = self._get_known_repo_matchers()
         if not names:
@@ -88,12 +81,11 @@ class PkgmapPackageResolver(PackageResolver):
             package.name,
             package.repository,
         )
-        pkgmap_repo = self._to_pkgmap_repo(package.repository)
-        use_repo = self._is_known_repo(pkgmap_repo)
+        use_repo = self._is_known_repo(package.repository)
         if use_repo:
             match = pkgmap.resolve(
                 package=package.name,
-                from_repo=pkgmap_repo,
+                from_repo=package.repository,
                 to_repo="nixpkgs",
                 db_path=self.db_path,
                 fallback=self.fallback,
@@ -127,35 +119,17 @@ class PkgmapPackageResolver(PackageResolver):
         if not packages:
             return [], []
 
-        fedora_repo = next(
-            (
-                p.repository
-                for p in packages
-                if p.repository == "fedora" or p.repository.startswith("fedora_")
-            ),
-            "fedora",
-        )
+        unique_repos = {pkg.repository for pkg in packages}
+        known_repos = {repo for repo in unique_repos if self._is_known_repo(repo)}
+
         by_repo: dict[str, list[DiscoveredPackage]] = defaultdict(list)
-        unknown_repo_pkgs: list[DiscoveredPackage] = []
-        pkgmap_repo_by_raw: dict[str, str] = {}
-        known_flags: dict[str, bool] = {}
         for pkg in packages:
-            pkgmap_repo = pkgmap_repo_by_raw.get(pkg.repository)
-            if pkgmap_repo is None:
-                pkgmap_repo = self._to_pkgmap_repo(pkg.repository, fedora_repo)
-                pkgmap_repo_by_raw[pkg.repository] = pkgmap_repo
-            is_known = known_flags.get(pkg.repository)
-            if is_known is None:
-                is_known = self._is_known_repo(pkgmap_repo)
-                known_flags[pkg.repository] = is_known
-            if is_known:
-                by_repo[pkgmap_repo].append(pkg)
-            else:
-                unknown_repo_pkgs.append(pkg)
+            if pkg.repository in known_repos:
+                by_repo[pkg.repository].append(pkg)
 
         logger.debug(
             "Batch resolving %d packages across %d repositories (%s) via pkgmap",
-            len(packages) - len(unknown_repo_pkgs),
+            sum(len(v) for v in by_repo.values()),
             len(by_repo),
             ", ".join(sorted(by_repo.keys())),
         )
@@ -183,14 +157,14 @@ class PkgmapPackageResolver(PackageResolver):
         unmapped: list[DiscoveredPackage] = []
 
         for pkg in packages:
-            if not known_flags[pkg.repository]:
+            if pkg.repository not in known_repos:
                 if self.fallback:
                     pending_fallback.append(pkg)
                 else:
                     unmapped.append(pkg)
                 continue
 
-            match = match_map.get((pkgmap_repo_by_raw[pkg.repository], pkg.name))
+            match = match_map.get((pkg.repository, pkg.name))
             if match is not None:
                 resolved.append(self._build_resolved(pkg, match, exact_match=True))
             elif self.fallback and pkg.is_explicit:
