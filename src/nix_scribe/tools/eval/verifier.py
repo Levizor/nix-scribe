@@ -158,7 +158,7 @@ def verify_system_configuration(
         modularization=ModularizationLevel.SINGLE_FILE
     )
     tree = active_exporter.export(config, active_options)
-    option_paths = [record.path for record in config]
+    option_paths = [record.path for record in config if not record.commented]
     return verify_file_tree(
         tree,
         entry=entry,

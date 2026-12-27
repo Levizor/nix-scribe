@@ -36,6 +36,7 @@ class BindingNode(NixNode):
     path: OptionPath
     value: Any
     comment: str | None = None
+    commented: bool = False
 
 
 @dataclass(frozen=True)

@@ -65,9 +65,6 @@ class FlakeExporter:
         modules_list: list[Any] = [
             InlineComment("Include your generated hardware configuration:"),
             InlineComment("./hardware-configuration.nix"),
-            InlineComment(
-                "Set system.stateVersion in configuration.nix to your initial NixOS release."
-            ),
             nix_raw("./configuration.nix"),
         ]
 

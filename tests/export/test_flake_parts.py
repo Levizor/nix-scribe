@@ -148,7 +148,6 @@ def test_flake_parts_exporter_exact_output():
     modules = with self.nixosModules; [
       # Include your generated hardware configuration (prefix with '_' so import-tree ignores it):
       # ./_hardware-configuration.nix
-      # Set system.stateVersion to the NixOS release you originally installed.
       grub
       users
     ];

@@ -202,6 +202,7 @@ class OptionRecord:
     nix_default: Any = UNSET
     secret: bool = False
     redacted: bool = False
+    commented: bool = False
 
     @property
     def key(self) -> str:
@@ -319,6 +320,31 @@ class SystemConfiguration:
         merged_secret = existing.secret or record.secret
         merged_redacted = existing.redacted or record.redacted
 
+        # An active option always takes precedence over a commented-out suggestion.
+        if existing.commented and not record.commented:
+            self.options[record.path] = replace(
+                record,
+                comment=_merge_comments(existing.comment, record.comment),
+                arguments=merged_args,
+                conflicts=merged_conflicts,
+                nix_default=merged_default,
+                secret=merged_secret,
+                redacted=merged_redacted,
+                commented=False,
+            )
+            return None
+        if not existing.commented and record.commented:
+            self.options[record.path] = replace(
+                existing,
+                comment=_merge_comments(existing.comment, record.comment),
+                arguments=merged_args,
+                conflicts=merged_conflicts,
+                nix_default=merged_default,
+                secret=merged_secret,
+                redacted=merged_redacted,
+            )
+            return None
+
         if isinstance(existing.value, list) and isinstance(record.value, list):
             self.options[record.path] = replace(
                 existing,
@@ -369,6 +395,7 @@ class SystemConfiguration:
         nix_default: Any = UNSET,
         secret: bool = False,
         redacted: bool = False,
+        commented: bool = False,
     ) -> Conflict | None:
         """Inserts or merges a leaf option, returning a Conflict if values disagree."""
         norm_path = self._to_path(path)
@@ -382,6 +409,7 @@ class SystemConfiguration:
                 nix_default=nix_default,
                 secret=secret,
                 redacted=redacted,
+                commented=commented,
             )
         )
 

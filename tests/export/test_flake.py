@@ -90,7 +90,6 @@ def test_flake_exporter_single_file_exact_output():
       modules = [
         # Include your generated hardware configuration:
         # ./hardware-configuration.nix
-        # Set system.stateVersion in configuration.nix to your initial NixOS release.
         ./configuration.nix
       ];
     };

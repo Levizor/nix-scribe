@@ -367,24 +367,37 @@ class NixRenderer:
                 continue
 
             if isinstance(node, BindingNode):
-                if pending_blank:
-                    buf.write("\n")
-                    pending_blank = False
                 inner_value, block_comments, inline_comments = _unwrap_annotations(
                     node.value
                 )
+                if node.commented and not self.options.include_comments:
+                    continue
                 if (
                     not self.options.include_comments
                     and isinstance(inner_value, AttrSetNode)
                     and _is_hidden_comment_only_attrset(inner_value)
                 ):
                     continue
+                if pending_blank:
+                    buf.write("\n")
+                    pending_blank = False
                 if node.comment:
                     self._write_comment(buf, node.comment, level)
                 for comment in block_comments:
                     self._write_comment(buf, comment, level)
                 key = format_option_path(node.path)
-                buf.write(f"{self._indent(level)}{key} = ")
+                indent = self._indent(level)
+                if node.commented:
+                    binding_buf = StringIO()
+                    binding_buf.write(f"{key} = ")
+                    self._write_value(binding_buf, inner_value, level)
+                    binding_buf.write(";")
+                    self._write_trailing_comments(binding_buf, inline_comments)
+                    for line in binding_buf.getvalue().splitlines():
+                        buf.write(f"{indent}# {line.removeprefix(indent)}\n")
+                    wrote_any = True
+                    continue
+                buf.write(f"{indent}{key} = ")
                 self._write_value(buf, inner_value, level)
                 buf.write(";")
                 self._write_trailing_comments(buf, inline_comments)
