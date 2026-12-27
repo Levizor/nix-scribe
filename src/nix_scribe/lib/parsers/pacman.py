@@ -1,4 +1,6 @@
+import io
 import re
+import tarfile
 from typing import Any
 
 SECTION_HEADER_PATTERN = re.compile(r"^%([A-Z0-9_-]+)%$")
@@ -49,3 +51,17 @@ def parse_pacman_desc(content: str) -> dict[str, Any]:
 
     flush()
     return result
+
+
+def parse_pacman_sync_db_names(raw: bytes) -> set[str]:
+    """Extracts package names from a pacman sync .db tar archive without reading file bodies."""
+    names: set[str] = set()
+    with tarfile.open(fileobj=io.BytesIO(raw), mode="r:*") as archive:
+        for member in archive.getmembers():
+            top = member.name.split("/", 1)[0]
+            if not top or top == ".":
+                continue
+            parts = top.rsplit("-", 2)
+            if len(parts) == 3 and parts[0]:
+                names.add(parts[0])
+    return names

@@ -231,3 +231,38 @@ def test_pacman_manager_discover_packages_empty_log(tmp_path):
         "vim": InstallReason.PREINSTALLED,
         "glibc": InstallReason.DEPENDENCY,
     }
+
+
+def _write_sync_db(db_path, members: list[str]) -> None:
+    import io
+    import tarfile
+
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    with tarfile.open(db_path, "w:gz") as archive:
+        for name in members:
+            info = tarfile.TarInfo(name=f"{name}/desc")
+            payload = b""
+            info.size = len(payload)
+            archive.addfile(info, io.BytesIO(payload))
+
+
+def test_pacman_manager_detects_arch_third_party_and_aur_repos(tmp_path):
+    local_dir = tmp_path / "var/lib/pacman/local"
+    for entry, name in [
+        ("ripgrep-14.1.0-1", "ripgrep"),
+        ("cachyos-hello-1.0-1", "cachyos-hello"),
+        ("yay-bin-12.4.0-1", "yay-bin"),
+    ]:
+        (local_dir / entry).mkdir(parents=True)
+        (local_dir / entry / "desc").write_text(f"%NAME%\n{name}\n\n%REASON%\n0\n")
+
+    sync_dir = tmp_path / "var/lib/pacman/sync"
+    _write_sync_db(sync_dir / "extra.db", ["ripgrep-14.1.0-1"])
+    _write_sync_db(sync_dir / "cachyos.db", ["cachyos-hello-1.0-1", "ripgrep-14.1.0-1"])
+
+    packages = PacmanManager().discover_packages(SystemContext(root=tmp_path))
+    assert {p.name: p.repository for p in packages} == {
+        "ripgrep": "arch",
+        "cachyos-hello": "cachyos",
+        "yay-bin": "aur",
+    }

@@ -9,6 +9,7 @@ from nix_scribe.lib.packages.models import DiscoveredPackage, InstallReason
 from nix_scribe.lib.parsers.apt import (
     AptHistoryRecord,
     parse_apt_history,
+    parse_apt_packages_index,
     parse_dpkg_status,
     parse_extended_states,
 )
@@ -19,9 +20,19 @@ if TYPE_CHECKING:
 
 DPKG_STATUS_PATH = "/var/lib/dpkg/status"
 APT_EXTENDED_STATES_PATH = "/var/lib/apt/extended_states"
+APT_LISTS_DIR = "/var/lib/apt/lists"
 APT_LOG_DIR = "/var/log/apt"
 APT_HISTORY_LOG_PATH = "/var/log/apt/history.log"
 OS_RELEASE_PATHS = ["/etc/os-release", "/usr/lib/os-release"]
+
+_OFFICIAL_APT_HOSTS = (
+    "archive.ubuntu.com",
+    "security.ubuntu.com",
+    "ports.ubuntu.com",
+    "deb.debian.org",
+    "security.debian.org",
+    "ftp.debian.org",
+)
 
 # Sections for internal binary plumbing, compilation headers, or kernel artifacts.
 # User-facing applications and utilities reside in admin, devel, editors, net, utils, web, etc.
@@ -47,6 +58,28 @@ BASE_PRIORITIES = {
 }
 
 PACKAGE_NAME_PATTERN = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9+.-]+$")
+
+
+def _classify_apt_list_filename(filename: str, distro_repo: str) -> str | None:
+    """Derives an origin repo label from an APT *_Packages filename."""
+    if not filename.endswith("_Packages"):
+        return None
+    if "_dists_" in filename:
+        prefix = filename.split("_dists_", 1)[0]
+    else:
+        prefix = filename[: -len("_Packages")]
+    host = prefix.split("_", 1)[0].lower()
+
+    if any(
+        host == official or host.endswith(f".{official}")
+        for official in _OFFICIAL_APT_HOSTS
+    ):
+        return distro_repo
+    if host in ("ppa.launchpadcontent.net", "ppa.launchpad.net"):
+        parts = prefix.split("_")
+        if len(parts) >= 3:
+            return f"ppa:{parts[1]}/{parts[2]}"
+    return host or distro_repo
 
 
 def _history_file_sort_key(filename: str) -> int:
@@ -206,6 +239,30 @@ class AptManager(PackageManager):
 
         return classified
 
+    def _read_apt_list_origins(
+        self, context: SystemContext, distro_repo: str
+    ) -> tuple[set[tuple[str, str]], dict[tuple[str, str], str]]:
+        """Scans /var/lib/apt/lists/*_Packages to separate official and third-party repos."""
+        official: set[tuple[str, str]] = set()
+        third_party: dict[tuple[str, str], str] = {}
+        if not context.path_exists(APT_LISTS_DIR):
+            return official, third_party
+
+        for entry in sorted(context.list_directory(APT_LISTS_DIR)):
+            repo_label = _classify_apt_list_filename(entry, distro_repo)
+            if repo_label is None:
+                continue
+            content = context.read_file(f"{APT_LISTS_DIR}/{entry}")
+            if not content:
+                continue
+            pairs = parse_apt_packages_index(content)
+            if repo_label == distro_repo:
+                official.update(pairs)
+            else:
+                for pair in pairs:
+                    third_party.setdefault(pair, repo_label)
+        return official, third_party
+
     def discover_packages(self, context: SystemContext) -> list[DiscoveredPackage]:
         """Parses extended_states, dpkg status, and history logs to discover installed packages."""
         if not context.path_exists(DPKG_STATUS_PATH):
@@ -230,11 +287,25 @@ class AptManager(PackageManager):
             explicit_from_history=explicit_from_history,
         )
 
-        repository = self._detect_repository(context)
-        return [
-            DiscoveredPackage(name=pkg_name, repository=repository, reason=reason)
-            for pkg_name, reason in sorted(classified.items())
-        ]
+        distro_repo = self._detect_repository(context)
+        official_pairs, third_party_pairs = self._read_apt_list_origins(
+            context, distro_repo
+        )
+
+        discovered: list[DiscoveredPackage] = []
+        for pkg_name, reason in sorted(classified.items()):
+            version = status_records.get(pkg_name, {}).get("Version", "")
+            key = (pkg_name, version)
+            if key in official_pairs:
+                repo = distro_repo
+            elif key in third_party_pairs:
+                repo = third_party_pairs[key]
+            else:
+                repo = distro_repo
+            discovered.append(
+                DiscoveredPackage(name=pkg_name, repository=repo, reason=reason)
+            )
+        return discovered
 
 
 register_package_manager(AptManager)

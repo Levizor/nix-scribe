@@ -73,6 +73,28 @@ def parse_dpkg_status(content: str) -> dict[str, dict[str, str]]:
     return {r["Package"]: r for r in records if "Package" in r}
 
 
+def parse_apt_packages_index(content: str) -> set[tuple[str, str]]:
+    """Extracts (Package, Version) pairs from an APT *_Packages index file."""
+    pairs: set[tuple[str, str]] = set()
+    pkg: str | None = None
+    ver: str | None = None
+
+    for line in content.splitlines():
+        if not line:
+            if pkg:
+                pairs.add((pkg, ver or ""))
+            pkg = None
+            ver = None
+        elif line.startswith("Package:"):
+            pkg = line[8:].strip()
+        elif line.startswith("Version:"):
+            ver = line[8:].strip()
+
+    if pkg:
+        pairs.add((pkg, ver or ""))
+    return pairs
+
+
 def parse_debian_relationship_packages(relation_text: str) -> list[str]:
     """Extracts package names from a Debian relationship field (Depends, Recommends)."""
     packages: list[str] = []
