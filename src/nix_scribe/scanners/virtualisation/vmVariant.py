@@ -9,19 +9,15 @@ vmVariant = Scanner("virtualisation.vmVariant", default_enabled=False)
 @vmVariant.scanner()
 def scan() -> VmVariant:
     return VmVariant(
-        virtualisation={
-            "cores": 4,
-            "memorySize": 8128,
-            "diskSize": 10240,
-            "qemu": {
-                "options": [
-                    "-machine q35,accel=kvm,smm=off,vmport=off",
-                    "-cpu host",
-                    "-global kvm-pit.lost_tick_policy=discard",
-                    "-vga none",
-                    "-device virtio-vga-gl",
-                    "-display sdl,gl=on",
-                ],
-            },
-        }
+        cores=4,
+        memorySize=8128,
+        diskSize=10240,
+        qemu_options=[
+            "-machine q35,accel=kvm,smm=off,vmport=off",
+            "-cpu host",
+            "-global kvm-pit.lost_tick_policy=discard",
+            "-vga none",
+            "-device virtio-vga-gl",
+            "-display sdl,gl=on",
+        ],
     )
