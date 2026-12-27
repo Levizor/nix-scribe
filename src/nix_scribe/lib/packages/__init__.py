@@ -4,7 +4,12 @@ from nix_scribe.lib.packages.manager import (
     get_registered_package_managers,
     register_package_manager,
 )
-from nix_scribe.lib.packages.managers import AptManager, DnfManager, PacmanManager
+from nix_scribe.lib.packages.managers import (
+    AptManager,
+    DnfManager,
+    FlatpakManager,
+    PacmanManager,
+)
 from nix_scribe.lib.packages.models import (
     DiscoveredPackage,
     InstallReason,
@@ -24,6 +29,7 @@ __all__ = [
     "DiscoveredPackage",
     "DnfManager",
     "DummyPackageResolver",
+    "FlatpakManager",
     "InstallReason",
     "PackageManager",
     "PackageResolver",

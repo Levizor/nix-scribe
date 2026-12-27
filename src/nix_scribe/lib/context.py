@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Optional, TypeVar
 
 from nix_scribe.lib.packages import (
+    DiscoveredPackage,
     PackageManager,
     PackageState,
     get_package_resolver,
@@ -55,7 +56,7 @@ class SystemContext:
         self._systemctl: Systemctl | None = None
         self._user_systemctl: Systemctl | None = None
         self._packages: PackageState | None = None
-        self._package_manager: PackageManager | None = None
+        self._package_managers: list[PackageManager] | None = None
 
     def detect_os_info(self) -> dict[str, str]:
         """Reads and parses distribution info from /etc/os-release or /usr/lib/os-release."""
@@ -113,44 +114,54 @@ class SystemContext:
         self._user_systemctl = val
 
     @property
+    def package_managers(self) -> list[PackageManager]:
+        if self._package_managers is None:
+            self._package_managers = self._detect_package_managers()
+        return self._package_managers
+
+    @property
     def package_manager(self) -> PackageManager | None:
-        if self._package_manager is None:
-            self._package_manager = self._detect_package_manager()
-        return self._package_manager
+        managers = self.package_managers
+        return managers[0] if managers else None
 
     @package_manager.setter
     def package_manager(self, pm: PackageManager | None) -> None:
-        self._package_manager = pm
+        self._package_managers = [pm] if pm is not None else []
         self._packages = None
 
-    def _detect_package_manager(self) -> PackageManager | None:
+    def _detect_package_managers(self) -> list[PackageManager]:
+        detected: list[PackageManager] = []
         for pm_cls in get_registered_package_managers():
             pm = pm_cls()
             if pm.detect(self):
                 logger.info("Detected package manager: %s", pm.name)
-                return pm
-        logger.warning("No supported package manager detected")
-        return None
+                detected.append(pm)
+        if not detected:
+            logger.warning("No supported package manager detected")
+        return detected
 
     @property
     def packages(self) -> PackageState:
         if self._packages is None:
-            pm = self.package_manager
-            if pm is None:
+            pms = self.package_managers
+            if not pms:
                 self._packages = PackageState.empty()
             else:
-                discovered = pm.discover_packages(self)
-                explicit = sum(1 for p in discovered if p.is_explicit)
-                preinstalled = sum(1 for p in discovered if p.is_preinstalled)
-                deps = sum(1 for p in discovered if p.is_dependency)
-                logger.info(
-                    "Discovered %d packages via %s (%d explicit, %d preinstalled, %d dependencies)",
-                    len(discovered),
-                    pm.name,
-                    explicit,
-                    preinstalled,
-                    deps,
-                )
+                discovered: list[DiscoveredPackage] = []
+                for pm in pms:
+                    pm_pkgs = pm.discover_packages(self)
+                    explicit = sum(1 for p in pm_pkgs if p.is_explicit)
+                    preinstalled = sum(1 for p in pm_pkgs if p.is_preinstalled)
+                    deps = sum(1 for p in pm_pkgs if p.is_dependency)
+                    logger.info(
+                        "Discovered %d packages via %s (%d explicit, %d preinstalled, %d dependencies)",
+                        len(pm_pkgs),
+                        pm.name,
+                        explicit,
+                        preinstalled,
+                        deps,
+                    )
+                    discovered.extend(pm_pkgs)
                 resolver = get_package_resolver()
                 resolved, unmapped = resolver.resolve_many(discovered)
                 self._packages = PackageState(

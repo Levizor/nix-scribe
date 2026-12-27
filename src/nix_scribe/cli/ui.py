@@ -156,15 +156,17 @@ def print_summary(
     else:
         os_display = arch
 
-    pm_name = (
-        context.package_manager.name
-        if context.package_manager
-        else "[dim]None detected[/dim]"
-    )
+    pms = context.package_managers
+    if pms:
+        pm_label = "Package Managers:" if len(pms) > 1 else "Package Manager:"
+        pm_name = ", ".join(pm.name for pm in pms)
+    else:
+        pm_label = "Package Manager:"
+        pm_name = "[dim]None detected[/dim]"
 
     grid.add_row("Target OS:", os_display)
     grid.add_row("Target Root:", str(context.root))
-    grid.add_row("Package Manager:", pm_name)
+    grid.add_row(pm_label, pm_name)
     grid.add_row("Elapsed Time:", f"{total_duration:.2f}s")
 
     grid.add_row("", "")
