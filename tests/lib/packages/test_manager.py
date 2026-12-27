@@ -86,3 +86,49 @@ def test_system_context_packages_discovery_and_resolution(tmp_path):
 
     # Verify cached return
     assert context.packages is packages
+
+
+def test_system_context_multiple_package_managers_merge(tmp_path):
+    class NativeManager(PackageManager):
+        name = "pacman"
+        distro = "arch"
+
+        def detect(self, context: SystemContext) -> bool:
+            return context.path_exists("var/lib/pacman")
+
+        def discover_packages(self, context: SystemContext) -> list[DiscoveredPackage]:
+            return [DiscoveredPackage("ripgrep", repository="arch")]
+
+    class SecondaryManager(PackageManager):
+        name = "flatpak"
+        distro = "flatpak"
+
+        def detect(self, context: SystemContext) -> bool:
+            return context.path_exists("var/lib/flatpak/app")
+
+        def discover_packages(self, context: SystemContext) -> list[DiscoveredPackage]:
+            return [DiscoveredPackage("com.obsproject.Studio", repository="flathub")]
+
+    register_package_manager(NativeManager)
+    register_package_manager(SecondaryManager)
+
+    resolver = MockPackageResolver(
+        mapping={
+            ("arch", "ripgrep"): "ripgrep",
+            ("flathub", "com.obsproject.Studio"): "obs-studio",
+        }
+    )
+    set_package_resolver(resolver)
+
+    (tmp_path / "var/lib/pacman").mkdir(parents=True)
+    (tmp_path / "var/lib/flatpak/app").mkdir(parents=True)
+
+    context = SystemContext(root=tmp_path)
+    assert [pm.name for pm in context.package_managers] == ["pacman", "flatpak"]
+    assert context.package_manager is not None
+    assert context.package_manager.name == "pacman"
+
+    packages = context.packages
+    assert packages.has("ripgrep")
+    assert packages.has("obs-studio")
+    assert packages.unmapped == []
