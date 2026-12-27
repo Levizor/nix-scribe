@@ -35,7 +35,7 @@
           zstd
           uv
           act
-          nixfmt-rfc-style
+          nixfmt
           pre-commit
         ];
 

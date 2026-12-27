@@ -218,21 +218,25 @@
       apps.setup-test-root = {
         type = "app";
         program = pkgs.lib.getExe setupTestRoot;
+        meta.description = "Provision an extracted container rootfs snapshot for nix-scribe testing";
       };
 
       apps.test-system = {
         type = "app";
         program = pkgs.lib.getExe testSystem;
+        meta.description = "Run nix-scribe against a container rootfs snapshot";
       };
 
       apps.setup-test-ubuntu = {
         type = "app";
         program = pkgs.lib.getExe setupTestUbuntu;
+        meta.description = "Provision an extracted Ubuntu container rootfs snapshot";
       };
 
       apps.test-ubuntu = {
         type = "app";
         program = pkgs.lib.getExe testUbuntu;
+        meta.description = "Run nix-scribe against an Ubuntu container rootfs snapshot";
       };
     };
 }
