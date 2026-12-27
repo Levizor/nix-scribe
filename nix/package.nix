@@ -20,6 +20,7 @@
       apps.nix-scribe = {
         type = "app";
         program = pkgs.lib.getExe' packages.default "nix-scribe";
+        meta.description = "Generate a declarative NixOS configuration from an existing Linux system";
       };
       apps.default = apps.nix-scribe;
     };
