@@ -2,11 +2,12 @@ from __future__ import annotations
 
 import logging
 import re
+import tarfile
 from typing import TYPE_CHECKING
 
 from nix_scribe.lib.packages.manager import PackageManager, register_package_manager
 from nix_scribe.lib.packages.models import DiscoveredPackage, InstallReason
-from nix_scribe.lib.parsers.pacman import parse_pacman_desc
+from nix_scribe.lib.parsers.pacman import parse_pacman_desc, parse_pacman_sync_db_names
 from nix_scribe.lib.parsers.pacman_log import (
     parse_pacman_cmdline,
     parse_pacman_log_cmdlines,
@@ -18,8 +19,21 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 PACMAN_LOCAL_DIR = "/var/lib/pacman/local"
+PACMAN_SYNC_DIR = "/var/lib/pacman/sync"
 PACMAN_LOG_PATHS = ["/var/log/pacman.log.1", "/var/log/pacman.log"]
 PACKAGE_NAME_PATTERN = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9@._+-]*$")
+
+OFFICIAL_ARCH_REPOS = frozenset(
+    {
+        "core",
+        "extra",
+        "multilib",
+        "core-testing",
+        "extra-testing",
+        "multilib-testing",
+        "community",
+    }
+)
 
 ARCH_BASE_PACKAGES = {
     "base",
@@ -57,12 +71,42 @@ class PacmanManager(PackageManager):
                     logger.warning(f"Failed to read pacman log at {path}: {e}")
         return explicit if log_found else None
 
+    def _read_sync_db_repos(self, context: SystemContext) -> dict[str, str] | None:
+        """Maps package names to their pacman sync DB repo; returns None if no DBs exist."""
+        if not context.path_exists(PACMAN_SYNC_DIR):
+            return None
+
+        repo_by_pkg: dict[str, str] = {}
+        loaded_any = False
+        for entry in sorted(context.list_directory(PACMAN_SYNC_DIR)):
+            if not entry.endswith(".db"):
+                continue
+            raw = context.read_file_bytes(f"{PACMAN_SYNC_DIR}/{entry}")
+            if not raw:
+                continue
+            try:
+                names = parse_pacman_sync_db_names(raw)
+            except (tarfile.TarError, OSError) as e:
+                logger.warning("Failed to parse pacman sync db %s: %s", entry, e)
+                continue
+            loaded_any = True
+            db_name = entry[:-3]
+            repo = "arch" if db_name in OFFICIAL_ARCH_REPOS else db_name
+            for pkg_name in names:
+                if repo == "arch":
+                    repo_by_pkg[pkg_name] = "arch"
+                else:
+                    repo_by_pkg.setdefault(pkg_name, repo)
+
+        return repo_by_pkg if loaded_any else None
+
     def discover_packages(self, context: SystemContext) -> list[DiscoveredPackage]:
         """Discovers installed packages by scanning /var/lib/pacman/local/*/desc."""
         if not self.detect(context):
             return []
 
         explicit_from_history = self._read_history_explicit_packages(context)
+        sync_repos = self._read_sync_db_repos(context)
         entries = context.list_directory(PACMAN_LOCAL_DIR)
         packages: list[DiscoveredPackage] = []
 
@@ -104,10 +148,12 @@ class PacmanManager(PackageManager):
                 else:
                     reason = InstallReason.EXPLICIT
 
+            # When sync DBs are present, packages absent from all of them are foreign/AUR.
+            repo = sync_repos.get(name, "aur") if sync_repos is not None else "arch"
             packages.append(
                 DiscoveredPackage(
                     name=name,
-                    repository="arch",
+                    repository=repo,
                     reason=reason,
                 )
             )

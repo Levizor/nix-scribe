@@ -407,3 +407,50 @@ End-Date: 2026-10-14  10:00:05
             name="ripgrep", repository="debian", reason=InstallReason.EXPLICIT
         ),
     ]
+
+
+def test_apt_manager_detects_third_party_and_ppa_origins_from_lists(tmp_path):
+    dpkg_status = """
+Package: curl
+Status: install ok installed
+Version: 8.5.0-2ubuntu10
+Section: web
+
+Package: cosmic-comp
+Status: install ok installed
+Version: 1.0.0~ppa1
+Section: x11
+
+Package: librewolf
+Status: install ok installed
+Version: 130.0-1
+Section: web
+"""
+    status_file = tmp_path / "var/lib/dpkg/status"
+    status_file.parent.mkdir(parents=True)
+    status_file.write_text(dpkg_status)
+
+    os_release = tmp_path / "etc/os-release"
+    os_release.parent.mkdir(parents=True)
+    os_release.write_text("ID=ubuntu\nVERSION_ID=26.04\n")
+
+    lists_dir = tmp_path / "var/lib/apt/lists"
+    lists_dir.mkdir(parents=True)
+    (
+        lists_dir
+        / "archive.ubuntu.com_ubuntu_dists_resolute_main_binary-amd64_Packages"
+    ).write_text("Package: curl\nVersion: 8.5.0-2ubuntu10\n\n")
+    (
+        lists_dir
+        / "ppa.launchpadcontent.net_hepp3n_cosmic-epoch_ubuntu_dists_resolute_main_binary-amd64_Packages"
+    ).write_text("Package: cosmic-comp\nVersion: 1.0.0~ppa1\n\n")
+    (
+        lists_dir / "repo.librewolf.net_dists_librewolf_main_binary-amd64_Packages"
+    ).write_text("Package: librewolf\nVersion: 130.0-1\n\n")
+
+    packages = AptManager().discover_packages(SystemContext(root=tmp_path))
+    assert {p.name: p.repository for p in packages} == {
+        "curl": "ubuntu",
+        "cosmic-comp": "ppa:hepp3n/cosmic-epoch",
+        "librewolf": "repo.librewolf.net",
+    }
