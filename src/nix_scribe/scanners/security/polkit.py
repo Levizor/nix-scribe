@@ -6,6 +6,7 @@ Also extracts custom `ExecStart` flags from systemd overrides into `extraArgs`.
 """
 
 import logging
+import posixpath
 import shlex
 from typing import Any
 
@@ -35,6 +36,8 @@ PKEXEC_PATHS = ["/usr/bin/pkexec", "/bin/pkexec", "/usr/sbin/pkexec"]
 DEFAULT_ADMIN_IDENTITIES = ["unix-group:wheel"]
 DEFAULT_EXTRA_ARGS = ["--no-debug", "--log-level=notice"]
 DEFAULT_EXPIRATION_SECONDS = 300
+# Fedora's legacy pkla-compat shim invokes /usr/bin/pkla-* binaries absent on NixOS.
+IGNORED_RULE_FILES = frozenset({"49-polkit-pkla-compat.rules"})
 
 
 def _scan_settings(context: SystemContext) -> dict[str, Any]:
@@ -100,7 +103,17 @@ def scan(context: SystemContext) -> Polkit | None:
         normalize=False,
         suffix=".rules",
     )
-    parsed_rules = rules_reader.read_merge_configs_from_paths_list(RULES_PATHS)
+    rule_files = [
+        path
+        for base in RULES_PATHS
+        for path in context.list_files(base, suffix=".rules")
+        if posixpath.basename(path) not in IGNORED_RULE_FILES
+    ]
+    parsed_rules = (
+        rules_reader.read_merge_configs_from_paths_list(rule_files)
+        if rule_files
+        else {}
+    )
     admin_rules: list[list[str]] = parsed_rules.get("admin_rules", [])
     extra_rules: list[str] = parsed_rules.get("rules", [])
 

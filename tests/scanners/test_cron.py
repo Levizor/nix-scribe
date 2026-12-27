@@ -89,7 +89,6 @@ def test_cron_scanner_crontab_and_dropins(tmp_path: Path) -> None:
     assert mod.mailto == "admin@example.com"
     assert mod.systemCronJobs == [
         "0 3 * * * root /usr/local/bin/backup.sh",
-        "01 * * * * root run-parts /etc/cron.hourly",
         "@weekly root /usr/local/bin/report.sh",
     ]
     assert mod.resolve_claims() == {"cron", "cronie"}

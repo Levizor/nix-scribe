@@ -40,11 +40,12 @@ DEFAULT_GLOBAL_KNOWN_HOSTS = "/etc/ssh/ssh_known_hosts"
 IGNORED_DROPINS = frozenset(
     {
         "20-systemd-ssh-proxy.conf",
+        "30-libvirt-ssh-proxy.conf",
     }
 )
 
 _SYSTEMD_SSH_PROXY_RE = re.compile(
-    r"(?:^|\s|[\"'])(?:/[^\s\"']*?)?/systemd/systemd-ssh-proxy(?:\s|[\"']|$)"
+    r"(?:^|\s|[\"'])(?:/[^\s\"']*?)?/(?:systemd/systemd-ssh-proxy|libvirt-ssh-proxy)(?:\s|[\"']|$)"
 )
 
 

@@ -41,3 +41,12 @@ def test_systemd_boot_scanner_with_files(tmp_path):
         cfg.get(("boot", "loader", "systemd-boot", "xbootldrMountPoint")).value
         == "/boot"
     )
+
+
+def test_systemd_boot_ignores_grub_bls_entries_only(tmp_path):
+    # Fedora uses GRUB2 with BLS, so /boot/loader/entries exists without systemd-boot.
+    entries_dir = tmp_path / "boot/loader/entries"
+    entries_dir.mkdir(parents=True)
+    (entries_dir / "fedora.conf").write_text("title Fedora Linux\n")
+
+    assert systemd_boot.scan(SystemContext(tmp_path)) is None

@@ -301,3 +301,17 @@ def test_polkit_evaluates_against_nixos(
     mod = polkit.scan(SystemContext(tmp_path))
     assert mod is not None
     assert assert_nix_evaluates(mod).ok
+
+
+def test_polkit_skips_fedora_pkla_compat_rules(tmp_path: Path) -> None:
+    _install_vendor_unit(tmp_path)
+    rules_dir = tmp_path / "etc/polkit-1/rules.d"
+    rules_dir.mkdir(parents=True)
+    (rules_dir / "49-polkit-pkla-compat.rules").write_text(
+        "polkit.addRule(function(action, subject) { return null; });\n",
+        encoding="utf-8",
+    )
+
+    mod = polkit.scan(SystemContext(tmp_path))
+    assert mod is not None
+    assert mod.extraConfig is None

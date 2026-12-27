@@ -23,12 +23,10 @@ SYSTEMD_BOOT_EFI_PATHS = [
 def scan(context: SystemContext) -> SystemdBoot | None:
     has_conf_boot = context.path_exists(LOADER_CONF_BOOT)
     has_conf_efi = context.path_exists(LOADER_CONF_EFI)
-    has_entries = context.path_exists("/boot/loader/entries") or context.path_exists(
-        "/efi/loader/entries"
-    )
     has_efi_binary = any(context.path_exists(p) for p in SYSTEMD_BOOT_EFI_PATHS)
 
-    if not (has_conf_boot or has_conf_efi or has_entries or has_efi_binary):
+    # Do not treat /boot/loader/entries alone as systemd-boot: Fedora uses GRUB2 with BLS.
+    if not (has_conf_boot or has_conf_efi or has_efi_binary):
         return None
 
     mod = SystemdBoot(enable=True)
