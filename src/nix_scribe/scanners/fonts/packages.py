@@ -19,9 +19,12 @@ fonts_packages = Scanner("fonts.packages", phase=ScannerPhase.NORMAL)
 
 
 def _format_provenance(pkg: ResolvedPackage) -> str:
-    return (
+    base = (
         f"{pkg.repository}:{pkg.original_name}" if pkg.repository else pkg.original_name
     )
+    if not pkg.exact_match:
+        return f"{base} (project match)"
+    return base
 
 
 def _format_report_line(pkg: ResolvedPackage) -> str:

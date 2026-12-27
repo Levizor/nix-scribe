@@ -42,6 +42,7 @@ class ResolvedPackage:
     name: str
     original: DiscoveredPackage
     category: str | None = None
+    exact_match: bool = True
 
     @property
     def original_name(self) -> str:

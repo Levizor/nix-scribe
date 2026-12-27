@@ -304,3 +304,45 @@ def test_dnf_manager_system_context_detection(tmp_path):
     assert isinstance(context.package_manager, DnfManager)
     assert context.package_manager.name == "dnf"
     assert context.package_manager.distro == "fedora"
+
+
+def test_dnf_manager_reads_libdnf5_nevras_origin_repos(tmp_path):
+    rpm_db = tmp_path / "usr/lib/sysimage/rpm/rpmdb.sqlite"
+    _create_rpmdb(rpm_db, ["curl", "ffmpeg", "ghostty", "librewolf"])
+
+    nevras = tmp_path / "usr/lib/sysimage/libdnf5/nevras.toml"
+    nevras.parent.mkdir(parents=True, exist_ok=True)
+    nevras.write_text(
+        'version = "1.0"\n\n[nevras]\n'
+        '"curl-8.10.0-1.fc45.x86_64" = {from_repo = "07329c6e7d1647c7a057bf988b29890a"}\n'
+        '"ffmpeg-7.0-1.fc45.x86_64" = {from_repo = "rpmfusion-free-updates"}\n'
+        '"ghostty-1.4.0-2.fc45.x86_64" = {from_repo = "copr:copr.fedorainfracloud.org:scottames:ghostty"}\n'
+        '"librewolf-162.0.1-1.x86_64" = {from_repo = "librewolf"}\n',
+        encoding="utf-8",
+    )
+
+    os_release = tmp_path / "etc/os-release"
+    os_release.parent.mkdir(parents=True, exist_ok=True)
+    os_release.write_text("ID=fedora\nVERSION_ID=45\n")
+
+    packages = DnfManager().discover_packages(SystemContext(root=tmp_path))
+    assert packages == [
+        DiscoveredPackage(
+            name="curl", repository="fedora_45", reason=InstallReason.EXPLICIT
+        ),
+        DiscoveredPackage(
+            name="ffmpeg",
+            repository="rpmfusion-free-updates",
+            reason=InstallReason.EXPLICIT,
+        ),
+        DiscoveredPackage(
+            name="ghostty",
+            repository="copr:copr.fedorainfracloud.org:scottames:ghostty",
+            reason=InstallReason.EXPLICIT,
+        ),
+        DiscoveredPackage(
+            name="librewolf",
+            repository="librewolf",
+            reason=InstallReason.EXPLICIT,
+        ),
+    ]

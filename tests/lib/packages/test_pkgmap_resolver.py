@@ -105,7 +105,7 @@ def test_resolve_many_mixed_repositories(monkeypatch: pytest.MonkeyPatch) -> Non
 
     resolved, unmapped = resolver.resolve_many(packages)
 
-    assert len(batch_calls) == 2
+    assert len(batch_calls) == 3
     assert batch_calls[0] == (
         ("batcat", "unknown-pkg", "fd-find"),
         "debian",
@@ -115,6 +115,12 @@ def test_resolve_many_mixed_repositories(monkeypatch: pytest.MonkeyPatch) -> Non
     assert batch_calls[1] == (
         ("ripgrep", "missing-arch"),
         "arch",
+        "nixpkgs",
+        None,
+    )
+    assert batch_calls[2] == (
+        ("unknown-pkg", "missing-arch"),
+        None,
         "nixpkgs",
         None,
     )
@@ -377,3 +383,32 @@ def test_resolver_real_db_normalizes_qtile_to_python3_packages() -> None:
     assert len(resolved_list) == 1
     assert resolved_list[0].name == "python3Packages.qtile"
     assert unmapped == []
+
+
+def test_resolver_real_db_third_party_repo_and_explicit_fallback() -> None:
+    resolver = PkgmapPackageResolver(variant="core")
+    librewolf = DiscoveredPackage(
+        name="librewolf", repository="librewolf", reason=InstallReason.EXPLICIT
+    )
+    ghostty = DiscoveredPackage(
+        name="ghostty",
+        repository="copr:copr.fedorainfracloud.org:scottames:ghostty",
+        reason=InstallReason.EXPLICIT,
+    )
+    dep_pkg = DiscoveredPackage(
+        name="nspr", repository="fedora_45", reason=InstallReason.DEPENDENCY
+    )
+
+    resolved, unmapped = resolver.resolve_many([librewolf, ghostty, dep_pkg])
+    by_name = {p.name: p for p in resolved}
+    assert "librewolf" in by_name
+    assert by_name["librewolf"].exact_match is False
+    assert by_name["librewolf"].repository == "librewolf"
+    assert "ghostty" in by_name
+    assert by_name["ghostty"].exact_match is False
+    assert (
+        by_name["ghostty"].repository
+        == "copr:copr.fedorainfracloud.org:scottames:ghostty"
+    )
+    # Non-explicit packages in known repos must not fall back to project-name matching.
+    assert [p.name for p in unmapped] == ["nspr"]

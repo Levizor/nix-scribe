@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import re
 import shlex
+import tomllib
 from typing import TYPE_CHECKING
 
 from nix_scribe.lib.packages.manager import PackageManager, register_package_manager
@@ -22,12 +23,17 @@ DNF_HISTORY_PATHS = [
     "/var/lib/dnf/history.sqlite",
     "/usr/lib/sysimage/libdnf5/transaction_history.sqlite",
 ]
+DNF5_NEVRAS_PATH = "/usr/lib/sysimage/libdnf5/nevras.toml"
 OS_RELEASE_PATHS = [
     "/etc/os-release",
     "/usr/lib/os-release",
 ]
 
 PACKAGE_NAME_PATTERN = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9+._-]*$")
+_ANACONDA_REPO_RE = re.compile(r"^[0-9a-f]{32}$")
+_STOCK_FEDORA_REPOS = frozenset(
+    {"fedora", "updates", "updates-testing", "fedora-cisco-openh264"}
+)
 
 USER_REASONS = {2, 5, 6}
 ACTION_REMOVE = 8
@@ -107,6 +113,42 @@ def _parse_dnf_cmdline(cmdline: str) -> tuple[str | None, set[str]]:
                 packages.add(tok)
 
     return subcommand, packages
+
+
+def _normalize_dnf_repo(from_repo: str, distro_repo: str) -> str:
+    # Map Fedora stock repos and Anaconda installer hashes to the base Fedora repo;
+    # keep third-party repo IDs (including rpmfusion-*) verbatim so managers stay resolver-agnostic.
+    if not from_repo or from_repo in _STOCK_FEDORA_REPOS:
+        return distro_repo
+    if _ANACONDA_REPO_RE.match(from_repo):
+        return distro_repo
+    return from_repo
+
+
+def _nevra_to_name(nevra: str) -> str | None:
+    parts = nevra.rsplit("-", 2)
+    if len(parts) != 3 or not parts[0]:
+        return None
+    return parts[0]
+
+
+def _parse_dnf5_nevras(content: str) -> dict[str, str]:
+    """Parses libdnf5 nevras.toml into a mapping of package name to from_repo."""
+    data = tomllib.loads(content)
+    nevras = data.get("nevras")
+    if not isinstance(nevras, dict):
+        return {}
+    result: dict[str, str] = {}
+    for nevra, meta in nevras.items():
+        if not isinstance(meta, dict):
+            continue
+        from_repo = meta.get("from_repo")
+        if not isinstance(from_repo, str) or not from_repo:
+            continue
+        name = _nevra_to_name(nevra)
+        if name:
+            result[name] = from_repo
+    return result
 
 
 class DnfManager(PackageManager):
@@ -322,10 +364,23 @@ class DnfManager(PackageManager):
         )
 
         classified = self._classify_packages(installed_names, history_map)
-        repository = self._detect_repository(context)
+        distro_repo = self._detect_repository(context)
+
+        repo_by_name: dict[str, str] = {}
+        if context.path_exists(DNF5_NEVRAS_PATH):
+            nevras_content = context.read_file(DNF5_NEVRAS_PATH)
+            if nevras_content:
+                try:
+                    repo_by_name = _parse_dnf5_nevras(nevras_content)
+                except tomllib.TOMLDecodeError as e:
+                    logger.warning("Failed to parse %s: %s", DNF5_NEVRAS_PATH, e)
 
         return [
-            DiscoveredPackage(name=name, repository=repository, reason=reason)
+            DiscoveredPackage(
+                name=name,
+                repository=_normalize_dnf_repo(repo_by_name.get(name, ""), distro_repo),
+                reason=reason,
+            )
             for name, reason in sorted(classified.items())
         ]
 
