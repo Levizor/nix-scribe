@@ -116,14 +116,12 @@ def _parse_dnf_cmdline(cmdline: str) -> tuple[str | None, set[str]]:
 
 
 def _normalize_dnf_repo(from_repo: str, distro_repo: str) -> str:
-    # Map Fedora stock repos and Anaconda installer hashes to the distro pkgmap key,
-    # RPM Fusion to rpmfusion_<distro>, and preserve third-party repo IDs verbatim.
+    # Map Fedora stock repos and Anaconda installer hashes to the base Fedora repo;
+    # keep third-party repo IDs (including rpmfusion-*) verbatim so managers stay resolver-agnostic.
     if not from_repo or from_repo in _STOCK_FEDORA_REPOS:
         return distro_repo
     if _ANACONDA_REPO_RE.match(from_repo):
         return distro_repo
-    if from_repo.startswith(("rpmfusion-free", "rpmfusion-nonfree")):
-        return f"rpmfusion_{distro_repo}"
     return from_repo
 
 

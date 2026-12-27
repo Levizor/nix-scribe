@@ -412,3 +412,48 @@ def test_resolver_real_db_third_party_repo_and_explicit_fallback() -> None:
     )
     # Non-explicit packages in known repos must not fall back to project-name matching.
     assert [p.name for p in unmapped] == ["nspr"]
+
+
+def test_resolver_maps_rpmfusion_repo_id_to_pkgmap_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen_repos: list[str | None] = []
+
+    def mock_resolve_batch(
+        packages: list[str],
+        from_repo: str | None = None,
+        to_repo: str | None = None,
+        db_path: Path | str | None = None,
+        fallback: bool = False,
+    ) -> dict[str, PackageResolution | None]:
+        seen_repos.append(from_repo)
+        if from_repo == "rpmfusion_fedora_45":
+            return {
+                "ffmpeg": PackageResolution(
+                    name="ffmpeg",
+                    version="7.0",
+                    repo="nix_unstable",
+                    repo_family="nix",
+                )
+            }
+        return {pkg: None for pkg in packages}
+
+    resolver = PkgmapPackageResolver()
+    resolver._known_repo_matchers = (
+        frozenset({"fedora_45", "rpmfusion_fedora_45"}),
+        frozenset({"fedora", "rpmfusion"}),
+    )
+    monkeypatch.setattr("pkgmap.resolve_batch", mock_resolve_batch)
+
+    resolved, unmapped = resolver.resolve_many(
+        [
+            DiscoveredPackage(name="curl", repository="fedora_45"),
+            DiscoveredPackage(name="ffmpeg", repository="rpmfusion-free-updates"),
+        ]
+    )
+
+    assert "rpmfusion_fedora_45" in seen_repos
+    assert [p.name for p in unmapped] == ["curl"]
+    by_name = {p.name: p for p in resolved}
+    assert by_name["ffmpeg"].repository == "rpmfusion-free-updates"
+    assert by_name["ffmpeg"].exact_match is True

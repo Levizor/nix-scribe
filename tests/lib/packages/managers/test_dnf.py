@@ -332,7 +332,7 @@ def test_dnf_manager_reads_libdnf5_nevras_origin_repos(tmp_path):
         ),
         DiscoveredPackage(
             name="ffmpeg",
-            repository="rpmfusion_fedora_45",
+            repository="rpmfusion-free-updates",
             reason=InstallReason.EXPLICIT,
         ),
         DiscoveredPackage(
