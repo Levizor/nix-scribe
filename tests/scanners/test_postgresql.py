@@ -516,3 +516,22 @@ def test_postgresql_edge_case_settings_evaluate_against_nixos(
     assert mod is not None
     assert mod.extensions == nix_raw("ps: with ps; [ pgvector postgis ]")
     assert assert_nix_evaluates(mod).ok
+
+
+def test_postgresql_scanner_omits_lc_locale_settings(tmp_path: Path) -> None:
+    _enable_unit(tmp_path, "postgresql.service")
+
+    data_dir = tmp_path / "var/lib/postgres/data"
+    data_dir.mkdir(parents=True)
+    (data_dir / "postgresql.conf").write_text(
+        "max_connections = 200\n"
+        "lc_messages = 'en_US.UTF-8'\n"
+        "lc_monetary = 'en_US.UTF-8'\n"
+        "lc_numeric = 'en_US.UTF-8'\n"
+        "lc_time = 'en_US.UTF-8'\n",
+        encoding="utf-8",
+    )
+
+    mod = postgresql.scan(SystemContext(tmp_path))
+    assert mod is not None
+    assert mod.settings == {"max_connections": 200}

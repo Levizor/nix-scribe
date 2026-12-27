@@ -149,6 +149,12 @@ OMITTED_SETTINGS = frozenset(
         "listen_addresses",
         "jit",
         "log_destination",
+        # NixOS runs postgresql-configfile-check in a build sandbox without host locales,
+        # so initdb-emitted lc_* values fail validation when written to postgresql.conf.
+        "lc_messages",
+        "lc_monetary",
+        "lc_numeric",
+        "lc_time",
     }
 )
 
