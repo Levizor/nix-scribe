@@ -209,6 +209,16 @@ def test_ssh_client_keeps_host_specific_forward_x11_in_extra_config(tmp_path):
     assert mod.extraConfig == "Host gui-box\nForwardX11 yes\nUser alice"
 
 
+def test_ssh_client_skips_libvirt_ssh_proxy_dropin(tmp_path: Path) -> None:
+    conf_dir = tmp_path / "etc" / "ssh" / "ssh_config.d"
+    conf_dir.mkdir(parents=True)
+    (conf_dir / "30-libvirt-ssh-proxy.conf").write_text(
+        "Host qemu/*\n    ProxyCommand /usr/libexec/libvirt-ssh-proxy %h %p\n"
+    )
+
+    assert scan_ssh(SystemContext(root=tmp_path)) is None
+
+
 @pytest.mark.nix_eval
 def test_ssh_client_evaluates_against_nixos(
     tmp_path: Path,

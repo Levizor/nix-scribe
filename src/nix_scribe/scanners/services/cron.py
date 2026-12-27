@@ -38,6 +38,7 @@ _IGNORED_SUFFIXES = (
 # Debian/Ubuntu stock crontab/cron.d entries invoke FHS paths or SysV shims absent on NixOS.
 _DISTRO_JOB_MARKERS = (
     "run-parts --report /etc/cron.",
+    "run-parts /etc/cron.",
     "/usr/sbin/anacron",
     "/etc/init.d/anacron",
     "/usr/libexec/e2fsprogs/e2scrub_all_cron",
