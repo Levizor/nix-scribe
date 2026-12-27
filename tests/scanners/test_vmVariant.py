@@ -11,6 +11,18 @@ def test_virtualisation_scanner():
 
     assert isinstance(mod, VmVariant)
     assert mod is not None
-    assert mod.virtualisation["cores"] == 4
-    assert mod.virtualisation["memorySize"] == 8128
-    assert mod.virtualisation["diskSize"] == 10240
+    assert mod.cores == 4
+    assert mod.memorySize == 8128
+    assert mod.diskSize == 10240
+    assert "-display sdl,gl=on" in mod.qemu_options
+
+    cfg = mod.to_config()
+    assert (
+        cfg.get(("virtualisation", "vmVariant", "virtualisation", "cores")).value == 4
+    )
+    assert (
+        cfg.get(
+            ("virtualisation", "vmVariant", "virtualisation", "qemu", "options")
+        ).value
+        == mod.qemu_options
+    )
