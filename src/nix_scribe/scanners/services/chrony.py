@@ -73,12 +73,27 @@ SKIPPED_FLAGS_WITH_ARG = frozenset({"-u", "-f", "-F"})
 # Distro-shipped certificate/leap-second paths do not exist on NixOS.
 _DISTRO_PATH_DIRECTIVES = frozenset({"leapseclist", "ntstrustedcerts"})
 _DISTRO_PATH_PREFIXES = ("/usr/share/", "/etc/chrony/")
+# Stock distro NTP pools are packaging defaults; NixOS supplies its own via networking.timeServers.
+_DISTRO_POOL_EXACT = frozenset({"ntp-bootstrap.ubuntu.com"})
+_DISTRO_POOL_SUFFIXES = (
+    ".ntp.ubuntu.com",
+    ".debian.pool.ntp.org",
+    ".fedora.pool.ntp.org",
+    ".arch.pool.ntp.org",
+)
 
 
 def _is_distro_path_directive(name: str, args: list[str]) -> bool:
     if name not in _DISTRO_PATH_DIRECTIVES:
         return False
     return any(arg.startswith(_DISTRO_PATH_PREFIXES) for arg in args)
+
+
+def _is_distro_pool_directive(name: str, args: list[str]) -> bool:
+    if name != "pool" or not args:
+        return False
+    host = args[0].lower().rstrip(".")
+    return host in _DISTRO_POOL_EXACT or host.endswith(_DISTRO_POOL_SUFFIXES)
 
 
 def _is_runtime_path(path: str) -> bool:
@@ -292,7 +307,11 @@ def scan(context: SystemContext) -> Chrony | None:
                 extra_lines.append(raw)
         elif name == "ntsdumpdir" and args:
             ntsdumpdir_entries.append((args[0], raw))
-        elif name in OMITTED_DIRECTIVES or _is_distro_path_directive(name, args):
+        elif (
+            name in OMITTED_DIRECTIVES
+            or _is_distro_path_directive(name, args)
+            or _is_distro_pool_directive(name, args)
+        ):
             continue
         else:
             extra_lines.append(raw)

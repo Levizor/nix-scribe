@@ -103,7 +103,7 @@ def test_chrony_scanner_fedora_layout(tmp_path: Path) -> None:
     assert mod.extraFlags == []
     assert mod.resolve_claims() == {"chrony"}
     assert mod.extraConfig is not None
-    assert "pool 2.fedora.pool.ntp.org iburst" in mod.extraConfig
+    assert "pool 2.fedora.pool.ntp.org iburst" not in mod.extraConfig
     assert "makestep 1.0 3" in mod.extraConfig
     assert "rtcsync" in mod.extraConfig
     assert "driftfile" not in mod.extraConfig
@@ -166,7 +166,7 @@ def test_chrony_scanner_arch_layout(tmp_path: Path) -> None:
     assert mod.enable is True
     assert mod.servers == []
     assert mod.enableRTCTrimming is None
-    assert mod.extraConfig == "pool 2.arch.pool.ntp.org iburst"
+    assert mod.extraConfig is None
 
 
 def test_chrony_scanner_restricted_unit(tmp_path: Path) -> None:
@@ -253,6 +253,25 @@ def test_chrony_scanner_omits_distro_path_directives(tmp_path: Path) -> None:
     mod = chrony.scan(SystemContext(tmp_path))
     assert mod is not None
     assert mod.extraConfig == "ntstrustedcerts 2 /opt/certs/custom.crt\nmakestep 1 3"
+
+
+def test_chrony_scanner_omits_distro_ntp_pools(tmp_path: Path) -> None:
+    _enable_unit(tmp_path, "chrony.service")
+    chrony_dir = tmp_path / "etc" / "chrony"
+    chrony_dir.mkdir(parents=True)
+    (chrony_dir / "chrony.conf").write_text(
+        "pool 1.ntp.ubuntu.com iburst maxsources 1 nts prefer\n"
+        "pool ntp-bootstrap.ubuntu.com iburst maxsources 1 nts certset 1\n"
+        "pool 2.fedora.pool.ntp.org iburst\n"
+        "pool 2.debian.pool.ntp.org iburst\n"
+        "pool 2.arch.pool.ntp.org iburst\n"
+        "pool custom.ntp.example iburst\n",
+        encoding="utf-8",
+    )
+
+    mod = chrony.scan(SystemContext(tmp_path))
+    assert mod is not None
+    assert mod.extraConfig == "pool custom.ntp.example iburst"
 
 
 @pytest.mark.nix_eval
