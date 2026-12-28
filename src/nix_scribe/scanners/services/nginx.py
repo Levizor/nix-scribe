@@ -10,13 +10,12 @@ Maps structured `virtualHosts`, `locations`, and `upstreams` instead of verbatim
 
 from __future__ import annotations
 
-import fnmatch
 import logging
 import posixpath
-import re
 from collections.abc import Callable
 
 from nix_scribe.export.expr import nix_raw
+from nix_scribe.lib.config_reader import expand_glob_paths
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.nginx import (
     NginxDirective,
@@ -46,8 +45,6 @@ NGINX_CONF_DIR = "/etc/nginx"
 NGINX_CONF_PATH = "/etc/nginx/nginx.conf"
 FALLBACK_INCLUDE_DIRS = ("/etc/nginx/conf.d", "/etc/nginx/sites-enabled")
 MAX_INCLUDE_DEPTH = 16
-
-_GLOB_CHARS_RE = re.compile(r"[*?\[\]]")
 
 # Skip distro default users (www-data, http); keep "nginx" for --defaults filtering.
 STOCK_DISTRO_USERS = frozenset({"www-data", "http"})
@@ -85,6 +82,23 @@ _HTTP_INT_OPTIONS = {
     "map_hash_max_size": "mapHashMaxSize",
     "types_hash_max_size": "typesHashMaxSize",
 }
+_LOCATION_FIRST_ARG_OPTIONS = {
+    "proxy_pass": "proxyPass",
+    "uwsgi_pass": "uwsgiPass",
+}
+_LOCATION_RAW_OPTIONS = {
+    "index": "index",
+    "try_files": "tryFiles",
+}
+_LOCATION_ABS_PATH_OPTIONS = {
+    "root": "root",
+    "alias": "alias",
+}
+_SERVER_SSL_PATH_KEYS = (
+    "ssl_certificate",
+    "ssl_certificate_key",
+    "ssl_trusted_certificate",
+)
 
 
 def _should_skip_include(target: str) -> bool:
@@ -137,6 +151,42 @@ def _is_absolute_path(value: str) -> bool:
     return value.startswith("/")
 
 
+def _take_abs_path(
+    directive: NginxDirective, extra: list[NginxDirective]
+) -> str | None:
+    if _is_absolute_path(directive.args[0]):
+        return directive.args[0]
+    extra.append(directive)
+    return None
+
+
+def _has_abs_auth_user_file(directives: tuple[NginxDirective, ...]) -> bool:
+    return any(
+        c.name == "auth_basic_user_file" and c.args and _is_absolute_path(c.args[0])
+        for c in directives
+    )
+
+
+def _handle_auth_basic(
+    directive: NginxDirective,
+    *,
+    auth_disabled: bool,
+    has_abs_user_file: bool,
+    extra: list[NginxDirective],
+) -> str | None:
+    """Returns basicAuthFile when an auth_basic directive maps cleanly, else records extra."""
+    if directive.name == "auth_basic_user_file" and directive.args:
+        if not auth_disabled and _is_absolute_path(directive.args[0]):
+            return directive.args[0]
+        extra.append(directive)
+        return None
+    # NixOS emits `auth_basic secured;` automatically with basicAuthFile.
+    if directive.name == "auth_basic" and not auth_disabled and has_abs_user_file:
+        return None
+    extra.append(directive)
+    return None
+
+
 def _raw_value(directive: NginxDirective) -> str:
     return directive.raw_args or directive.value
 
@@ -156,6 +206,7 @@ def _map_location(
     if has_ws:
         loc.proxyWebsockets = True
     auth_disabled = _has_disabled_auth_basic(children)
+    has_abs_user_file = _has_abs_auth_user_file(children)
 
     for d in children:
         if d.is_block:
@@ -163,46 +214,26 @@ def _map_location(
             continue
         if d.name == "include" and _should_skip_include(d.value):
             continue
-        if d.name == "proxy_pass" and d.args:
-            loc.proxyPass = d.args[0]
-        elif d.name == "uwsgi_pass" and d.args:
-            loc.uwsgiPass = d.args[0]
-        elif d.name == "root" and d.args:
-            if _is_absolute_path(d.args[0]):
-                loc.root = d.args[0]
-            else:
-                extra.append(d)
-        elif d.name == "alias" and d.args:
-            if _is_absolute_path(d.args[0]):
-                loc.alias = d.args[0]
-            else:
-                extra.append(d)
-        elif d.name == "index" and d.args:
-            loc.index = _raw_value(d)
-        elif d.name == "try_files" and d.args:
-            loc.tryFiles = _raw_value(d)
+        if d.name in _LOCATION_FIRST_ARG_OPTIONS and d.args:
+            setattr(loc, _LOCATION_FIRST_ARG_OPTIONS[d.name], d.args[0])
+        elif d.name in _LOCATION_ABS_PATH_OPTIONS and d.args:
+            if (path := _take_abs_path(d, extra)) is not None:
+                setattr(loc, _LOCATION_ABS_PATH_OPTIONS[d.name], path)
+        elif d.name in _LOCATION_RAW_OPTIONS and d.args:
+            setattr(loc, _LOCATION_RAW_OPTIONS[d.name], _raw_value(d))
         elif d.name == "return" and d.args:
             raw_ret = _raw_value(d)
-            if len(d.args) == 1:
-                parsed_code = parse_int(d.args[0])
-                loc.return_ = parsed_code if parsed_code is not None else raw_ret
-            else:
-                loc.return_ = raw_ret
-        elif d.name == "auth_basic_user_file" and d.args:
-            if not auth_disabled and _is_absolute_path(d.args[0]):
-                loc.basicAuthFile = d.args[0]
-            else:
-                extra.append(d)
-        elif d.name == "auth_basic":
-            if not auth_disabled and any(
-                c.name == "auth_basic_user_file"
-                and c.args
-                and _is_absolute_path(c.args[0])
-                for c in children
-            ):
-                # NixOS emits `auth_basic secured;` automatically with basicAuthFile.
-                continue
-            extra.append(d)
+            parsed_code = parse_int(d.args[0]) if len(d.args) == 1 else None
+            loc.return_ = parsed_code if parsed_code is not None else raw_ret
+        elif d.name in ("auth_basic_user_file", "auth_basic"):
+            auth_file = _handle_auth_basic(
+                d,
+                auth_disabled=auth_disabled,
+                has_abs_user_file=has_abs_user_file,
+                extra=extra,
+            )
+            if auth_file is not None:
+                loc.basicAuthFile = auth_file
         elif (
             has_ws
             and d.name == "proxy_http_version"
@@ -314,6 +345,43 @@ def _is_stock_default_server(
     return False
 
 
+def _build_listen_items(
+    listens: list[NginxListen],
+    *,
+    has_cert: bool,
+    reject_ssl: bool,
+    hoist_default: bool,
+    hoist_reuseport: bool,
+    ssl_endpoints: set[tuple[str, int | None]],
+) -> list[NginxVirtualHostsEntryListenItem]:
+    listen_items: list[NginxVirtualHostsEntryListenItem] = []
+    for ls in listens:
+        # NixOS generates the UDP QUIC listener automatically only for matching SSL endpoints.
+        if ls.quic and not ls.ssl and has_cert and (ls.addr, ls.port) in ssl_endpoints:
+            continue
+        item = NginxVirtualHostsEntryListenItem(addr=ls.addr)
+        if ls.port is not None:
+            item.port = ls.port
+        if ls.ssl and (has_cert or reject_ssl):
+            item.ssl = True
+        if ls.proxy_protocol:
+            item.proxyProtocol = True
+
+        extra_params = list(ls.extra_parameters)
+        if ls.default_server and not hoist_default:
+            extra_params.append("default_server")
+        if ls.reuseport and not hoist_reuseport:
+            extra_params.append("reuseport")
+        if ls.quic and not (has_cert and (ls.addr, ls.port) in ssl_endpoints):
+            extra_params.append("quic")
+        if ls.http2 and not ls.ssl:
+            extra_params.append("http2")
+        if extra_params:
+            item.extraParameters = extra_params
+        listen_items.append(item)
+    return listen_items
+
+
 def _map_server(
     block: NginxDirective,
 ) -> tuple[str, NginxVirtualHostsEntry] | None:
@@ -325,12 +393,11 @@ def _map_server(
     regex_loc_keys: list[str] = []
     extra: list[NginxDirective] = []
 
-    ssl_cert: str | None = None
-    ssl_cert_key: str | None = None
-    ssl_trusted_cert: str | None = None
+    ssl_paths: dict[str, str] = {}
     reject_ssl = False
     http2_flag: bool | None = None
     auth_disabled = _has_disabled_auth_basic(children)
+    has_abs_user_file = _has_abs_auth_user_file(children)
 
     for d in children:
         if d.is_block and d.name == "location":
@@ -356,25 +423,11 @@ def _map_server(
             else:
                 extra.append(d)
         elif d.name == "root" and d.args:
-            if _is_absolute_path(d.args[0]):
-                vhost.root = d.args[0]
-            else:
-                extra.append(d)
-        elif d.name == "ssl_certificate" and d.args:
-            if _is_absolute_path(d.args[0]):
-                ssl_cert = d.args[0]
-            else:
-                extra.append(d)
-        elif d.name == "ssl_certificate_key" and d.args:
-            if _is_absolute_path(d.args[0]):
-                ssl_cert_key = d.args[0]
-            else:
-                extra.append(d)
-        elif d.name == "ssl_trusted_certificate" and d.args:
-            if _is_absolute_path(d.args[0]):
-                ssl_trusted_cert = d.args[0]
-            else:
-                extra.append(d)
+            if (path := _take_abs_path(d, extra)) is not None:
+                vhost.root = path
+        elif d.name in _SERVER_SSL_PATH_KEYS and d.args:
+            if (path := _take_abs_path(d, extra)) is not None:
+                ssl_paths[d.name] = path
         elif d.name == "ssl_reject_handshake" and d.args:
             parsed_b = parse_nginx_bool(d.args[0])
             if parsed_b is True:
@@ -387,20 +440,15 @@ def _map_server(
                 http2_flag = parsed_b
             else:
                 extra.append(d)
-        elif d.name == "auth_basic_user_file" and d.args:
-            if not auth_disabled and _is_absolute_path(d.args[0]):
-                vhost.basicAuthFile = d.args[0]
-            else:
-                extra.append(d)
-        elif d.name == "auth_basic":
-            if not auth_disabled and any(
-                c.name == "auth_basic_user_file"
-                and c.args
-                and _is_absolute_path(c.args[0])
-                for c in children
-            ):
-                continue
-            extra.append(d)
+        elif d.name in ("auth_basic_user_file", "auth_basic"):
+            auth_file = _handle_auth_basic(
+                d,
+                auth_disabled=auth_disabled,
+                has_abs_user_file=has_abs_user_file,
+                extra=extra,
+            )
+            if auth_file is not None:
+                vhost.basicAuthFile = auth_file
         elif d.name in ("access_log", "error_log") and _is_default_log(d.args):
             continue
         else:
@@ -409,16 +457,18 @@ def _map_server(
     if _is_stock_default_server(server_names, children):
         return None
 
+    ssl_cert = ssl_paths.get("ssl_certificate")
+    ssl_cert_key = ssl_paths.get("ssl_certificate_key")
+    ssl_trusted_cert = ssl_paths.get("ssl_trusted_certificate")
+
     if not server_names or server_names[0] == "_":
         vhost_key = "default"
         if server_names and server_names[0] == "_":
             vhost.serverName = "_"
-        if len(server_names) > 1:
-            vhost.serverAliases = server_names[1:]
     else:
         vhost_key = server_names[0]
-        if len(server_names) > 1:
-            vhost.serverAliases = server_names[1:]
+    if len(server_names) > 1:
+        vhost.serverAliases = server_names[1:]
 
     has_cert = ssl_cert is not None and ssl_cert_key is not None
     if ssl_cert is not None and ssl_cert_key is None:
@@ -482,31 +532,14 @@ def _map_server(
             vhost_key,
         )
 
-    listen_items: list[NginxVirtualHostsEntryListenItem] = []
-    for ls in listens:
-        # NixOS generates the UDP QUIC listener automatically only for matching SSL endpoints.
-        if ls.quic and not ls.ssl and has_cert and (ls.addr, ls.port) in ssl_endpoints:
-            continue
-        item = NginxVirtualHostsEntryListenItem(addr=ls.addr)
-        if ls.port is not None:
-            item.port = ls.port
-        if ls.ssl and (has_cert or reject_ssl):
-            item.ssl = True
-        if ls.proxy_protocol:
-            item.proxyProtocol = True
-
-        extra_params = list(ls.extra_parameters)
-        if ls.default_server and not hoist_default:
-            extra_params.append("default_server")
-        if ls.reuseport and not hoist_reuseport:
-            extra_params.append("reuseport")
-        if ls.quic and not (has_cert and (ls.addr, ls.port) in ssl_endpoints):
-            extra_params.append("quic")
-        if ls.http2 and not ls.ssl:
-            extra_params.append("http2")
-        if extra_params:
-            item.extraParameters = extra_params
-        listen_items.append(item)
+    listen_items = _build_listen_items(
+        listens,
+        has_cert=has_cert,
+        reject_ssl=reject_ssl,
+        hoist_default=hoist_default,
+        hoist_reuseport=hoist_reuseport,
+        ssl_endpoints=ssl_endpoints,
+    )
 
     if len(regex_loc_keys) > 1:
         # NixOS sorts locations alphabetically unless priority preserves regex config order.
@@ -557,34 +590,6 @@ def _unique_vhost_key(base: str, existing: dict[str, NginxVirtualHostsEntry]) ->
     return f"{base}-{suffix}"
 
 
-def _expand_glob_paths(context: SystemContext, pattern: str) -> list[str]:
-    normalized = posixpath.normpath(pattern)
-    if not _GLOB_CHARS_RE.search(normalized):
-        return [normalized] if context.is_file(normalized) else []
-
-    parts = [p for p in normalized.split("/") if p]
-    candidates = ["/"]
-    for part in parts:
-        next_candidates: list[str] = []
-        has_glob = bool(_GLOB_CHARS_RE.search(part))
-        for base in candidates:
-            if has_glob:
-                if not context.is_dir(base):
-                    continue
-                for entry in context.list_directory(base):
-                    if fnmatch.fnmatchcase(entry, part):
-                        next_candidates.append(posixpath.join(base, entry))
-            else:
-                child = posixpath.join(base, part)
-                if context.path_exists(child):
-                    next_candidates.append(child)
-        candidates = next_candidates
-        if not candidates:
-            break
-
-    return [p for p in sorted(candidates) if context.is_file(p)]
-
-
 def _is_within_base_dir(path: str, base_dir: str) -> bool:
     norm_base = posixpath.normpath(base_dir).rstrip("/")
     norm_path = posixpath.normpath(path)
@@ -625,13 +630,13 @@ def _expand_directives(
             if depth >= max_depth:
                 logger.warning("Max nginx include depth reached at %s", resolved)
                 continue
-            for inc_path in _expand_glob_paths(context, resolved):
+            for inc_path in expand_glob_paths(context, resolved):
                 if inc_path in active_stack:
                     logger.warning("Skipping cyclic nginx include: %s", inc_path)
                     continue
                 if skip_include is not None and skip_include(inc_path):
                     continue
-                content = context.read_file(inc_path)
+                content = context.read_optional_file(inc_path)
                 if content is None:
                     continue
                 parsed = parse_nginx_config(content)
@@ -683,7 +688,7 @@ def load_nginx_config(
     """Reads, parses, and expands ``include`` directives confined within ``base_dir``."""
     norm_entry = posixpath.normpath(entry_path)
     norm_base = posixpath.normpath(base_dir)
-    content = context.read_file(norm_entry)
+    content = context.read_optional_file(norm_entry)
     if content is None:
         return []
     parsed = parse_nginx_config(content)
@@ -711,14 +716,8 @@ def _load_directives(context: SystemContext) -> list[NginxDirective]:
     directives: list[NginxDirective] = []
     http_children: list[NginxDirective] = []
     for directory in FALLBACK_INCLUDE_DIRS:
-        if not context.is_dir(directory):
-            continue
-        for entry in sorted(context.list_directory(directory)):
-            if directory.endswith("/conf.d") and not entry.endswith(".conf"):
-                continue
-            path = posixpath.join(directory, entry)
-            if not context.is_file(path):
-                continue
+        suffix = ".conf" if directory.endswith("/conf.d") else None
+        for path in context.list_files(directory, suffix=suffix):
             http_children.extend(
                 load_nginx_config(
                     context,
@@ -730,6 +729,67 @@ def _load_directives(context: SystemContext) -> list[NginxDirective]:
     if http_children:
         directives.append(NginxDirective(name="http", children=tuple(http_children)))
     return directives
+
+
+def _map_http_directive(
+    hd: NginxDirective,
+    mod: Nginx,
+    common_http: list[NginxDirective],
+    upstreams: dict[str, NginxUpstreamsEntry],
+    vhosts: dict[str, NginxVirtualHostsEntry],
+) -> None:
+    if hd.is_block and hd.name == "server":
+        mapped_vh = _map_server(hd)
+        if mapped_vh is not None:
+            key, vh = mapped_vh
+            vhosts[_unique_vhost_key(key, vhosts)] = vh
+        return
+    if hd.is_block and hd.name == "upstream":
+        mapped_up = _map_upstream(hd)
+        if mapped_up is not None:
+            up_name, up_entry = mapped_up
+            upstreams[up_name] = up_entry
+        return
+    if hd.name == "include" and _should_skip_include(hd.value):
+        return
+    # NixOS already defines this websocket upgrade map in http {}.
+    if (
+        hd.is_block
+        and hd.name == "map"
+        and hd.args == ("$http_upgrade", "$connection_upgrade")
+    ):
+        return
+    if hd.name == "default_type":
+        # NixOS always emits `default_type application/octet-stream;`.
+        if hd.value != "application/octet-stream":
+            logger.warning("Dropping conflicting http default_type %r", hd.value)
+        return
+    if hd.name in ("access_log", "error_log") and _is_default_log(hd.args):
+        return
+    if hd.name == "client_max_body_size" and hd.args:
+        mod.clientMaxBodySize = hd.args[0]
+        return
+    if hd.name == "server_tokens" and hd.args:
+        parsed_st = parse_nginx_bool(hd.args[0])
+        if parsed_st is not None:
+            mod.serverTokens = parsed_st
+        else:
+            # NixOS always emits `server_tokens on/off;`.
+            logger.warning("Dropping conflicting http server_tokens %r", hd.value)
+        return
+    if hd.name == "ssl_protocols" and hd.args:
+        mod.sslProtocols = hd.value
+        return
+    if hd.name == "ssl_ciphers" and hd.args:
+        cipher_str = hd.value
+        mod.sslCiphers = cipher_str.split(":") if ":" in cipher_str else cipher_str
+        return
+    if hd.name in _HTTP_INT_OPTIONS and hd.args:
+        parsed_int = parse_int(hd.args[0], minimum=1)
+        if parsed_int is not None:
+            setattr(mod, _HTTP_INT_OPTIONS[hd.name], parsed_int)
+            return
+    common_http.append(hd)
 
 
 @nginx.scanner()
@@ -783,62 +843,7 @@ def scan(context: SystemContext) -> Nginx | None:
             mod.streamConfig = format_nginx_directives(d.children)
         elif d.name == "http" and d.children:
             for hd in d.children:
-                if hd.is_block and hd.name == "server":
-                    mapped_vh = _map_server(hd)
-                    if mapped_vh is not None:
-                        key, vh = mapped_vh
-                        vhosts[_unique_vhost_key(key, vhosts)] = vh
-                elif hd.is_block and hd.name == "upstream":
-                    mapped_up = _map_upstream(hd)
-                    if mapped_up is not None:
-                        up_name, up_entry = mapped_up
-                        upstreams[up_name] = up_entry
-                elif hd.name == "include" and _should_skip_include(hd.value):
-                    continue
-                elif (
-                    hd.is_block
-                    and hd.name == "map"
-                    and hd.args == ("$http_upgrade", "$connection_upgrade")
-                ):
-                    # NixOS already defines this websocket upgrade map in http {}.
-                    continue
-                elif hd.name == "default_type":
-                    # NixOS always emits `default_type application/octet-stream;`.
-                    if hd.value != "application/octet-stream":
-                        logger.warning(
-                            "Dropping conflicting http default_type %r", hd.value
-                        )
-                    continue
-                elif hd.name in ("access_log", "error_log") and _is_default_log(
-                    hd.args
-                ):
-                    continue
-                elif hd.name == "client_max_body_size" and hd.args:
-                    mod.clientMaxBodySize = hd.args[0]
-                elif hd.name == "server_tokens" and hd.args:
-                    parsed_st = parse_nginx_bool(hd.args[0])
-                    if parsed_st is not None:
-                        mod.serverTokens = parsed_st
-                    else:
-                        # NixOS always emits `server_tokens on/off;`.
-                        logger.warning(
-                            "Dropping conflicting http server_tokens %r", hd.value
-                        )
-                elif hd.name == "ssl_protocols" and hd.args:
-                    mod.sslProtocols = hd.value
-                elif hd.name == "ssl_ciphers" and hd.args:
-                    cipher_str = hd.value
-                    mod.sslCiphers = (
-                        cipher_str.split(":") if ":" in cipher_str else cipher_str
-                    )
-                elif hd.name in _HTTP_INT_OPTIONS and hd.args:
-                    parsed_int = parse_int(hd.args[0], minimum=1)
-                    if parsed_int is not None:
-                        setattr(mod, _HTTP_INT_OPTIONS[hd.name], parsed_int)
-                    else:
-                        common_http.append(hd)
-                else:
-                    common_http.append(hd)
+                _map_http_directive(hd, mod, common_http, upstreams, vhosts)
 
     # NixOS runs gixy on nginx.conf and fails build when worker_connections is set
     # without worker_rlimit_nofile >= 2 * worker_connections.
