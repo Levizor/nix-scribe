@@ -5,6 +5,7 @@ import lzma
 import os
 from typing import Any
 
+from nix_scribe.lib.parsers.apt import parse_deb822
 from nix_scribe_tools.nixpkgs_data import DEFAULT_CACHE_TTL_SECONDS
 from nix_scribe_tools.probe.archives import parse_deb_archive
 from nix_scribe_tools.probe.cache import is_cache_fresh, write_atomic
@@ -20,40 +21,19 @@ _NOISY_SUFFIXES: tuple[str, ...] = ("-dev", "-dbg", "-dbgsym", "-doc", "-docs")
 def parse_debian_packages_index(raw_text: str) -> dict[str, dict[str, str]]:
     """Parses a Debian/Ubuntu Packages file into a name -> {filename, version, source} map."""
     index: dict[str, dict[str, str]] = {}
-    pkg_name: str | None = None
-    version: str | None = None
-    filename: str | None = None
-    source: str | None = None
-
-    def _flush() -> None:
-        nonlocal pkg_name, version, filename, source
-        if pkg_name and filename:
-            entry: dict[str, str] = {
-                "filename": filename,
-                "version": version or "",
-            }
-            if source:
-                entry["source"] = source
-            index[pkg_name] = entry
-        pkg_name = None
-        version = None
-        filename = None
-        source = None
-
-    for line in raw_text.splitlines():
-        if not line.strip():
-            _flush()
+    for record in parse_deb822(raw_text):
+        pkg_name = record.get("Package")
+        filename = record.get("Filename")
+        if not pkg_name or not filename:
             continue
-        if line.startswith("Package:"):
-            pkg_name = line.split(":", 1)[1].strip()
-        elif line.startswith("Version:"):
-            version = line.split(":", 1)[1].strip()
-        elif line.startswith("Filename:"):
-            filename = line.split(":", 1)[1].strip()
-        elif line.startswith("Source:"):
-            raw_source = line.split(":", 1)[1].strip()
-            source = raw_source.split("(", 1)[0].strip()
-    _flush()
+        entry: dict[str, str] = {
+            "filename": filename,
+            "version": record.get("Version", ""),
+        }
+        raw_source = record.get("Source", "")
+        if raw_source:
+            entry["source"] = raw_source.split("(", 1)[0].strip()
+        index[pkg_name] = entry
     return index
 
 

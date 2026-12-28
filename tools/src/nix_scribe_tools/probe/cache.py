@@ -2,13 +2,15 @@ from __future__ import annotations
 
 import dataclasses
 import json
-import os
 import re
-import threading
-import time
 from pathlib import Path
 
-from nix_scribe_tools.nixpkgs_data import DEFAULT_CACHE_TTL_SECONDS
+from nix_scribe_tools.cache import (
+    DEFAULT_CACHE_TTL_SECONDS,
+    get_base_cache_dir,
+    is_cache_fresh,
+    write_atomic,
+)
 from nix_scribe_tools.probe.analyzer import build_bounded_text_preview
 from nix_scribe_tools.probe.models import (
     ConfigPreview,
@@ -21,28 +23,7 @@ _SAFE_CACHE_NAME_RE = re.compile(r"[^A-Za-z0-9._+-]+")
 
 def get_probe_cache_dir() -> Path:
     """Returns the local cache directory for probe reports and repo indices."""
-    env_dir = os.environ.get("NIX_SCRIBE_CACHE_DIR")
-    if env_dir:
-        base = Path(env_dir)
-    else:
-        xdg_cache = os.environ.get("XDG_CACHE_HOME")
-        base = (Path(xdg_cache) if xdg_cache else Path.home() / ".cache") / "nix-scribe"
-    return base / "probes"
-
-
-def is_cache_fresh(path: Path, ttl_seconds: int, force_refresh: bool) -> bool:
-    if force_refresh or not path.exists():
-        return False
-    return (time.time() - path.stat().st_mtime) < ttl_seconds
-
-
-def write_atomic(path: Path, data: bytes) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = path.with_suffix(
-        f"{path.suffix}.{os.getpid()}.{threading.get_ident()}.tmp"
-    )
-    tmp_path.write_bytes(data)
-    os.replace(tmp_path, path)
+    return get_base_cache_dir() / "probes"
 
 
 def probe_cache_path(

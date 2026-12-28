@@ -8,6 +8,10 @@ import struct
 import tarfile
 from typing import Any
 
+from nix_scribe.lib.parsers.apt import (
+    parse_deb822,
+    parse_debian_relationship_packages,
+)
 from nix_scribe_tools.probe.compression import compression_from_name, decompress_payload
 from nix_scribe_tools.probe.models import ArchiveContents
 
@@ -121,35 +125,22 @@ def _parse_ar_archive(data: bytes) -> dict[str, bytes]:
     return members
 
 
-def _parse_deb_depends(control_text: str) -> list[str]:
-    fields: dict[str, str] = {}
-    current_key: str | None = None
-    for line in control_text.splitlines():
-        if not line.strip():
-            continue
-        if line[0] in (" ", "\t") and current_key is not None:
-            fields[current_key] += " " + line.strip()
-        elif ":" in line:
-            key, val = line.split(":", 1)
-            current_key = key.strip().lower()
-            fields[current_key] = val.strip()
+def strip_arch_dep(raw: str) -> str:
+    """Strips version constraints and optional descriptions from an Arch dependency entry."""
+    return re.split(r"[<>=:]", raw, maxsplit=1)[0].strip()
 
+
+def _parse_deb_depends(control_text: str) -> list[str]:
+    records = parse_deb822(control_text)
+    if not records:
+        return []
+    fields = {k.lower(): v for k, v in records[0].items()}
     deps: list[str] = []
-    seen: set[str] = set()
     for field_name in ("pre-depends", "depends"):
         raw = fields.get(field_name, "")
-        if not raw:
-            continue
-        for entry in raw.split(","):
-            for alt in entry.split("|"):
-                token = alt.strip()
-                if not token:
-                    continue
-                pkg_name = token.split("(", 1)[0].split(":", 1)[0].strip()
-                if pkg_name and pkg_name not in seen:
-                    seen.add(pkg_name)
-                    deps.append(pkg_name)
-    return deps
+        if raw:
+            deps.extend(parse_debian_relationship_packages(raw))
+    return list(dict.fromkeys(deps))
 
 
 def parse_deb_archive(data: bytes) -> ArchiveContents:
@@ -192,16 +183,13 @@ def parse_deb_archive(data: bytes) -> ArchiveContents:
 
 def _parse_arch_pkginfo_depends(pkginfo_text: str) -> list[str]:
     deps: list[str] = []
-    seen: set[str] = set()
     for line in pkginfo_text.splitlines():
         if not line.startswith("depend ="):
             continue
-        raw = line.split("=", 1)[1].strip()
-        pkg_name = re.split(r"[<>=:]", raw, maxsplit=1)[0].strip()
-        if pkg_name and pkg_name not in seen:
-            seen.add(pkg_name)
+        pkg_name = strip_arch_dep(line.split("=", 1)[1])
+        if pkg_name:
             deps.append(pkg_name)
-    return deps
+    return list(dict.fromkeys(deps))
 
 
 def parse_arch_archive(

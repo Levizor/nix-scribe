@@ -72,19 +72,25 @@ def _connect_with_fast_failover(
     raise OSError(f"getaddrinfo returned an empty list for {host}:{port}")
 
 
+def _open_fast_socket(
+    conn: http.client.HTTPConnection, connect_timeout: float
+) -> socket.socket:
+    read_timeout = (
+        float(conn.timeout) if isinstance(conn.timeout, (int, float)) else 60.0
+    )
+    return _connect_with_fast_failover(
+        (conn.host, conn.port),
+        connect_timeout=min(connect_timeout, read_timeout),
+        read_timeout=read_timeout,
+        source_address=conn.source_address,
+    )
+
+
 class _FastHTTPConnection(http.client.HTTPConnection):
     connect_timeout: float = DEFAULT_CONNECT_TIMEOUT
 
     def connect(self) -> None:
-        read_timeout = (
-            float(self.timeout) if isinstance(self.timeout, (int, float)) else 60.0
-        )
-        self.sock = _connect_with_fast_failover(
-            (self.host, self.port),
-            connect_timeout=min(self.connect_timeout, read_timeout),
-            read_timeout=read_timeout,
-            source_address=self.source_address,
-        )
+        self.sock = _open_fast_socket(self, self.connect_timeout)
         if self._tunnel_host:
             self._tunnel()
 
@@ -93,15 +99,7 @@ class _FastHTTPSConnection(http.client.HTTPSConnection):
     connect_timeout: float = DEFAULT_CONNECT_TIMEOUT
 
     def connect(self) -> None:
-        read_timeout = (
-            float(self.timeout) if isinstance(self.timeout, (int, float)) else 60.0
-        )
-        raw_sock = _connect_with_fast_failover(
-            (self.host, self.port),
-            connect_timeout=min(self.connect_timeout, read_timeout),
-            read_timeout=read_timeout,
-            source_address=self.source_address,
-        )
+        raw_sock = _open_fast_socket(self, self.connect_timeout)
         try:
             if self._tunnel_host:
                 self.sock = raw_sock
