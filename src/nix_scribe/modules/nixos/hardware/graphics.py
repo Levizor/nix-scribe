@@ -12,5 +12,5 @@ class Graphics(
 
     enable: bool = option(nix_default=False)
     enable32Bit: bool = option(nix_default=False)
-    extraPackages: list[Any] = option(arguments={"pkgs"})
-    extraPackages32: list[Any] = option(arguments={"pkgs"})
+    extraPackages: Any = option(arguments={"pkgs"})
+    extraPackages32: Any = option(arguments={"pkgs"})

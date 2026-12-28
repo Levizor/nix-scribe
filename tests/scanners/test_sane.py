@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 
+from nix_scribe.export import nix_raw, nix_with_expr
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.emitter import emit_config
 from nix_scribe.lib.loader import ScannerLoader
@@ -87,7 +88,7 @@ def test_sane_scanner_net_conf_and_airscan(tmp_path: Path) -> None:
     assert mod is not None
     assert mod.enable is True
     assert mod.netConf == "connect_timeout = 10\n192.168.0.16\nscanner.lan"
-    assert len(mod.extraBackends) == 1
+    assert mod.extraBackends == nix_with_expr("pkgs", [nix_raw("sane-airscan")])
     assert mod.resolve_claims() == {"sane-backends", "sane-airscan"}
 
     cfg = emit_config(mod, source="hardware.sane", prefix=mod.prefix)
@@ -96,7 +97,9 @@ def test_sane_scanner_net_conf_and_airscan(tmp_path: Path) -> None:
         cfg.get(("hardware", "sane", "netConf")).value
         == "connect_timeout = 10\n192.168.0.16\nscanner.lan"
     )
-    assert cfg.get(("hardware", "sane", "extraBackends")) is not None
+    assert cfg.get(("hardware", "sane", "extraBackends")).value == nix_with_expr(
+        "pkgs", [nix_raw("sane-airscan")]
+    )
 
 
 def test_sane_scanner_airscan_binary_only(tmp_path: Path) -> None:
@@ -105,7 +108,7 @@ def test_sane_scanner_airscan_binary_only(tmp_path: Path) -> None:
     mod = sane.scan(SystemContext(tmp_path))
     assert mod is not None
     assert mod.enable is True
-    assert len(mod.extraBackends) == 1
+    assert mod.extraBackends == nix_with_expr("pkgs", [nix_raw("sane-airscan")])
     assert mod.resolve_claims() == {"sane-backends", "sane-airscan"}
 
 
