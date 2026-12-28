@@ -12,9 +12,10 @@ systemd_boot = Scanner("boot.loader.systemd-boot")
 
 LOADER_CONF_BOOT = "/boot/loader/loader.conf"
 LOADER_CONF_EFI = "/efi/loader/loader.conf"
+# Do not include the generic /EFI/BOOT/BOOTX64.EFI fallback: Limine, GRUB, and
+# other bootloaders install their EFI binary there as well.
 SYSTEMD_BOOT_EFI_PATHS = [
     "/boot/EFI/systemd/systemd-bootx64.efi",
-    "/boot/EFI/BOOT/BOOTX64.EFI",
     "/efi/EFI/systemd/systemd-bootx64.efi",
 ]
 

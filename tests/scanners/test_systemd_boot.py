@@ -50,3 +50,16 @@ def test_systemd_boot_ignores_grub_bls_entries_only(tmp_path):
     (entries_dir / "fedora.conf").write_text("title Fedora Linux\n")
 
     assert systemd_boot.scan(SystemContext(tmp_path)) is None
+
+
+def test_systemd_boot_ignores_generic_fallback_efi_and_seed(tmp_path):
+    # Limine installs to /boot/EFI/BOOT/BOOTX64.EFI and systemd creates /boot/loader seed files.
+    boot_efi = tmp_path / "boot/EFI/BOOT"
+    boot_efi.mkdir(parents=True)
+    (boot_efi / "BOOTX64.EFI").touch()
+    loader_dir = tmp_path / "boot/loader"
+    loader_dir.mkdir(parents=True)
+    (loader_dir / "boot-secret-mixin").touch()
+    (loader_dir / "random-seed").touch()
+
+    assert systemd_boot.scan(SystemContext(tmp_path)) is None
