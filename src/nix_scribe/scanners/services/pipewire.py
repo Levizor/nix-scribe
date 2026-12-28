@@ -11,8 +11,8 @@ from typing import Any
 
 from nix_scribe.lib.config_reader import ConfigReader
 from nix_scribe.lib.context import SystemContext
-from nix_scribe.lib.parsers.ld_so_conf import parse_ld_so_conf
 from nix_scribe.lib.parsers.spa_json import parse_spa_json
+from nix_scribe.lib.parsers.text import parse_lines
 from nix_scribe.lib.registry import Scanner, ScannerPhase
 from nix_scribe.lib.systemctl import Systemctl
 from nix_scribe.modules.nixos.services.pipewire import (
@@ -87,7 +87,9 @@ def _detect_jack_enabled(context: SystemContext) -> bool:
     conf_files = context.list_files(LD_SO_CONF_DIR, suffix=CONF_SUFFIX)
     if any(posixpath.basename(p).startswith("pipewire-jack") for p in conf_files):
         return True
-    ld_conf = ConfigReader(context, parse_ld_so_conf, normalize=False)
+    ld_conf = ConfigReader(
+        context, lambda content: {"paths": parse_lines(content)}, normalize=False
+    )
     ld_paths = ld_conf.read_merge_configs_from_paths_list(conf_files).get("paths", [])
     if any("pipewire" in p and "jack" in p for p in ld_paths):
         return True

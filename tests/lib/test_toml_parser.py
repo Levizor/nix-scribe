@@ -1,3 +1,7 @@
+import tomllib
+
+import pytest
+
 from nix_scribe.lib.parsers.toml import parse_toml
 
 
@@ -33,5 +37,6 @@ def test_parse_toml_comments_only() -> None:
     assert parse_toml("# comment only\n") == {}
 
 
-def test_parse_toml_malformed_returns_empty() -> None:
-    assert parse_toml("[broken\nkey = ") == {}
+def test_parse_toml_malformed_raises() -> None:
+    with pytest.raises(tomllib.TOMLDecodeError):
+        parse_toml("[broken\nkey = ")

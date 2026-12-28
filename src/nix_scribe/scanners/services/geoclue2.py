@@ -8,13 +8,12 @@ newer GeoClue releases has no NixOS option and is ignored instead of mapped to `
 """
 
 import logging
-from functools import partial
 from typing import Any
 
 from nix_scribe.lib.config_reader import ConfigReader
 from nix_scribe.lib.context import SystemContext
-from nix_scribe.lib.parsers.ini import parse_bool, parse_ini
-from nix_scribe.lib.parsers.scalars import parse_number
+from nix_scribe.lib.parsers.ini import parse_gkeyfile
+from nix_scribe.lib.parsers.scalars import parse_bool, parse_number
 from nix_scribe.lib.registry import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.services.geoclue2 import (
     Geoclue2,
@@ -57,9 +56,6 @@ WIFI_STR_OPTIONS: dict[str, str] = {
     "submission-url": "submissionUrl",
     "submission-nick": "submissionNick",
 }
-
-# GeoClue uses GLib GKeyFile syntax ("=" delimiters and "#" comments only).
-_parse_gkeyfile = partial(parse_ini, delimiters=("=",), comment_prefixes=("#",))
 
 
 def _split_semicolon_list(raw: Any) -> list[str]:
@@ -140,7 +136,7 @@ def scan(context: SystemContext) -> Geoclue2 | None:
         return None
 
     mod = Geoclue2(enable=True)
-    reader = ConfigReader(context, _parse_gkeyfile, suffix=".conf")
+    reader = ConfigReader(context, parse_gkeyfile, suffix=".conf")
     config = reader.read_merge_configs_from_paths_list(GEOCLUE_CONFIG_PATHS)
     if not config:
         return mod

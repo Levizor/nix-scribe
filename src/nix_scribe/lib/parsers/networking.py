@@ -1,9 +1,6 @@
 from typing import Any
 
-from nix_scribe.lib.parsers.scalars import parse_int
-
-MIN_PORT = 0
-MAX_PORT = 65535
+from nix_scribe.lib.parsers.scalars import parse_port
 
 
 def parse_host_port(raw: str) -> tuple[str, int] | None:
@@ -27,7 +24,7 @@ def parse_host_port(raw: str) -> tuple[str, int] | None:
     if not host:
         return None
 
-    port = parse_int(port_raw, minimum=MIN_PORT, maximum=MAX_PORT)
+    port = parse_port(port_raw)
     if port is None:
         return None
 

@@ -7,12 +7,11 @@ configs in `/etc/udisks2/*.conf`, and checks `/etc/udev/rules.d` for global
 
 import posixpath
 import re
-from functools import partial
 from typing import Any
 
 from nix_scribe.lib.config_reader import ConfigReader
 from nix_scribe.lib.context import SystemContext
-from nix_scribe.lib.parsers.ini import parse_ini
+from nix_scribe.lib.parsers.ini import parse_gkeyfile
 from nix_scribe.lib.parsers.udev import parse_udev_rules
 from nix_scribe.lib.registry import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.services.udisks2 import Udisks2
@@ -41,9 +40,6 @@ DEVICE_SPECIFIC_RE = re.compile(
     r"(?:ENV\{(?:ID_FS_UUID|ID_FS_UUID_ENC|ID_FS_LABEL|ID_FS_LABEL_ENC"
     r"|ID_SERIAL|ID_SERIAL_SHORT|ID_MODEL|ID_WWN)\}|ATTRS?\{|KERNELS?\s*==)"
 )
-
-# UDisks2 uses GLib GKeyFile syntax ("=" delimiters and "#" comments only).
-_parse_gkeyfile = partial(parse_ini, delimiters=("=",), comment_prefixes=("#",))
 
 
 def _normalize_main_conf(parsed: dict[str, Any]) -> dict[str, dict[str, Any]]:
@@ -101,7 +97,7 @@ def _scan_settings(context: SystemContext) -> dict[str, Any]:
     if not context.path_exists(UDISKS2_CONFIG_DIR):
         return {}
 
-    reader = ConfigReader(context, _parse_gkeyfile, normalize=True)
+    reader = ConfigReader(context, parse_gkeyfile, normalize=True)
     settings: dict[str, Any] = {}
 
     for file_path in context.list_files(UDISKS2_CONFIG_DIR, suffix=".conf"):

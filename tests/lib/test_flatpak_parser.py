@@ -1,6 +1,6 @@
 import pytest
 
-from nix_scribe.lib.parsers.flatpak import (
+from nix_scribe.lib.packages.managers.flatpak import (
     is_valid_flatpak_app_id,
     parse_flatpak_ref_remote,
 )

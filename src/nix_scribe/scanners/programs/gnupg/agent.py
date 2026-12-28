@@ -12,12 +12,13 @@ renders booleans as `true`/`false`.
 from __future__ import annotations
 
 import posixpath
+from functools import partial
 from typing import Any
 
 from nix_scribe.export.expr import nix_raw
 from nix_scribe.lib.config_reader import ConfigReader
 from nix_scribe.lib.context import SystemContext
-from nix_scribe.lib.parsers.gnupg import parse_gpg_conf
+from nix_scribe.lib.parsers.kv import parse_space_kv
 from nix_scribe.lib.parsers.scalars import parse_int
 from nix_scribe.lib.registry import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.programs.gnupg.agent import GnupgAgent
@@ -124,7 +125,11 @@ def scan(context: SystemContext) -> GnupgAgent | None:
     if not (has_config or has_binary or has_unit):
         return None
 
-    reader = ConfigReader(context, parse_gpg_conf, normalize=False)
+    reader = ConfigReader(
+        context,
+        partial(parse_space_kv, allow_bare_keys=True, comment_prefixes=("#",)),
+        normalize=False,
+    )
     config: dict[str, str | None] = (
         reader.read_config(GPG_AGENT_CONFIG_PATH) if has_config else {}
     )

@@ -1,11 +1,16 @@
+import xml.etree.ElementTree as ET
+
+import pytest
+
 from nix_scribe.lib.parsers.fontconfig import parse_fontconfig
 
 
 def test_parse_empty_and_malformed_xml() -> None:
     assert parse_fontconfig("") == {}
     assert parse_fontconfig("   \n\t ") == {}
-    assert parse_fontconfig("<fontconfig><unclosed>") == {}
     assert parse_fontconfig("<other><match/></other>") == {}
+    with pytest.raises(ET.ParseError):
+        parse_fontconfig("<fontconfig><unclosed>")
 
 
 def test_parse_match_edits_with_doctype() -> None:

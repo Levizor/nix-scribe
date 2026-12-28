@@ -5,9 +5,52 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from nix_scribe.lib.parsers.ini import parse_bool
+MIN_PORT = 0
+MAX_PORT = 65535
 
-__all__ = ["parse_bool", "parse_int", "parse_number"]
+_TRUE_VALUES = frozenset({"true", "yes", "on", "1"})
+_FALSE_VALUES = frozenset({"false", "no", "off", "0"})
+
+__all__ = [
+    "MAX_PORT",
+    "MIN_PORT",
+    "parse_bool",
+    "parse_int",
+    "parse_number",
+    "parse_port",
+    "parse_port_range",
+]
+
+
+def parse_bool(val: Any, default: bool | None = None) -> bool | None:
+    """Parses a boolean value from common config boolean representations."""
+    if isinstance(val, bool):
+        return val
+    if isinstance(val, (int, str)):
+        s = str(val).strip().lower()
+        if s in _TRUE_VALUES:
+            return True
+        if s in _FALSE_VALUES:
+            return False
+    return default
+
+
+def parse_port(raw: Any) -> int | None:
+    """Parses a valid TCP/UDP port number (0..65535)."""
+    return parse_int(raw, minimum=MIN_PORT, maximum=MAX_PORT)
+
+
+def parse_port_range(raw: str, *, sep: str = "-") -> tuple[int, int] | None:
+    """Parses a single port or inclusive range (e.g. '80' or '8000-8080')."""
+    if sep in raw:
+        start_s, end_s = raw.split(sep, 1)
+        start = parse_port(start_s)
+        end = parse_port(end_s)
+    else:
+        start = end = parse_port(raw)
+    if start is None or end is None or start > end:
+        return None
+    return (start, end)
 
 
 def parse_int(

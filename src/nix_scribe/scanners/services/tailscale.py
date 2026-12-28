@@ -12,7 +12,7 @@ from nix_scribe.lib.config_reader import ConfigReader
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.environment import parse_environment
 from nix_scribe.lib.parsers.kv import is_truthy
-from nix_scribe.lib.parsers.scalars import parse_int
+from nix_scribe.lib.parsers.scalars import parse_port
 from nix_scribe.lib.registry import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.services.tailscale import Tailscale
 
@@ -29,8 +29,6 @@ ENV_CONFIG_PATHS = [
 
 DEFAULT_PORT = 41641
 DEFAULT_INTERFACE_NAME = "tailscale0"
-MIN_PORT = 0
-MAX_PORT = 65535
 
 TUN_FLAGS = ("--tun", "-tun")
 PORT_FLAGS = ("--port", "-port")
@@ -40,7 +38,7 @@ NO_LOGS_FLAGS = ("--no-logs-no-support", "-no-logs-no-support")
 def _parse_port(raw: str) -> int | None:
     if not raw.strip():
         return None
-    port = parse_int(raw, minimum=MIN_PORT, maximum=MAX_PORT)
+    port = parse_port(raw)
     if port is None:
         logger.warning("Ignoring invalid or out-of-range tailscaled port: %r", raw)
     return port
