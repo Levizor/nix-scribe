@@ -160,3 +160,47 @@ def test_scanner_signature_analysis():
 
     s_state.scan = None
     assert s_state.signature is None
+
+
+def test_presence_scanner_markers_conflicts_and_owner(tmp_path):
+    from nix_scribe.lib.nix_module import NixModule, option
+    from nix_scribe.lib.registry import presence_scanner
+
+    class Demo(NixModule, prefix="services.demo"):
+        enable: bool = option()
+
+    sc = presence_scanner(
+        "services.demo",
+        Demo,
+        binaries=("demo-bin",),
+        units=("demo.service",),
+        unit_mode="exists",
+        conflict_units=("other.service",),
+        mask_units=("demo.service",),
+    )
+    assert sc.owner_module == __name__
+
+    ctx = SystemContext(tmp_path)
+    assert sc.scan(ctx) is None
+
+    bin_path = tmp_path / "usr/bin/demo-bin"
+    bin_path.parent.mkdir(parents=True)
+    bin_path.touch()
+    mod = sc.scan(SystemContext(tmp_path))
+    assert isinstance(mod, Demo)
+    assert mod.enable is True
+
+    # Conflict unit suppresses detection even when marker exists.
+    wants = tmp_path / "etc/systemd/system/multi-user.target.wants/other.service"
+    unit = tmp_path / "usr/lib/systemd/system/other.service"
+    unit.parent.mkdir(parents=True)
+    unit.write_text("[Unit]\n")
+    wants.parent.mkdir(parents=True)
+    wants.symlink_to("/usr/lib/systemd/system/other.service")
+    assert sc.scan(SystemContext(tmp_path)) is None
+
+    # Masked unit suppresses detection even without conflict.
+    wants.unlink()
+    mask = tmp_path / "etc/systemd/system/demo.service"
+    mask.symlink_to("/dev/null")
+    assert sc.scan(SystemContext(tmp_path)) is None
