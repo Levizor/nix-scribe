@@ -2,6 +2,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from nix_scribe_tools.eval import NixEvalResult
 
 from nix_scribe.export.renderer import NixRenderer
 from nix_scribe.lib.claims import ClaimRegistry
@@ -12,7 +13,6 @@ from nix_scribe.modules.nixos.boot.sysctl import SysctlClaim
 from nix_scribe.nixscribe import NixScribe
 from nix_scribe.scanners.boot.sysctl import sysctl
 from nix_scribe.scanners.networking.networking import networking
-from nix_scribe.tools.eval import NixEvalResult
 
 MOCK_SYSCTL_CONF = """\
 # /etc/sysctl.conf

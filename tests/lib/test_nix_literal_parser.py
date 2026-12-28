@@ -3,9 +3,8 @@ from __future__ import annotations
 import math
 
 import pytest
-
-from nix_scribe.lib.nixpkgs_data import extract_option_default
-from nix_scribe.lib.parsers.nix_literal import parse_nix_literal
+from nix_scribe_tools.nix_literal import parse_nix_literal
+from nix_scribe_tools.nixpkgs_data import extract_option_default
 
 
 @pytest.mark.parametrize(

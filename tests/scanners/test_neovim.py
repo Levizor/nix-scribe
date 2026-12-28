@@ -2,13 +2,13 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from nix_scribe_tools.eval import NixEvalResult
 
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.emitter import emit_config
 from nix_scribe.lib.loader import ScannerLoader
 from nix_scribe.modules.nixos.programs.neovim import Neovim
 from nix_scribe.scanners.programs.neovim import neovim
-from nix_scribe.tools.eval import NixEvalResult
 
 
 def test_neovim_scanner_discovered() -> None:

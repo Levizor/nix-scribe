@@ -2,11 +2,11 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from nix_scribe_tools.eval import NixEvalResult
 
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.modules.nixos.programs.ssh import Ssh
 from nix_scribe.scanners.programs.ssh import scan as scan_ssh
-from nix_scribe.tools.eval import NixEvalResult
 
 
 def test_ssh_client_disabled(tmp_path):

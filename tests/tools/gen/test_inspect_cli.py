@@ -6,10 +6,7 @@ from typing import Any
 
 import pytest
 import typer
-from typer.testing import CliRunner
-
-from nix_scribe.lib.nixpkgs_data import NixpkgsOptionsIndex
-from nix_scribe.tools.gen import (
+from nix_scribe_tools.gen import (
     OptionSummary,
     PrefixInspection,
     app,
@@ -17,6 +14,9 @@ from nix_scribe.tools.gen import (
     format_inspection_text,
     inspect_prefix,
 )
+from nix_scribe_tools.nixpkgs_data import NixpkgsOptionsIndex
+from typer.testing import CliRunner
+
 from tests.tools.gen.test_scaffold import SAMPLE_OPTIONS
 
 INSPECT_SAMPLE_OPTIONS: dict[str, dict[str, Any]] = {

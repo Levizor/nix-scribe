@@ -4,6 +4,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from nix_scribe_tools.eval import NixEvalError, NixEvalResult
 
 from nix_scribe.export import (
     ClassicExporter,
@@ -26,7 +27,6 @@ from nix_scribe.modules.nixos.security.sudo import Sudo
 from nix_scribe.modules.nixos.services.openssh import OpenSSH
 from nix_scribe.modules.nixos.users.users import UserEntry, Users
 from nix_scribe.nixscribe import NixScribe
-from nix_scribe.tools.eval import NixEvalError, NixEvalResult
 
 GENERIC_SYSTEM_ROOT = Path(__file__).parent / "systems" / "generic"
 

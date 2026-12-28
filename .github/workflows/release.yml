@@ -32,12 +32,14 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.release-please.outputs.tag_name }}
 
       - name: Set up uv
         uses: astral-sh/setup-uv@v5
 
       - name: Build distribution packages
-        run: uv build
+        run: uv build --no-sources
 
       - name: Publish to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1

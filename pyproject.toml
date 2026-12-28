@@ -9,6 +9,7 @@ requires-python = ">=3.12"
 dependencies = [
     "deepmerge>=2.0",
     "pkgmap-py>=0.5.1",
+    "rich>=13.0",
     "typer>=0.20.0",
 ]
 
@@ -22,12 +23,18 @@ Issues = "https://github.com/Levizor/nix-scribe/issues"
 
 [dependency-groups]
 dev = [
+    "nix-scribe-tools",
     "pytest>=8.4.2,<9.0.0",
     "ruff>=0.14.3,<0.15.0",
     "pre-commit",
-    "brotli>=1.2.1",
     "PyGithub>=2.5,<3",
 ]
+
+[tool.uv.workspace]
+members = ["tools"]
+
+[tool.uv.sources]
+nix-scribe-tools = { workspace = true }
 
 [build-system]
 requires = ["uv_build>=0.9.0,<0.10.0"]
@@ -35,6 +42,8 @@ build-backend = "uv_build"
 
 [tool.uv.build-backend]
 module-name = "nix_scribe"
+source-exclude = ["*.code-workspace"]
+wheel-exclude = ["*.code-workspace"]
 
 [tool.ruff.lint]
 select = ["E4", "E7", "E9", "F", "I", "B"]

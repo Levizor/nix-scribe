@@ -2,6 +2,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from nix_scribe_tools.eval import NixEvalResult
 
 from nix_scribe.lib.claims import ClaimRegistry
 from nix_scribe.lib.context import SystemContext
@@ -13,7 +14,6 @@ from nix_scribe.scanners.networking.firewall import firewall
 from nix_scribe.scanners.programs.kdeconnect import kdeconnect
 from nix_scribe.scanners.services.avahi import avahi
 from nix_scribe.scanners.services.openssh import openssh
-from nix_scribe.tools.eval import NixEvalResult
 
 SSH_SERVICE_XML = """\
 <?xml version="1.0" encoding="utf-8"?>

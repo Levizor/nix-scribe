@@ -2,11 +2,11 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from nix_scribe_tools.eval import NixEvalResult
 
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.emitter import emit_config
 from nix_scribe.scanners.services.printing import printing
-from nix_scribe.tools.eval import NixEvalResult
 
 DEFAULT_DISTRO_CUPSD_CONF = """\
 # Configuration file for the CUPS scheduler.

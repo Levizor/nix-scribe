@@ -1,0 +1,29 @@
+[project]
+name = "nix-scribe-tools"
+version = "0.1.0"
+description = "Development, scaffolding, probing, and evaluation tools for nix-scribe"
+license = { text = "MIT" }
+requires-python = ">=3.12"
+classifiers = ["Private :: Do Not Upload"]
+dependencies = [
+    "brotli>=1.2.1",
+    "nix-scribe-py",
+    "rich>=13.0",
+    "typer>=0.20.0",
+    "zstandard>=0.23; python_version < '3.14'",
+]
+
+[project.scripts]
+"nix-scribe-gen" = "nix_scribe_tools.gen.cli:app"
+"nix-scribe-probe" = "nix_scribe_tools.probe.cli:app"
+"nix-scribe-eval" = "nix_scribe_tools.eval.cli:app"
+
+[tool.uv.sources]
+nix-scribe-py = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.9.0,<0.10.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "nix_scribe_tools"

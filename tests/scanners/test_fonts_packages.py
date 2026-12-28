@@ -2,6 +2,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from nix_scribe_tools.eval import NixEvalResult
 
 from nix_scribe.export.expr import (
     AnnotatedExpr,
@@ -24,7 +25,6 @@ from nix_scribe.modules.nixos.fonts.packages import Fonts
 from nix_scribe.nixscribe import NixScribe
 from nix_scribe.scanners.environment.system_packages import system_packages
 from nix_scribe.scanners.fonts.packages import fonts_packages
-from nix_scribe.tools.eval import NixEvalResult
 
 
 def _make_context(tmp_path: Path, packages: list[ResolvedPackage]) -> SystemContext:

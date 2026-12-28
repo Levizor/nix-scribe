@@ -8,17 +8,17 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-
-from nix_scribe.tools.probe import runner as probe_runner
-from nix_scribe.tools.probe.cache import get_probe_cache_dir, probe_cache_path
-from nix_scribe.tools.probe.models import ArchiveContents
-from nix_scribe.tools.probe.providers import (
+from nix_scribe_tools.probe import runner as probe_runner
+from nix_scribe_tools.probe.cache import get_probe_cache_dir, probe_cache_path
+from nix_scribe_tools.probe.models import ArchiveContents
+from nix_scribe_tools.probe.providers import (
     DistroProvider,
     ProbeContext,
     ProviderRegistry,
 )
-from nix_scribe.tools.probe.runner import probe_package, resolve_distro_packages
-from nix_scribe.tools.probe.ui import ProbeProgress
+from nix_scribe_tools.probe.runner import probe_package, resolve_distro_packages
+from nix_scribe_tools.probe.ui import ProbeProgress
+
 from tests.tools.probe.helpers import (
     build_arch_pkg,
     build_deb,

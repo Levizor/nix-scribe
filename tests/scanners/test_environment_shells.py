@@ -2,6 +2,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from nix_scribe_tools.eval import NixEvalResult
 
 from nix_scribe.export.expr import nix_raw, nix_with_expr
 from nix_scribe.lib.context import SystemContext
@@ -16,7 +17,6 @@ from nix_scribe.nixscribe import NixScribe
 from nix_scribe.scanners.environment.shells import SHELL_PACKAGES, shells
 from nix_scribe.scanners.programs.bash import bash as bash_scanner
 from nix_scribe.scanners.programs.zsh import zsh as zsh_scanner
-from nix_scribe.tools.eval import NixEvalResult
 
 
 def _touch(root: Path, rel_path: str) -> None:

@@ -2,12 +2,12 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from nix_scribe_tools.eval import NixEvalResult
 
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.emitter import emit_config
 from nix_scribe.lib.loader import ScannerLoader
 from nix_scribe.scanners.services.ananicy import ananicy
-from nix_scribe.tools.eval import NixEvalResult
 
 MOCK_ANANICY_CONF = """\
 # /etc/ananicy.d/ananicy.conf

@@ -2,13 +2,13 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from nix_scribe_tools.eval import NixEvalResult
 
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.emitter import emit_config
 from nix_scribe.lib.loader import ScannerLoader
 from nix_scribe.modules.nixos.services.geoclue2 import Geoclue2
 from nix_scribe.scanners.services.geoclue2 import geoclue2
-from nix_scribe.tools.eval import NixEvalResult
 
 REALISTIC_CONFIG = """\
 # Configuration file for Geoclue

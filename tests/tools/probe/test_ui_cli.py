@@ -8,17 +8,16 @@ from typing import Any
 
 import pytest
 import typer
-from rich.console import Console
-from typer.testing import CliRunner
-
-from nix_scribe.tools.probe import cli as probe_cli, ui as probe_ui
-from nix_scribe.tools.probe.cli import app, format_probe_json, format_probe_text
-from nix_scribe.tools.probe.models import DistroProbeResult, ProbeReport
-from nix_scribe.tools.probe.ui import (
+from nix_scribe_tools.probe import cli as probe_cli, ui as probe_ui
+from nix_scribe_tools.probe.cli import app, format_probe_json, format_probe_text
+from nix_scribe_tools.probe.models import DistroProbeResult, ProbeReport
+from nix_scribe_tools.probe.ui import (
     RichProbeProgress,
     _connect_with_fast_failover,
     _interleave_addrinfo,
 )
+from rich.console import Console
+from typer.testing import CliRunner
 
 
 def test_interleave_addrinfo_alternates_v4_and_v6() -> None:

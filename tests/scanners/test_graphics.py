@@ -3,12 +3,12 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from nix_scribe_tools.eval import NixEvalResult
 
 from nix_scribe.export import AnnotatedExpr, NixRenderer, nix_raw, nix_with_expr
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.emitter import emit_config
 from nix_scribe.scanners.hardware.graphics import NVIDIA_HINT, graphics
-from nix_scribe.tools.eval import NixEvalResult
 
 
 def _touch(root: Path, rel_path: str, content: str = "") -> Path:

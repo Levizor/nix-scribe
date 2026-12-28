@@ -5,11 +5,11 @@ import types
 from typing import Any
 
 import pytest
+from nix_scribe_tools.gen import generate_module_source
+from nix_scribe_tools.introspection import inspect_contract
+from nix_scribe_tools.nixpkgs_data import NixpkgsOptionsIndex
 
-from nix_scribe.lib.introspection import inspect_contract
 from nix_scribe.lib.nix_module import NixModule
-from nix_scribe.lib.nixpkgs_data import NixpkgsOptionsIndex
-from nix_scribe.tools.gen import generate_module_source
 
 SAMPLE_OPTIONS: dict[str, dict[str, Any]] = {
     "services.demo.enable": {

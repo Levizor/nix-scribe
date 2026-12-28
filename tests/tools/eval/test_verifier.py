@@ -6,26 +6,26 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from typer.testing import CliRunner
-
-from nix_scribe.export.file_tree import FileTree
-from nix_scribe.lib.nix_module import NixModule, option
-from nix_scribe.tools.eval import cli as eval_cli, nix_expr, verifier
-from nix_scribe.tools.eval.cli import app, format_eval_json, format_eval_text
-from nix_scribe.tools.eval.models import NixEvalError, NixEvalResult
-from nix_scribe.tools.eval.nix_expr import (
+from nix_scribe_tools.eval import cli as eval_cli, nix_expr, verifier
+from nix_scribe_tools.eval.cli import app, format_eval_json, format_eval_text
+from nix_scribe_tools.eval.models import NixEvalError, NixEvalResult
+from nix_scribe_tools.eval.nix_expr import (
     NIXPKGS_ENV_VAR,
     build_eval_expression,
     normalize_option_paths,
     resolve_nixpkgs_path,
     run_nix_instantiate_eval,
 )
-from nix_scribe.tools.eval.verifier import (
+from nix_scribe_tools.eval.verifier import (
     check_nix_syntax,
     verify_file_tree,
     verify_nix_file,
     verify_nix_module,
 )
+from typer.testing import CliRunner
+
+from nix_scribe.export.file_tree import FileTree
+from nix_scribe.lib.nix_module import NixModule, option
 
 
 def _make_fake_nixpkgs(root: Path) -> Path:

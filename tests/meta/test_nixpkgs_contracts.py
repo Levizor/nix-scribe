@@ -8,17 +8,17 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-
-from nix_scribe.export.ir import _values_equal
-from nix_scribe.lib.introspection import discover_contracts, inspect_contract
-from nix_scribe.lib.nix_module import NixModule
-from nix_scribe.lib.nixpkgs_data import (
+from nix_scribe_tools.introspection import discover_contracts, inspect_contract
+from nix_scribe_tools.nixpkgs_data import (
     DEFAULT_CHANNEL,
     NixpkgsOptionsIndex,
     NixpkgsPackagesIndex,
     extract_option_default,
     normalize_nix_package_set,
 )
+
+from nix_scribe.export.ir import _values_equal
+from nix_scribe.lib.nix_module import NixModule
 
 
 def _resolve_target_contracts() -> list[type[NixModule]]:

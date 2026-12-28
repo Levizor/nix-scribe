@@ -2,6 +2,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from nix_scribe_tools.eval import NixEvalResult
 
 from nix_scribe.export import SystemConfiguration
 from nix_scribe.lib.context import SystemContext
@@ -25,7 +26,6 @@ from nix_scribe.scanners.services.xserver.desktopManager.lxqt import lxqt
 from nix_scribe.scanners.services.xserver.desktopManager.mate import mate
 from nix_scribe.scanners.services.xserver.desktopManager.xfce import xfce
 from nix_scribe.scanners.xdg.portal import portal
-from nix_scribe.tools.eval import NixEvalResult
 
 
 def test_xfce_scanner_full_and_minimal(tmp_path: Path) -> None:

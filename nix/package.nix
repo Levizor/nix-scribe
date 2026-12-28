@@ -8,8 +8,9 @@
       ...
     }:
     rec {
+      # Build only the runtime package; workspace.deps.default also includes nix-scribe-tools.
       packages.nix-scribe =
-        (pythonSet.mkVirtualEnv "nix-scribe-env" workspace.deps.default).overrideAttrs
+        (pythonSet.mkVirtualEnv "nix-scribe-env" { nix-scribe-py = [ ]; }).overrideAttrs
           (old: {
             meta = (old.meta or { }) // {
               mainProgram = "nix-scribe";
@@ -23,5 +24,7 @@
         meta.description = "Generate a declarative NixOS configuration from an existing Linux system";
       };
       apps.default = apps.nix-scribe;
+
+      checks.nix-scribe = packages.nix-scribe;
     };
 }

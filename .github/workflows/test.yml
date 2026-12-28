@@ -39,7 +39,18 @@ jobs:
       - name: Run Pytest
         run: uv run pytest
       - name: Verify Package Build
-        run: uv build
+        run: |
+          uv build --no-sources
+          python3 -c '
+          import glob, zipfile
+          wheels = glob.glob("dist/nix_scribe_py-*.whl")
+          assert len(wheels) == 1, wheels
+          forbidden = ("nix_scribe/tools/", "nixpkgs_data.py", "introspection.py", "nix_literal.py", ".code-workspace")
+          with zipfile.ZipFile(wheels[0]) as zf:
+              bad = [n for n in zf.namelist() if any(tok in n for tok in forbidden)]
+          assert not bad, f"Unexpected files in wheel: {bad}"
+          print(f"Wheel OK: {wheels[0]}")
+          '
 
   nix-build:
     name: Nix Flake Build

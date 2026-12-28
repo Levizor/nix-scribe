@@ -10,7 +10,7 @@ import tarfile
 from pathlib import Path
 from typing import Any
 
-from nix_scribe.tools.probe.archives import (
+from nix_scribe_tools.probe.archives import (
     RPM_HEADER_MAGIC,
     RPM_LEAD_MAGIC,
     RPM_TYPE_INT32,

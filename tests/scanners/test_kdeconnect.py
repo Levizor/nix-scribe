@@ -2,6 +2,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from nix_scribe_tools.eval import NixEvalResult
 
 from nix_scribe.export import nix_raw
 from nix_scribe.lib.context import SystemContext
@@ -9,7 +10,6 @@ from nix_scribe.lib.emitter import emit_config
 from nix_scribe.lib.loader import ScannerLoader
 from nix_scribe.modules.nixos.networking.firewall import PortClaim
 from nix_scribe.scanners.programs.kdeconnect import kdeconnect
-from nix_scribe.tools.eval import NixEvalResult
 
 
 def test_kdeconnect_scanner_is_discovered() -> None:
