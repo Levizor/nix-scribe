@@ -78,8 +78,9 @@ def parse_space_kv(content: str) -> dict[str, Any]:
         if len(parts) == 2:
             key = parts[0].strip()
             value = parts[1].strip()
-            if (value.startswith('"') and value.endswith('"')) or (
-                value.startswith("'") and value.endswith("'")
+            if len(value) >= 2 and (
+                (value.startswith('"') and value.endswith('"'))
+                or (value.startswith("'") and value.endswith("'"))
             ):
                 value = value[1:-1]
             result[key] = value

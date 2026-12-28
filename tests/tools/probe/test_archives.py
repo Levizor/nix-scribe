@@ -103,9 +103,11 @@ def test_extract_systemd_aliases() -> None:
     unit = """\
 [Unit]
 Description=Chrony
+Alias=ignored-outside-install.service
 
 [Install]
 WantedBy=multi-user.target
+# Alias=commented.service
 Alias=chronyd.service ntp.service
 Alias=chronyd.service time-sync.service
 """

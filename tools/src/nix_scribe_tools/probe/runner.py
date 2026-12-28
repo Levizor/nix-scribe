@@ -39,7 +39,7 @@ def resolve_distro_packages(
 ) -> dict[str, tuple[str | None, str, str]]:
     """Resolves a Nixpkgs package name to (pkg_name, source, effective_provider) per distro."""
     overrides = overrides or {}
-    pkgmap.set_default_variant("core")
+    db_path = pkgmap.get_database_path(variant="core")
     resolved: dict[str, tuple[str | None, str, str]] = {}
 
     for distro in distros:
@@ -53,6 +53,7 @@ def resolve_distro_packages(
             package=nix_package,
             from_repo="nixpkgs",
             to_repo=provider.pkgmap_repo,
+            db_path=db_path,
             fallback=True,
         )
         if match is not None:
@@ -73,6 +74,7 @@ def resolve_distro_packages(
                 package=nix_package,
                 from_repo="nixpkgs",
                 to_repo=fallback.pkgmap_repo,
+                db_path=db_path,
                 fallback=True,
             )
             if fb_match is not None:

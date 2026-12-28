@@ -33,7 +33,9 @@ def scan(context: SystemContext) -> Gamemode | None:
     if has_config:
         # gamemode.ini uses '=' exclusively; restrict delimiters so colons in
         # custom hook commands are not split as key-value separators.
-        reader = ConfigReader(context, partial(parse_ini, delimiters=("=",)))
+        reader = ConfigReader(
+            context, partial(parse_ini, delimiters=("=",)), normalize=True
+        )
         parsed = reader.read_config(GAMEMODE_CONFIG_PATH)
         settings = {section: values for section, values in parsed.items() if values}
         if settings:

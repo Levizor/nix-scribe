@@ -4,6 +4,7 @@ import json
 import math
 import os
 import re
+import tempfile
 import time
 import urllib.request
 from pathlib import Path
@@ -51,9 +52,17 @@ def _is_cache_fresh(path: Path, ttl_seconds: int, force_refresh: bool) -> bool:
 
 def _write_atomic(path: Path, data: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = path.with_suffix(f"{path.suffix}.tmp")
-    tmp_path.write_bytes(data)
-    os.replace(tmp_path, path)
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=f".{path.name}.", suffix=".tmp", dir=path.parent
+    )
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+        os.replace(tmp_path, path)
+    except Exception:
+        tmp_path.unlink(missing_ok=True)
+        raise
 
 
 def _download_brotli(artifact: str, channel: str) -> bytes:

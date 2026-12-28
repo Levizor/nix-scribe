@@ -18,7 +18,7 @@ TYPED_BOOL_OPTIONS = frozenset({"KillUserProcesses"})
 
 @logind.scanner()
 def scan(context: SystemContext) -> Logind | None:
-    reader = ConfigReader(context, parse_ini, suffix=".conf")
+    reader = ConfigReader(context, parse_ini, suffix=".conf", normalize=True)
     try:
         config = reader.read_merge_configs_from_paths_list(LOGIND_PATHS)
     except configparser.Error as e:

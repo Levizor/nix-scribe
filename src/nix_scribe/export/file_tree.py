@@ -49,8 +49,14 @@ class FileTree:
         return rel
 
     def add_asset(self, asset: Asset, directory: Path | str = Path(".")) -> Path:
-        target = Path(directory) / asset.target_filename
-        return self.add(target, asset.content)
+        """Add an asset file, raising ValueError if different content already occupies the path."""
+        target = self._normalize_path(Path(directory) / asset.target_filename)
+        if target in self._files and self._files[target] != asset.content:
+            raise ValueError(
+                f"Asset path collides with an existing file in FileTree: {target}"
+            )
+        self._files[target] = asset.content
+        return target
 
     def merge(self, other: FileTree) -> None:
         for path, content in other._files.items():

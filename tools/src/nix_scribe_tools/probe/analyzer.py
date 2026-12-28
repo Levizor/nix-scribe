@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 
+from nix_scribe.lib.parsers.systemd import parse_systemd_unit
 from nix_scribe_tools.probe.archives import normalize_archive_path
 from nix_scribe_tools.probe.models import (
     DEFAULT_MAX_PREVIEW_BYTES,
@@ -27,23 +28,18 @@ BINARY_DIR_PREFIXES: tuple[str, ...] = (
     "/sbin/",
 )
 
-_ALIAS_RE = re.compile(r"^\s*Alias\s*=\s*(.+)$")
 _ETC_PATH_RE = re.compile(r"(?<![A-Za-z0-9._/-])(/etc/[A-Za-z0-9._+/@-]+)")
 
 
 def extract_systemd_aliases(unit_text: str) -> list[str]:
-    """Extracts deduplicated Alias= unit names from a systemd unit file."""
+    """Extracts deduplicated Alias= unit names from a systemd unit's [Install] section."""
     aliases: list[str] = []
     seen: set[str] = set()
-    for line in unit_text.splitlines():
-        match = _ALIAS_RE.match(line)
-        if not match:
-            continue
-        for token in match.group(1).split():
-            cleaned = token.strip()
-            if cleaned and cleaned not in seen:
-                seen.add(cleaned)
-                aliases.append(cleaned)
+    for entry in parse_systemd_unit(unit_text).get_all("Install", "Alias"):
+        for token in entry.split():
+            if token and token not in seen:
+                seen.add(token)
+                aliases.append(token)
     return aliases
 
 

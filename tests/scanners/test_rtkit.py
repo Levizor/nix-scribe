@@ -31,3 +31,21 @@ def test_rtkit_scanner_not_found(tmp_path):
     assert rtkit.scan
     context = SystemContext(tmp_path)
     assert rtkit.scan(context) is None
+
+
+def test_rtkit_scanner_etc_override_and_dropin(tmp_path):
+    (tmp_path / "usr/lib/systemd/system").mkdir(parents=True)
+    (tmp_path / "usr/lib/systemd/system/rtkit-daemon.service").write_text(
+        "[Service]\nExecStart=/usr/libexec/rtkit-daemon --vendor-flag\n",
+        encoding="utf-8",
+    )
+    etc_d = tmp_path / "etc/systemd/system/rtkit-daemon.service.d"
+    etc_d.mkdir(parents=True)
+    (etc_d / "override.conf").write_text(
+        "[Service]\nExecStart=\nExecStart=/usr/libexec/rtkit-daemon --custom-flag\n",
+        encoding="utf-8",
+    )
+
+    mod = rtkit.scan(SystemContext(tmp_path))
+    assert isinstance(mod, Rtkit)
+    assert mod.args == ["--custom-flag"]

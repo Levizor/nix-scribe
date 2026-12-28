@@ -16,7 +16,7 @@ JOURNALD_PATHS = ["/etc/systemd/journald.conf", "/etc/systemd/journald.conf.d"]
 
 @journald.scanner()
 def scan(context: SystemContext) -> Journald | None:
-    reader = ConfigReader(context, parse_ini, suffix=".conf")
+    reader = ConfigReader(context, parse_ini, suffix=".conf", normalize=True)
     try:
         config = reader.read_merge_configs_from_paths_list(JOURNALD_PATHS)
     except configparser.Error as e:

@@ -63,3 +63,8 @@ description = "vm #1"
 
 def test_parse_kv_preserves_inline_hash_by_default():
     assert parse_kv("color = #ff00aa\n") == {"color": "#ff00aa"}
+
+
+def test_parse_space_kv_preserves_single_quote_char():
+    assert parse_space_kv('delimiter "\n') == {"delimiter": '"'}
+    assert parse_space_kv("delimiter '\n") == {"delimiter": "'"}

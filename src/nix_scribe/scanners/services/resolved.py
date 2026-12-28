@@ -65,7 +65,7 @@ def _normalize_section(
 
 
 def _scan_resolve_settings(context: SystemContext) -> dict[str, Any]:
-    reader = ConfigReader(context, parse_ini, suffix=".conf")
+    reader = ConfigReader(context, parse_ini, suffix=".conf", normalize=True)
     try:
         config = reader.read_merge_configs_from_paths_list(RESOLVED_PATHS)
     except configparser.Error as e:
@@ -83,7 +83,7 @@ def _scan_dns_delegates(context: SystemContext) -> dict[str, dict[str, Any]]:
     if not context.path_exists(DNS_DELEGATE_DIR):
         return {}
 
-    reader = ConfigReader(context, parse_ini)
+    reader = ConfigReader(context, parse_ini, normalize=True)
     delegates: dict[str, dict[str, Any]] = {}
 
     for filename in context.list_directory(DNS_DELEGATE_DIR):

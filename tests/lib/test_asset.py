@@ -37,6 +37,20 @@ def test_asset_filename_sanitization():
     assert "/" not in asset.target_filename
     assert " " not in asset.target_filename
     assert "*" not in asset.target_filename
+    assert "?" not in asset.target_filename
+    assert "=" not in Asset("a=b?c.txt", "data").target_filename
+
+
+@pytest.mark.parametrize("bad_name", [".", ".."])
+def test_asset_rejects_dot_filenames(bad_name: str):
+    with pytest.raises(ValueError, match="must not be"):
+        Asset(bad_name, "data")
+
+
+def test_asset_is_immutable():
+    asset = Asset("report.txt", "data")
+    with pytest.raises(AttributeError):
+        asset.content = "mutated"
 
 
 def test_asset_equality_and_hash():

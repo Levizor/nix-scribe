@@ -30,7 +30,7 @@ def scan(context: SystemContext) -> Bluetooth | None:
     if not context.systemctl.is_enabled(BLUETOOTH_UNIT):
         return None
 
-    reader = ConfigReader(context, parse_ini)
+    reader = ConfigReader(context, parse_ini, normalize=True)
     mod = Bluetooth(enable=True)
 
     if context.path_exists(MAIN_CONFIG_PATH):

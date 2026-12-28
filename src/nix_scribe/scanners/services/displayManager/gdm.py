@@ -27,7 +27,7 @@ def scan(context: SystemContext) -> Gdm | None:
 
     config: dict[str, Any] = {}
     try:
-        config_reader = ConfigReader(context, parse_ini)
+        config_reader = ConfigReader(context, parse_ini, normalize=True)
         config = config_reader.read_merge_configs_from_paths_list(GDM_CONFIG_PATHS)
     except Exception as e:
         logger.warning(f"Failed to parse GDM config: {e}")

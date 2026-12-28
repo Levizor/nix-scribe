@@ -65,3 +65,7 @@ def test_parse_mkinitcpio_multiline_and_append() -> None:
 def test_parse_mkinitcpio_quoted_string_syntax() -> None:
     parsed = parse_mkinitcpio('HOOKS="base udev keymap block filesystems"\n')
     assert parsed["HOOKS"] == ["base", "udev", "keymap", "block", "filesystems"]
+
+
+def test_parse_mkinitcpio_preserves_single_quote_char() -> None:
+    assert parse_mkinitcpio('HOOKS="\n')["HOOKS"] == ['"']

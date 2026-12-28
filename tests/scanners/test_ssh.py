@@ -219,6 +219,16 @@ def test_ssh_client_skips_libvirt_ssh_proxy_dropin(tmp_path: Path) -> None:
     assert scan_ssh(SystemContext(root=tmp_path)) is None
 
 
+def test_ssh_client_preserves_forward_agent_in_extra_config(tmp_path: Path) -> None:
+    ssh_dir = tmp_path / "etc" / "ssh"
+    ssh_dir.mkdir(parents=True)
+    (ssh_dir / "ssh_config").write_text("ForwardAgent yes\n", encoding="utf-8")
+
+    mod = scan_ssh(SystemContext(root=tmp_path))
+    assert isinstance(mod, Ssh)
+    assert mod.extraConfig == "ForwardAgent yes"
+
+
 @pytest.mark.nix_eval
 def test_ssh_client_evaluates_against_nixos(
     tmp_path: Path,

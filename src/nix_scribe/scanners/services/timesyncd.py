@@ -40,7 +40,7 @@ def scan(context: SystemContext) -> Timesyncd | None:
     # explicit `true` conflicts with qemu-vm.nix's unconditional `enable = false`.
     mod = Timesyncd()
 
-    reader = ConfigReader(context, parse_ini, suffix=".conf")
+    reader = ConfigReader(context, parse_ini, suffix=".conf", normalize=True)
     config = reader.read_merge_configs_from_paths_list(TIMESYNCD_PATHS)
 
     raw_time = config.get("Time")

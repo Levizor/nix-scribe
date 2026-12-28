@@ -370,7 +370,7 @@ class SystemContext:
 
         for bin_dir in COMMON_TARGET_BINARIES_PATHS:
             guest_path = f"{bin_dir}/{name}"
-            if self.path_exists(guest_path):
+            if self.is_file(guest_path):
                 path = self.root_path(guest_path)
                 logger.debug(f"Found executable: {path}")
                 return str(path)
@@ -399,12 +399,12 @@ class SystemContext:
     ) -> T:
         try:
             return unprivileged()
-        except PermissionError:
+        except PermissionError as exc:
             if self.use_sudo:
                 logger.debug("Falling back to privileged access for %s", path)
                 return privileged()
             logger.debug("Permission denied accessing %s without elevation", path)
-            raise ElevationRequest(path, "Permission denied.") from PermissionError
+            raise ElevationRequest(path, "Permission denied.") from exc
 
     def verify_sudo(self) -> bool:
         logger.debug("Verifying sudo access via 'sudo -v'")
@@ -430,7 +430,7 @@ class SystemContext:
                     ["sudo", "-n", "cat", str(rpath)], text=True
                 ).stdout,
             )
-        except (OSError, UnicodeDecodeError) as e:
+        except (OSError, UnicodeDecodeError, RuntimeError) as e:
             logger.warning("Failed to read %s: %s", path, e)
             return None
 
@@ -444,7 +444,7 @@ class SystemContext:
                     ["sudo", "-n", "cat", str(rpath)]
                 ).stdout,
             )
-        except OSError as e:
+        except (OSError, RuntimeError) as e:
             logger.warning("Failed to read %s: %s", path, e)
             return None
 

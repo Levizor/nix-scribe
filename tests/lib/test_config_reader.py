@@ -25,7 +25,9 @@ def test_read_config_skips_unreadable_file_in_directory(tmp_path: Path) -> None:
     (conf_d / "20-binary.conf").write_bytes(b"\xff\xfe\x00\x80")
     (conf_d / "30-override.conf").write_text("BAZ=42\n", encoding="utf-8")
 
-    reader = ConfigReader(SystemContext(tmp_path), parse_kv, suffix=".conf")
+    reader = ConfigReader(
+        SystemContext(tmp_path), parse_kv, suffix=".conf", normalize=True
+    )
     assert reader.read_config("/etc/app.d") == {"FOO": "bar", "BAZ": 42}
 
 
@@ -87,7 +89,9 @@ def test_read_config_skips_malformed_file_in_directory(
     )
     (conf_d / "20-valid.conf").write_text("[General]\nEnabled=true\n", encoding="utf-8")
 
-    reader = ConfigReader(SystemContext(tmp_path), parse_ini, suffix=".conf")
+    reader = ConfigReader(
+        SystemContext(tmp_path), parse_ini, suffix=".conf", normalize=True
+    )
     with caplog.at_level(logging.WARNING):
         result = reader.read_config("/etc/app.d")
 
@@ -184,7 +188,9 @@ def test_read_shadowed_configs_falls_back_to_lower_base_file(tmp_path: Path) -> 
     usr_lib.mkdir(parents=True)
     (usr_lib / "foo.conf").write_text("PORT=8080\n")
 
-    reader = ConfigReader(SystemContext(tmp_path), parse_kv, suffix=".conf")
+    reader = ConfigReader(
+        SystemContext(tmp_path), parse_kv, suffix=".conf", normalize=True
+    )
     result = reader.read_shadowed_configs(
         ["/etc/foo.d", "/usr/lib/foo.d"],
         base_files=["/etc/foo.conf", "/usr/lib/foo.conf"],
@@ -206,7 +212,9 @@ def test_read_shadowed_configs_masked_base_file_skips_lower_bases(
     (etc / "foo.conf").symlink_to("/dev/null")
     (usr_d / "10-dropin.conf").write_text("FROM_DROPIN=true\n")
 
-    reader = ConfigReader(SystemContext(tmp_path), parse_kv, suffix=".conf")
+    reader = ConfigReader(
+        SystemContext(tmp_path), parse_kv, suffix=".conf", normalize=True
+    )
     result = reader.read_shadowed_configs(
         ["/etc/foo.d", "/usr/lib/foo.d"],
         base_files=["/etc/foo.conf", "/usr/lib/foo.conf"],
@@ -228,7 +236,9 @@ def test_read_shadowed_configs_skips_malformed_dropin(
     (etc_d / "20-bad.conf").write_text("not_in_any_section=1\n")
     (etc_d / "30-good.conf").write_text("[Main]\nPort=9000\n")
 
-    reader = ConfigReader(SystemContext(tmp_path), parse_ini, suffix=".conf")
+    reader = ConfigReader(
+        SystemContext(tmp_path), parse_ini, suffix=".conf", normalize=True
+    )
     with caplog.at_level(logging.WARNING):
         result = reader.read_shadowed_configs(["/etc/app.d", "/usr/lib/app.d"])
 
@@ -255,3 +265,33 @@ def test_read_shadowed_configs_broken_base_symlink_and_missing_dirs(
         )
         == {}
     )
+
+
+def test_config_reader_defaults_to_raw_and_ignores_non_finite_floats(
+    tmp_path: Path,
+) -> None:
+    etc = tmp_path / "etc"
+    etc.mkdir()
+    (etc / "vals.conf").write_text(
+        "MODE=0\nUID=1000\nINF=inf\nNAN=nan\nPI=3.14\n", encoding="utf-8"
+    )
+
+    raw = ConfigReader(SystemContext(tmp_path), parse_kv).read_config("/etc/vals.conf")
+    assert raw == {
+        "MODE": "0",
+        "UID": "1000",
+        "INF": "inf",
+        "NAN": "nan",
+        "PI": "3.14",
+    }
+
+    normalized = ConfigReader(
+        SystemContext(tmp_path), parse_kv, normalize=True
+    ).read_config("/etc/vals.conf")
+    assert normalized == {
+        "MODE": 0,
+        "UID": 1000,
+        "INF": "inf",
+        "NAN": "nan",
+        "PI": 3.14,
+    }

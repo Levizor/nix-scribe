@@ -133,7 +133,7 @@ def _scan_wlr_settings(context: SystemContext) -> dict[str, Any]:
     if not _has_wlr_config(context):
         return {}
 
-    reader = ConfigReader(context, parse_ini)
+    reader = ConfigReader(context, parse_ini, normalize=True)
     try:
         parsed = reader.read_config(WLR_CONFIG_PATH)
     except configparser.Error as e:
