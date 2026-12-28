@@ -4,7 +4,7 @@ from rich.console import Console
 from rich.table import Table
 from rich.tree import Tree
 
-from nix_scribe.lib.registry import Scanner, ScannerFilter, ScannerRegistry
+from nix_scribe.lib.registry import Scanner, ScannerFilter
 
 
 def _prepare_module_statuses(
@@ -20,7 +20,7 @@ def _prepare_module_statuses(
         target_modules = modules
 
     spec = filter_spec or ScannerFilter()
-    ScannerRegistry().validate_patterns(target_modules, filter_spec=spec)
+    spec.validate_patterns(target_modules)
 
     statuses = {
         name: spec.get_status(name, not mod.default_enabled)

@@ -256,6 +256,8 @@ def test_context_os_and_root_logging(tmp_path: Path, caplog):
         from nix_scribe.lib.context import SystemContext
 
         ctx = SystemContext(tmp_path)
+        assert ctx._os_info is None
+        ctx.log_target_info()
 
     assert f"Target root: {tmp_path}" in caplog.text
     assert "Detected target OS: Fedora Linux 40" in caplog.text

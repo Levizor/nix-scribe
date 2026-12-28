@@ -1,5 +1,3 @@
-import pytest
-
 from nix_scribe.export import ExportOptions, NixRenderer, SystemConfiguration
 from nix_scribe.lib.claims import ClaimRegistry, PackageClaim
 from nix_scribe.lib.context import SystemContext
@@ -9,22 +7,10 @@ from nix_scribe.lib.packages import (
     PackageManager,
     PackageState,
     ResolvedPackage,
-    clear_package_managers,
-    register_package_manager,
-    set_package_resolver,
 )
 from nix_scribe.lib.registry import ScannerPhase
 from nix_scribe.scanners.environment.system_packages import system_packages
 from tests.mocks.mock_resolver import MockPackageResolver
-
-
-@pytest.fixture(autouse=True)
-def cleanup():
-    clear_package_managers()
-    set_package_resolver(None)
-    yield
-    clear_package_managers()
-    set_package_resolver(None)
 
 
 def test_system_packages_module_metadata():
@@ -40,7 +26,6 @@ def test_system_packages_scanner_empty(tmp_path):
 def test_system_packages_scanner_unclaimed_and_unmapped(tmp_path):
     class MockArchManager(PackageManager):
         name = "pacman"
-        distro = "arch"
 
         def detect(self, context: SystemContext) -> bool:
             return True
@@ -53,8 +38,6 @@ def test_system_packages_scanner_unclaimed_and_unmapped(tmp_path):
                 DiscoveredPackage("custom-tool", repository="aur"),
             ]
 
-    register_package_manager(MockArchManager)
-
     resolver = MockPackageResolver(
         mapping={
             ("arch", "ripgrep"): "ripgrep",
@@ -63,9 +46,12 @@ def test_system_packages_scanner_unclaimed_and_unmapped(tmp_path):
             ("aur", "custom-tool"): None,
         }
     )
-    set_package_resolver(resolver)
 
-    context = SystemContext(root=tmp_path)
+    context = SystemContext(
+        root=tmp_path,
+        package_managers=[MockArchManager],
+        package_resolver=resolver,
+    )
 
     # Simulate specialized module claiming docker in Phase 50
     claims = ClaimRegistry()

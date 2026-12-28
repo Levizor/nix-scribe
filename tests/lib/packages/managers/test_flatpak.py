@@ -1,26 +1,11 @@
 from pathlib import Path
 
-import pytest
-
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.packages import (
     DiscoveredPackage,
     FlatpakManager,
     InstallReason,
-    clear_package_managers,
-    register_package_manager,
-    set_package_resolver,
 )
-
-
-@pytest.fixture(autouse=True)
-def cleanup():
-    clear_package_managers()
-    register_package_manager(FlatpakManager)
-    set_package_resolver(None)
-    yield
-    clear_package_managers()
-    set_package_resolver(None)
 
 
 def _add_flatpak_app(base: Path, app_id: str, remote: str | None = None) -> None:
@@ -109,9 +94,8 @@ def test_flatpak_manager_system_context_detection(tmp_path: Path) -> None:
     sys_base = tmp_path / "var" / "lib" / "flatpak"
     _add_flatpak_app(sys_base, "com.obsproject.Studio", remote="flathub")
 
-    context = SystemContext(root=tmp_path)
+    context = SystemContext(root=tmp_path, package_managers=[FlatpakManager])
     assert len(context.package_managers) == 1
     assert isinstance(context.package_managers[0], FlatpakManager)
     assert isinstance(context.package_manager, FlatpakManager)
     assert context.package_manager.name == "flatpak"
-    assert context.package_manager.distro == "flatpak"

@@ -11,28 +11,19 @@ from nix_scribe.lib.loader import (
     ScannerLoader,
     discover_entry_point_scanners,
 )
-from nix_scribe.lib.registry import Scanner, ScannerRegistry
+from nix_scribe.lib.registry import Scanner
 
 
 def test_scanner_loader_discovery_logic():
-    from nix_scribe.lib.registry import ScannerRegistry
+    pkg_dir = Path(__file__).parent / "test_loader_pkg"
+    loader = ScannerLoader(
+        scanners_package="tests.test_loader.test_loader_pkg", path=pkg_dir
+    )
+    modules = loader.discover()
 
-    registry = ScannerRegistry()
-    saved = dict(registry._modules)
-    registry.clear()
-
-    try:
-        pkg_dir = Path(__file__).parent / "test_loader_pkg"
-        loader = ScannerLoader(
-            scanners_package="tests.test_loader.test_loader_pkg", path=pkg_dir
-        )
-        modules = loader.discover()
-
-        assert "dummy" in modules
-        mod = modules["dummy"]
-        assert mod.name == "dummy"
-    finally:
-        registry._modules = saved
+    assert "dummy" in modules
+    mod = modules["dummy"]
+    assert mod.name == "dummy"
 
 
 def test_scanner_loader_real_discovery():
@@ -70,15 +61,11 @@ def test_single_file_plugins_same_stem_do_not_collide(tmp_path: Path) -> None:
     _write_plugin(plugin_b, "test.plugin.b")
 
     original_sys_path = list(sys.path)
-    try:
-        found_a = ScannerLoader(scanners_package=None, path=plugin_a).discover()
-        found_b = ScannerLoader(scanners_package=None, path=plugin_b).discover()
-        assert list(found_a) == ["test.plugin.a"]
-        assert list(found_b) == ["test.plugin.b"]
-        assert sys.path == original_sys_path
-    finally:
-        ScannerRegistry()._modules.pop("test.plugin.a", None)
-        ScannerRegistry()._modules.pop("test.plugin.b", None)
+    found_a = ScannerLoader(scanners_package=None, path=plugin_a).discover()
+    found_b = ScannerLoader(scanners_package=None, path=plugin_b).discover()
+    assert list(found_a) == ["test.plugin.a"]
+    assert list(found_b) == ["test.plugin.b"]
+    assert sys.path == original_sys_path
 
 
 def test_directory_plugin_loads_nested_files_without_init(tmp_path: Path) -> None:
@@ -86,12 +73,9 @@ def test_directory_plugin_loads_nested_files_without_init(tmp_path: Path) -> Non
     _write_plugin(plugin_dir / "nested" / "custom.py", "test.plugin.nested")
 
     original_sys_path = list(sys.path)
-    try:
-        found = ScannerLoader(scanners_package=None, path=plugin_dir).discover()
-        assert list(found) == ["test.plugin.nested"]
-        assert sys.path == original_sys_path
-    finally:
-        ScannerRegistry()._modules.pop("test.plugin.nested", None)
+    found = ScannerLoader(scanners_package=None, path=plugin_dir).discover()
+    assert list(found) == ["test.plugin.nested"]
+    assert sys.path == original_sys_path
 
 
 def test_broken_plugin_raises_plugin_load_error(tmp_path: Path) -> None:
@@ -103,7 +87,7 @@ def test_broken_plugin_raises_plugin_load_error(tmp_path: Path) -> None:
 
 
 def test_discover_entry_point_scanners(monkeypatch: pytest.MonkeyPatch) -> None:
-    ep_scanner = Scanner("test.ep.scanner", register=False)
+    ep_scanner = Scanner("test.ep.scanner")
 
     @ep_scanner.scanner()
     def _scan() -> None:
@@ -137,7 +121,7 @@ def test_directory_plugin_supports_relative_imports_and_skips_tests(
 from .helper import NAME
 
 def _make():
-    s = Scanner(NAME, register=False)
+    s = Scanner(NAME)
     s.scanner()(lambda: None)
     return s
 
@@ -165,7 +149,7 @@ def test_plugin_does_not_reexport_imported_scanner(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     "factory_result",
-    [None, [], {"wrong_key": Scanner("actual_name", register=False)}],
+    [None, [], {"wrong_key": Scanner("actual_name")}],
 )
 def test_entry_point_factory_rejects_invalid_returns(
     monkeypatch: pytest.MonkeyPatch, factory_result: object
@@ -224,7 +208,7 @@ from nix_scribe.lib.registry import Scanner
 p = Path({str(counter_file)!r})
 p.write_text(p.read_text() + "x" if p.exists() else "x", encoding="utf-8")
 VALUE = 1
-s = Scanner("test.plugin.b_once", register=False)
+s = Scanner("test.plugin.b_once")
 s.scanner()(lambda: None)
 """,
         encoding="utf-8",
@@ -246,7 +230,7 @@ def test_directory_plugin_loads_real_subpackage_init_and_cross_module_factory(
         """from nix_scribe.lib.registry import Scanner
 
 def make_scanner(name: str) -> Scanner:
-    s = Scanner(name, register=False)
+    s = Scanner(name)
     s.scanner()(lambda: None)
     return s
 """,
@@ -268,9 +252,9 @@ make_scanner(SUB_CONST)
 def test_discover_entry_point_scanners_warns_on_collision(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    s1 = Scanner("test.ep.dup", register=False)
+    s1 = Scanner("test.ep.dup")
     s1.scanner()(lambda: None)
-    s2 = Scanner("test.ep.dup", register=False)
+    s2 = Scanner("test.ep.dup")
     s2.scanner()(lambda: None)
 
     class FakeEP:

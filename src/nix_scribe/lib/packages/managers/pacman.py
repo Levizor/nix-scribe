@@ -43,7 +43,6 @@ ARCH_BASE_PACKAGES = {
 
 class PacmanManager(PackageManager):
     name = "pacman"
-    distro = "arch"
 
     def detect(self, context: SystemContext) -> bool:
         """Returns True if pacman local database directory exists on the target root."""

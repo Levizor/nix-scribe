@@ -28,7 +28,6 @@ FALLBACK_FLATPAK_REPO = "flatpak"
 
 class FlatpakManager(PackageManager):
     name = "flatpak"
-    distro = "flatpak"
 
     def _installation_dirs(self, context: SystemContext) -> list[str]:
         bases: list[str] = []

@@ -290,10 +290,12 @@ def test_ui_build_artifacts_tree():
 
 def test_nixscribe_single_stage_nix_module(tmp_path):
     class GitModule(NixModule, prefix="programs.git", claims={"git"}):
+        """Git configuration"""
+
         enable: bool = option()
         lfs_enable: bool = option(path="lfs.enable", claims={"git-lfs"})
 
-    git_scanner = Scanner("programs.git", description="Git configuration")
+    git_scanner = Scanner("programs.git")
 
     @git_scanner.scanner()
     def scan_git(context) -> GitModule | None:
@@ -368,7 +370,7 @@ def test_nixscribe_scan_is_deterministic_and_captures_metadata(tmp_path):
         enable: bool = option()
         port: int = option()
 
-    scanner = Scanner("services.sample", description="Sample service")
+    scanner = Scanner("services.sample")
 
     @scanner.scanner()
     def scan(context) -> SampleMod:

@@ -1,13 +1,8 @@
-import pytest
-
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.packages import (
     DiscoveredPackage,
     InstallReason,
     PacmanManager,
-    clear_package_managers,
-    register_package_manager,
-    set_package_resolver,
 )
 
 SAMPLE_HTOP_DESC = """%NAME%
@@ -67,16 +62,6 @@ Minimal package set to define a basic Arch Linux installation
 """
 
 
-@pytest.fixture(autouse=True)
-def cleanup():
-    clear_package_managers()
-    register_package_manager(PacmanManager)
-    set_package_resolver(None)
-    yield
-    clear_package_managers()
-    set_package_resolver(None)
-
-
 def test_pacman_manager_detect(tmp_path):
     context = SystemContext(root=tmp_path)
     manager = PacmanManager()
@@ -131,10 +116,9 @@ def test_pacman_manager_system_context_detection(tmp_path):
     (local_dir / "htop-3.3.0-1").mkdir(parents=True)
     (local_dir / "htop-3.3.0-1/desc").write_text(SAMPLE_HTOP_DESC)
 
-    context = SystemContext(root=tmp_path)
+    context = SystemContext(root=tmp_path, package_managers=[PacmanManager])
     assert isinstance(context.package_manager, PacmanManager)
     assert context.package_manager.name == "pacman"
-    assert context.package_manager.distro == "arch"
 
 
 def test_pacman_manager_discover_packages_with_history(tmp_path):

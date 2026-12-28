@@ -2,20 +2,10 @@ import pytest
 
 from nix_scribe.lib.packages import (
     DiscoveredPackage,
-    DummyPackageResolver,
     PackageResolver,
-    PkgmapPackageResolver,
     ResolvedPackage,
-    get_package_resolver,
-    set_package_resolver,
 )
 from tests.mocks.mock_resolver import MockPackageResolver
-
-
-@pytest.fixture(autouse=True)
-def reset_resolver():
-    yield
-    set_package_resolver(None)
 
 
 def test_package_resolver_abstract():
@@ -80,22 +70,3 @@ def test_mock_package_resolver_mappings():
         name="canonical_tool",
         original=DiscoveredPackage(name="new_tool", repository="arch"),
     )
-
-
-def test_dummy_package_resolver():
-    dummy = DummyPackageResolver()
-    pkg = DiscoveredPackage(name="ripgrep", repository="arch")
-    assert dummy.resolve(pkg) == ResolvedPackage(name="ripgrep", original=pkg)
-
-
-def test_provider_injection():
-    default_resolver = get_package_resolver()
-    assert isinstance(default_resolver, PkgmapPackageResolver)
-
-    mock = MockPackageResolver({"zsh": "zsh"})
-    set_package_resolver(mock)
-    assert get_package_resolver() is mock
-
-    set_package_resolver(None)
-    resolver = get_package_resolver()
-    assert isinstance(resolver, PkgmapPackageResolver)

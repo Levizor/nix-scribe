@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from enum import IntEnum
-from typing import Any, ClassVar, TypeVar
+from typing import Any, TypeVar
 
 from nix_scribe.lib.claims import ClaimRegistry
 from nix_scribe.lib.context import SystemContext
@@ -85,9 +85,31 @@ class ScannerFilter:
                 return "[yellow]disabled (default)[/yellow]"
             return "[yellow]disabled[/yellow]"
 
+    def validate_patterns(self, modules: dict[str, Scanner]) -> None:
+        """Validates that every user-supplied pattern matches at least one scanner."""
+        options = (
+            (self.enable, "--enable-module (-e)"),
+            (self.disable, "--disable-module (-d)"),
+            (self.only, "--only"),
+        )
+        for patterns, option_name in options:
+            for pattern in patterns:
+                if not any(self.matches(name, [pattern]) for name in modules):
+                    raise InvalidModuleError(
+                        f"Module pattern '{pattern}' specified in {option_name} did not match any available module."
+                    )
+
+    def filter(self, modules: dict[str, Scanner]) -> dict[str, Scanner]:
+        """Filters scanners using default_enabled plus --only, -e, and -d rules."""
+        self.validate_patterns(modules)
+        return {
+            name: mod
+            for name, mod in modules.items()
+            if self.is_active(name, not mod.default_enabled)
+        }
+
 
 class ScannerPhase(IntEnum):
-    EARLY = 10
     NORMAL = 50
     LATE = 100
 
@@ -120,14 +142,10 @@ class Scanner:
         self,
         name: str,
         phase: ScannerPhase = ScannerPhase.NORMAL,
-        description: str = "",
         default_enabled: bool = True,
-        *,
-        register: bool = True,
     ) -> None:
         self.name = name
         self.phase = phase
-        self.description = description
         self.default_enabled = default_enabled
         self._scan: Callable[..., Any] | None = None
         self._signature: ScannerSignature | None = None
@@ -136,8 +154,6 @@ class Scanner:
         captured = _ACTIVE_CAPTURE.get()
         if captured is not None:
             captured.append(self)
-        if register:
-            ScannerRegistry().register(self)
 
     @property
     def scan(self) -> Callable[..., Any] | None:
@@ -168,93 +184,4 @@ class Scanner:
 
 
 class InvalidModuleError(ValueError):
-    """Raised when a user-specified module pattern does not match any registered module."""
-
-    pass
-
-
-class ScannerRegistry:
-    """
-    Singleton registry managing registered scanners and CLI filtering.
-    """
-
-    _instance: ClassVar[ScannerRegistry | None] = None
-
-    def __new__(cls) -> ScannerRegistry:
-        if cls._instance is None:
-            cls._instance = super().__new__(cls)
-            cls._instance._modules: dict[str, Scanner] = {}
-        return cls._instance
-
-    def register(self, module: Scanner) -> None:
-        """Registers a scanner in the registry."""
-        self._modules[module.name] = module
-
-    def get_all(self) -> dict[str, Scanner]:
-        """Returns a copy of all registered scanners."""
-        return dict(self._modules)
-
-    def clear(self) -> None:
-        """Clears registered scanners."""
-        self._modules.clear()
-
-    @staticmethod
-    def _parse_patterns(patterns: list[str] | None) -> list[str]:
-        """Splits comma-separated or list pattern entries into a clean list of strings."""
-        return ScannerFilter._parse(patterns)
-
-    @staticmethod
-    def is_match(name: str, patterns: list[str]) -> bool:
-        """Returns True if scanner name matches any pattern (exact or fnmatch wildcard)."""
-        return ScannerFilter().matches(name, patterns)
-
-    def validate_patterns(
-        self,
-        modules: dict[str, Scanner] | None = None,
-        enable: list[str] | None = None,
-        disable: list[str] | None = None,
-        only: list[str] | None = None,
-        filter_spec: ScannerFilter | None = None,
-    ) -> None:
-        """
-        Validates that all user-supplied patterns match at least one available scanner.
-        """
-        spec = filter_spec or ScannerFilter.from_raw(
-            enable=enable, disable=disable, only=only
-        )
-        target_modules = self._modules if modules is None else modules
-        options = [
-            (spec.enable, "--enable-module (-e)"),
-            (spec.disable, "--disable-module (-d)"),
-            (spec.only, "--only"),
-        ]
-
-        for patterns, option_name in options:
-            for pattern in patterns:
-                if not any(spec.matches(name, [pattern]) for name in target_modules):
-                    raise InvalidModuleError(
-                        f"Module pattern '{pattern}' specified in {option_name} did not match any available module."
-                    )
-
-    def filter(
-        self,
-        modules: dict[str, Scanner] | None = None,
-        enable: list[str] | None = None,
-        disable: list[str] | None = None,
-        only: list[str] | None = None,
-        filter_spec: ScannerFilter | None = None,
-    ) -> dict[str, Scanner]:
-        """
-        Filters scanners based on Scanner.default_enabled, --only, --enable-module (-e), and --disable-module (-d).
-        """
-        spec = filter_spec or ScannerFilter.from_raw(
-            enable=enable, disable=disable, only=only
-        )
-        target_modules = self._modules if modules is None else modules
-        self.validate_patterns(target_modules, filter_spec=spec)
-
-        return {
-            name: mod
-            for name, mod in target_modules.items()
-            if spec.is_active(name, not mod.default_enabled)
-        }
+    """Raised when a user-specified module pattern does not match any available module."""

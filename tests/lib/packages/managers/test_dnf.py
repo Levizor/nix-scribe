@@ -1,26 +1,11 @@
 import sqlite3
 
-import pytest
-
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.packages import (
     DiscoveredPackage,
     DnfManager,
     InstallReason,
-    clear_package_managers,
-    register_package_manager,
-    set_package_resolver,
 )
-
-
-@pytest.fixture(autouse=True)
-def cleanup():
-    clear_package_managers()
-    register_package_manager(DnfManager)
-    set_package_resolver(None)
-    yield
-    clear_package_managers()
-    set_package_resolver(None)
 
 
 def _create_rpmdb(path, packages: list[str]):
@@ -300,10 +285,9 @@ def test_dnf_manager_system_context_detection(tmp_path):
     rpm_db = tmp_path / "var/lib/rpm/rpmdb.sqlite"
     _create_rpmdb(rpm_db, ["bash"])
 
-    context = SystemContext(root=tmp_path)
+    context = SystemContext(root=tmp_path, package_managers=[DnfManager])
     assert isinstance(context.package_manager, DnfManager)
     assert context.package_manager.name == "dnf"
-    assert context.package_manager.distro == "fedora"
 
 
 def test_dnf_manager_reads_libdnf5_nevras_origin_repos(tmp_path):

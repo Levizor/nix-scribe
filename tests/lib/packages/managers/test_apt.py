@@ -1,13 +1,8 @@
-import pytest
-
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.packages import (
     AptManager,
     DiscoveredPackage,
     InstallReason,
-    clear_package_managers,
-    register_package_manager,
-    set_package_resolver,
 )
 from nix_scribe.lib.parsers.apt import AptHistoryPackage, AptHistoryRecord
 from tests.mocks.mock_resolver import MockPackageResolver
@@ -59,16 +54,6 @@ Package: removed-tool
 Architecture: amd64
 Auto-Installed: 0
 """
-
-
-@pytest.fixture(autouse=True)
-def cleanup():
-    clear_package_managers()
-    register_package_manager(AptManager)
-    set_package_resolver(None)
-    yield
-    clear_package_managers()
-    set_package_resolver(None)
 
 
 def test_apt_manager_detect(tmp_path):
@@ -157,9 +142,11 @@ def test_apt_manager_integration_with_system_context(tmp_path):
             ("debian", "ripgrep"): "ripgrep",
         }
     )
-    set_package_resolver(resolver)
-
-    context = SystemContext(root=tmp_path)
+    context = SystemContext(
+        root=tmp_path,
+        package_managers=[AptManager],
+        package_resolver=resolver,
+    )
     assert isinstance(context.package_manager, AptManager)
 
     state = context.packages

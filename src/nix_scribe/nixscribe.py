@@ -24,7 +24,6 @@ from nix_scribe.lib.nix_module import NixModule
 from nix_scribe.lib.packages.manager import PackageManager
 from nix_scribe.lib.packages.resolver import PackageResolver
 from nix_scribe.lib.registry import Scanner
-from nix_scribe.lib.scheduler import ScannerScheduler
 from nix_scribe.lib.state import ScanState
 
 logger = logging.getLogger(__name__)
@@ -64,7 +63,10 @@ class NixScribe:
             package_managers=package_managers,
             package_resolver=package_resolver,
         )
-        self.scanners = ScannerScheduler.schedule(scanners)
+        # Order scanners by phase with deterministic tie-breaking by scanner name.
+        self.scanners = dict(
+            sorted(scanners.items(), key=lambda item: (item[1].phase, item[0]))
+        )
         self.state: ScanState = ScanState(results=dict.fromkeys(self.scanners))
         self.config: SystemConfiguration | None = None
         self.defaults_mode: DefaultsMode = defaults_mode
@@ -114,6 +116,7 @@ class NixScribe:
     def scan(self, observer: ScanObserver | None = None) -> SystemConfiguration:
         """Runs all scheduled scanners and returns a deterministic SystemConfiguration."""
         logger.info("Starting nix-scribe system scan...")
+        self.context.log_target_info()
 
         scan_start = time.perf_counter()
         self.state = ScanState(results=dict.fromkeys(self.scanners))
@@ -216,7 +219,6 @@ class NixScribe:
                     mod_cfg = emit_config(
                         scan_data,
                         source=scanner.name,
-                        description=scanner.description,
                         prefix=scan_data.prefix,
                     )
                     if not mod_cfg:
