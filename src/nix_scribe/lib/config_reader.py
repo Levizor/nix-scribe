@@ -2,12 +2,10 @@
 
 from __future__ import annotations
 
-import fnmatch
 import logging
 import math
 import os
 import posixpath
-import re
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
@@ -17,8 +15,6 @@ if TYPE_CHECKING:
     from nix_scribe.lib.context import SystemContext
 
 logger = logging.getLogger(__name__)
-
-_GLOB_CHARS_RE = re.compile(r"[*?\[\]]")
 
 
 def normalize_config(config: dict[str, Any]) -> dict[str, Any]:
@@ -88,35 +84,6 @@ def collect_shadowed_files(
         for _, path in sorted(claimed.items(), key=lambda item: item[0])
         if not context.is_masked(path) and context.is_file(path)
     ]
-
-
-def expand_glob_paths(context: SystemContext, pattern: str) -> list[str]:
-    """Expands POSIX glob patterns against ``context`` and returns sorted matching files."""
-    normalized = posixpath.normpath(pattern)
-    if not _GLOB_CHARS_RE.search(normalized):
-        return [normalized] if context.is_file(normalized) else []
-
-    parts = [p for p in normalized.split("/") if p]
-    candidates = ["/"]
-    for part in parts:
-        next_candidates: list[str] = []
-        has_glob = bool(_GLOB_CHARS_RE.search(part))
-        for base in candidates:
-            if has_glob:
-                if not context.is_dir(base):
-                    continue
-                for entry in context.list_directory(base):
-                    if fnmatch.fnmatchcase(entry, part):
-                        next_candidates.append(posixpath.join(base, entry))
-            else:
-                child = posixpath.join(base, part)
-                if context.path_exists(child):
-                    next_candidates.append(child)
-        candidates = next_candidates
-        if not candidates:
-            break
-
-    return [p for p in sorted(candidates) if context.is_file(p)]
 
 
 class ConfigReader:

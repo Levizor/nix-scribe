@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import errno
+import fnmatch
 import logging
 import os
 import platform
 import posixpath
+import re
 import shutil
 import sqlite3
 import stat as stat_module
@@ -56,6 +58,7 @@ MULTIARCH_LIB_DIRS = (
 )
 
 MAX_SYMLINK_DEPTH = 40
+_GLOB_CHARS_RE = re.compile(r"[*?\[\]]")
 
 
 def lib_dirs(subdir: str = "", *, include_32bit: bool = False) -> tuple[str, ...]:
@@ -549,6 +552,34 @@ class SystemContext:
                 continue
             files.append(path if full_paths else entry)
         return files
+
+    def glob(self, pattern: str) -> list[str]:
+        """Expands POSIX glob patterns against the target root and returns sorted matching files."""
+        normalized = posixpath.normpath(pattern)
+        if not _GLOB_CHARS_RE.search(normalized):
+            return [normalized] if self.is_file(normalized) else []
+
+        parts = [p for p in normalized.split("/") if p]
+        candidates = ["/"]
+        for part in parts:
+            next_candidates: list[str] = []
+            has_glob = bool(_GLOB_CHARS_RE.search(part))
+            for base in candidates:
+                if has_glob:
+                    if not self.is_dir(base):
+                        continue
+                    for entry in self.list_directory(base):
+                        if fnmatch.fnmatchcase(entry, part):
+                            next_candidates.append(posixpath.join(base, entry))
+                else:
+                    child = posixpath.join(base, part)
+                    if self.path_exists(child):
+                        next_candidates.append(child)
+            candidates = next_candidates
+            if not candidates:
+                break
+
+        return [p for p in sorted(candidates) if self.is_file(p)]
 
     def read_directory_files(self, path: str) -> list[str]:
         result = []

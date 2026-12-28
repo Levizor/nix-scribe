@@ -15,7 +15,6 @@ import posixpath
 from collections.abc import Callable
 
 from nix_scribe.export.expr import nix_raw
-from nix_scribe.lib.config_reader import expand_glob_paths
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.nginx import (
     NginxDirective,
@@ -630,7 +629,7 @@ def _expand_directives(
             if depth >= max_depth:
                 logger.warning("Max nginx include depth reached at %s", resolved)
                 continue
-            for inc_path in expand_glob_paths(context, resolved):
+            for inc_path in context.glob(resolved):
                 if inc_path in active_stack:
                     logger.warning("Skipping cyclic nginx include: %s", inc_path)
                     continue

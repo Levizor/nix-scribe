@@ -3,11 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from nix_scribe.lib.config_reader import (
-    ConfigReader,
-    collect_shadowed_files,
-    expand_glob_paths,
-)
+from nix_scribe.lib.config_reader import ConfigReader, collect_shadowed_files
 from nix_scribe.lib.context import ElevationRequest, SystemContext
 from nix_scribe.lib.parsers.ini import parse_ini
 from nix_scribe.lib.parsers.kv import parse_kv
@@ -317,32 +313,3 @@ def test_config_reader_defaults_to_raw_and_ignores_non_finite_floats(
         "NAN": "nan",
         "PI": 3.14,
     }
-
-
-def test_expand_glob_paths(tmp_path: Path) -> None:
-    conf_d = tmp_path / "etc" / "app" / "conf.d"
-    sub_a = tmp_path / "etc" / "app" / "sites-a"
-    sub_b = tmp_path / "etc" / "app" / "sites-b"
-    for d in (conf_d, sub_a, sub_b):
-        d.mkdir(parents=True)
-
-    (conf_d / "20-b.conf").write_text("b")
-    (conf_d / "10-a.conf").write_text("a")
-    (conf_d / "README").write_text("skip")
-    (conf_d / "dir.conf").mkdir()
-    (sub_a / "site.conf").write_text("sa")
-    (sub_b / "site.conf").write_text("sb")
-
-    ctx = SystemContext(tmp_path)
-    assert expand_glob_paths(ctx, "/etc/app/conf.d/*.conf") == [
-        "/etc/app/conf.d/10-a.conf",
-        "/etc/app/conf.d/20-b.conf",
-    ]
-    assert expand_glob_paths(ctx, "/etc/app/sites-*/*.conf") == [
-        "/etc/app/sites-a/site.conf",
-        "/etc/app/sites-b/site.conf",
-    ]
-    assert expand_glob_paths(ctx, "/etc/app/conf.d/10-a.conf") == [
-        "/etc/app/conf.d/10-a.conf"
-    ]
-    assert expand_glob_paths(ctx, "/etc/app/conf.d/missing.conf") == []

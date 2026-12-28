@@ -827,3 +827,30 @@ def test_has_32bit_library(tmp_path):
     (tmp_path / "usr/lib32/alsa-lib").mkdir(parents=True)
     (tmp_path / "usr/lib32" / rel).write_text("32bit")
     assert ctx.has_32bit_library(rel) is True
+
+
+def test_glob(tmp_path: Path) -> None:
+    conf_d = tmp_path / "etc" / "app" / "conf.d"
+    sub_a = tmp_path / "etc" / "app" / "sites-a"
+    sub_b = tmp_path / "etc" / "app" / "sites-b"
+    for d in (conf_d, sub_a, sub_b):
+        d.mkdir(parents=True)
+
+    (conf_d / "20-b.conf").write_text("b")
+    (conf_d / "10-a.conf").write_text("a")
+    (conf_d / "README").write_text("skip")
+    (conf_d / "dir.conf").mkdir()
+    (sub_a / "site.conf").write_text("sa")
+    (sub_b / "site.conf").write_text("sb")
+
+    ctx = SystemContext(tmp_path)
+    assert ctx.glob("/etc/app/conf.d/*.conf") == [
+        "/etc/app/conf.d/10-a.conf",
+        "/etc/app/conf.d/20-b.conf",
+    ]
+    assert ctx.glob("/etc/app/sites-*/*.conf") == [
+        "/etc/app/sites-a/site.conf",
+        "/etc/app/sites-b/site.conf",
+    ]
+    assert ctx.glob("/etc/app/conf.d/10-a.conf") == ["/etc/app/conf.d/10-a.conf"]
+    assert ctx.glob("/etc/app/conf.d/missing.conf") == []
