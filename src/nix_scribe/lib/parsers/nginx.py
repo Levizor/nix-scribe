@@ -100,10 +100,9 @@ def format_nginx_directive(directive: NginxDirective, indent: int = 0) -> str:
 
 def format_nginx_directives(
     directives: list[NginxDirective] | tuple[NginxDirective, ...],
-    indent: int = 0,
 ) -> str:
     """Formats a sequence of NginxDirective nodes joined by newlines."""
-    return "\n".join(format_nginx_directive(d, indent) for d in directives)
+    return "\n".join(format_nginx_directive(d) for d in directives)
 
 
 def _scan_tokens(content: str) -> list[tuple[str, str, str]]:

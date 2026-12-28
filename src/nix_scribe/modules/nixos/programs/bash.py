@@ -11,8 +11,4 @@ class Bash(NixModule, prefix="programs.bash", claims={"bash"}):
     undistractMe_enable: bool = option(
         "undistractMe.enable", claims={"undistract-me"}, nix_default=False
     )
-    interactiveShellInit: str = option(nix_default="")
-    loginShellInit: str = option(nix_default="")
-    logout: str = option(nix_default="printf '\\e]0;\\a'\n")
-    promptInit: str = option()
     shellAliases: dict[str, str] = option()

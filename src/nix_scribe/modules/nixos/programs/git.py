@@ -5,7 +5,6 @@ from nix_scribe.lib.nix_module import NixModule, option
 
 class GitLfs(NixModule, claims={"git-lfs"}):
     enable: bool = option(nix_default=False)
-    enablePureSSHTransfer: bool = option(nix_default=False)
 
 
 class Git(NixModule, prefix="programs.git", claims={"git"}):

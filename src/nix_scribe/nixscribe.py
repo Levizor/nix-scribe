@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import datetime
 import logging
 import os
 import platform
@@ -104,12 +103,16 @@ class NixScribe:
         return SystemMetadata(
             hostname=hostname,
             system=f"{arch}-linux",
-            os_info=dict(self.context.os_info),
         )
+
+    def _clear_empty_results(self, system_config: SystemConfiguration) -> None:
+        """Mark scanners as skipped when post-scan filtering removed all of their output."""
+        for scanner_name, result in list(self.state.results.items()):
+            if result is not None and scanner_name not in system_config.sources:
+                self.state.record_result(scanner_name, None)
 
     def scan(self, observer: ScanObserver | None = None) -> SystemConfiguration:
         """Runs all scheduled scanners and returns a deterministic SystemConfiguration."""
-        logger.debug(datetime.datetime.now())
         logger.info("Starting nix-scribe system scan...")
 
         scan_start = time.perf_counter()
@@ -140,10 +143,7 @@ class NixScribe:
                     logger.debug(
                         "Omitted default option: %s = %s", rec.key, display_val
                     )
-            # Clear scanners whose emitted options were all stripped and have no standalone assets
-            for scanner_name, result in list(self.state.results.items()):
-                if result is not None and scanner_name not in system_config.sources:
-                    self.state.record_result(scanner_name, None)
+            self._clear_empty_results(system_config)
         elif self.defaults_mode == DefaultsMode.COMMENT and matched_defaults:
             logger.info(
                 "Annotated %d option(s) matching NixOS defaults",
@@ -170,10 +170,7 @@ class NixScribe:
                 )
             for rec in matched_secrets:
                 logger.debug("Handled secret (%s): %s", handler_name, rec.key)
-            # Clear scanners whose emitted options were all removed and have no standalone assets
-            for scanner_name, result in list(self.state.results.items()):
-                if result is not None and scanner_name not in system_config.sources:
-                    self.state.record_result(scanner_name, None)
+            self._clear_empty_results(system_config)
 
         total_scanners = len(self.scanners)
         scan_duration = time.perf_counter() - scan_start

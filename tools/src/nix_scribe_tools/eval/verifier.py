@@ -64,9 +64,6 @@ def verify_nix_file(
 ) -> NixEvalResult:
     """Evaluates a .nix module file or exported config directory against NixOS."""
     start = time.perf_counter()
-    if not target.exists():
-        raise NixEvalError(f"Path does not exist: {target}", target=str(target))
-
     check_nix_syntax(target)
     if syntax_only:
         return NixEvalResult(

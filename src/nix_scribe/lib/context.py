@@ -113,19 +113,11 @@ class SystemContext:
             self._systemctl = Systemctl(self)
         return self._systemctl
 
-    @systemctl.setter
-    def systemctl(self, val: Systemctl | None) -> None:
-        self._systemctl = val
-
     @property
     def user_systemctl(self) -> Systemctl:
         if self._user_systemctl is None:
             self._user_systemctl = Systemctl(self, paths=USER_UNIT_PATHS)
         return self._user_systemctl
-
-    @user_systemctl.setter
-    def user_systemctl(self, val: Systemctl | None) -> None:
-        self._user_systemctl = val
 
     @property
     def package_managers(self) -> list[PackageManager]:
@@ -137,11 +129,6 @@ class SystemContext:
     def package_manager(self) -> PackageManager | None:
         managers = self.package_managers
         return managers[0] if managers else None
-
-    @package_manager.setter
-    def package_manager(self, pm: PackageManager | None) -> None:
-        self._package_managers = [pm] if pm is not None else []
-        self._packages = None
 
     def _detect_package_managers(self) -> list[PackageManager]:
         detected: list[PackageManager] = []

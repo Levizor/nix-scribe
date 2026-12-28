@@ -5,20 +5,20 @@ from nix_scribe.lib.nix_module import NixModule, option
 
 class SubUidRange(NixModule):
     startUid: int = option()
-    count: int = option()
+    count: int = option(nix_default=1)
 
 
 class SubGidRange(NixModule):
     startGid: int = option()
-    count: int = option()
+    count: int = option(nix_default=1)
 
 
 class UserEntry(NixModule):
-    isNormalUser: bool = option()
+    isNormalUser: bool = option(nix_default=False)
     uid: int = option()
-    description: str = option()
-    home: str = option()
-    group: str = option()
+    description: str = option(nix_default="")
+    home: str = option(nix_default="/var/empty")
+    group: str = option(nix_default="")
     extraGroups: list[str] = option()
     hashedPassword: str = option(secret=True)
     expires: str = option()

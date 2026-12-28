@@ -48,10 +48,6 @@ def test_bash_scanner_with_files(tmp_path: Path) -> None:
     assert mod.vteIntegration is None
     assert mod.blesh_enable is None
     assert mod.undistractMe_enable is None
-    assert mod.loginShellInit is None
-    assert mod.interactiveShellInit is None
-    assert mod.logout is None
-    assert mod.promptInit is None
     assert mod.shellAliases == {"ll": "ls -la", "c": "#fff", "gs": "status"}
     assert mod.resolve_claims() == {"bash", "bash-completion"}
 
@@ -60,10 +56,6 @@ def test_bash_scanner_with_files(tmp_path: Path) -> None:
     assert cfg.get(("programs", "bash", "shellAliases", "ll")).value == "ls -la"
     assert cfg.get(("programs", "bash", "shellAliases", "c")).value == "#fff"
     assert cfg.get(("programs", "bash", "shellAliases", "gs")).value == "status"
-    assert cfg.get(("programs", "bash", "loginShellInit")) is None
-    assert cfg.get(("programs", "bash", "interactiveShellInit")) is None
-    assert cfg.get(("programs", "bash", "logout")) is None
-    assert cfg.get(("programs", "bash", "promptInit")) is None
     assert cfg.get(("programs", "bash", "completion", "enable")).value is True
 
 
@@ -76,11 +68,9 @@ def test_bash_scanner_without_aliases(tmp_path: Path) -> None:
 
     assert isinstance(mod, Bash)
     assert mod.enable is True
-    assert mod.promptInit is None
     cfg = mod.to_config()
     assert cfg.get(("programs", "bash", "enable")).value is True
     assert cfg.get(("programs", "bash", "shellAliases")) is None
-    assert cfg.get(("programs", "bash", "promptInit")) is None
 
 
 def test_bash_scanner_integrations_sourced(tmp_path: Path) -> None:

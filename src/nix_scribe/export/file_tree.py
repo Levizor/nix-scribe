@@ -65,9 +65,6 @@ class FileTree:
     def get(self, relative_path: Path | str) -> str | bytes | None:
         return self._files.get(self._normalize_path(relative_path))
 
-    def items(self) -> list[tuple[Path, str | bytes]]:
-        return [(p, self._files[p]) for p in sorted(self._files)]
-
     def write(self, output_dir: Path) -> list[Path]:
         """Idempotently writes all files to output_dir and returns sorted written paths."""
         output_dir.mkdir(parents=True, exist_ok=True)

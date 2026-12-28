@@ -295,7 +295,6 @@ class NixRenderer:
         description: str = "",
         imports: Sequence[str] = (),
         include_source_headers: bool = True,
-        always_function: bool = False,
     ) -> str:
         """Folds and renders a SystemConfiguration into a complete Nix module string."""
         folder = NixAttrFolder()
@@ -309,7 +308,6 @@ class NixRenderer:
             description=description,
             arguments=config.all_arguments(),
             imports=imports,
-            always_function=always_function,
         )
 
     def _indent(self, level: int) -> str:

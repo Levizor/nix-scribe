@@ -42,7 +42,7 @@ def test_package_manager_registry():
 
 def test_system_context_packages_empty_when_no_pm(tmp_path):
     context = SystemContext(root=tmp_path)
-    assert context.packages.packages == []
+    assert context.packages.resolved == []
     assert context.packages.unmapped == []
 
 
@@ -80,7 +80,7 @@ def test_system_context_packages_discovery_and_resolution(tmp_path):
     pacman_db.mkdir(parents=True)
 
     packages = context.packages
-    assert len(packages.packages) == 2
+    assert len(packages.resolved) == 2
     assert packages.has("ripgrep")
     assert packages.unmapped == [DiscoveredPackage("unmapped-tool", repository="arch")]
 

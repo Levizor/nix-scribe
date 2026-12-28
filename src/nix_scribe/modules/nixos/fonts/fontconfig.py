@@ -3,7 +3,7 @@ from nix_scribe.lib.nix_module import NixModule, option
 
 class FontconfigAliasesEntry(NixModule):
     accept: list[str] = option()
-    binding: str = option()
+    binding: str = option(nix_default="same")
     default: list[str] = option()
     prefer: list[str] = option()
 

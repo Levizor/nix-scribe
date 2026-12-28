@@ -170,7 +170,7 @@ def test_xdg_portal_scanner_wlr_settings(tmp_path: Path) -> None:
     assert mod is not None
     assert mod.enable is True
     assert mod.wlr_enable is True
-    assert mod.extraPortals == []
+    assert mod.extraPortals is None
     assert mod.wlr_settings == {
         "screencast": {
             "output_name": "HDMI-A-1",
@@ -247,7 +247,7 @@ def test_xdg_portal_scanner_lxqt_uses_lxqt_enable(tmp_path: Path) -> None:
     assert mod is not None
     assert mod.enable is True
     assert mod.lxqt_enable is True
-    assert mod.extraPortals == []
+    assert mod.extraPortals is None
     assert mod.resolve_claims() == {
         "xdg-desktop-portal",
         "xdg-utils",

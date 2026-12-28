@@ -86,11 +86,6 @@ class PackageState:
         return self._packages
 
     @property
-    def packages(self) -> list[ResolvedPackage]:
-        """Alias for resolved packages."""
-        return self._packages
-
-    @property
     def unmapped(self) -> list[DiscoveredPackage]:
         """Discovered packages that could not be mapped to Nixpkgs."""
         return self._unmapped

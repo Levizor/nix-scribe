@@ -7,14 +7,13 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from enum import IntEnum
-from typing import Any, ClassVar, Generic, TypeVar
+from typing import Any, ClassVar, TypeVar
 
 from nix_scribe.lib.claims import ClaimRegistry
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.di import ScannerSignature, analyze_signature
 from nix_scribe.lib.state import ScanState
 
-ContextT = TypeVar("ContextT", bound=Any, default=SystemContext)
 FuncT = TypeVar("FuncT", bound=Callable[..., Any])
 
 
@@ -116,7 +115,7 @@ def capture_created_scanners() -> Iterator[list[Scanner]]:
         _ACTIVE_CAPTURE.reset(token)
 
 
-class Scanner(Generic[ContextT]):
+class Scanner:
     def __init__(
         self,
         name: str,

@@ -2,12 +2,14 @@ from nix_scribe.lib.nix_module import NixModule, option
 
 
 class PamService(NixModule):
-    kwallet_enable: bool = option("kwallet.enable")
+    kwallet_enable: bool = option("kwallet.enable", nix_default=False)
     u2f_enable: bool = option("u2f.enable")
-    gnupg_enable: bool = option("gnupg.enable")
+    gnupg_enable: bool = option("gnupg.enable", nix_default=False)
     howdy_enable: bool = option("howdy.enable")
-    google_authenticator_enable: bool = option("googleAuthenticator.enable")
-    duo_security_enable: bool = option("duoSecurity.enable")
+    google_authenticator_enable: bool = option(
+        "googleAuthenticator.enable", nix_default=False
+    )
+    duo_security_enable: bool = option("duoSecurity.enable", nix_default=False)
 
 
 class Pam(NixModule, prefix="security.pam"):

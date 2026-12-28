@@ -33,8 +33,6 @@ def _resolve_param_hints(func: Callable[..., Any]) -> dict[str, Any]:
     hints: dict[str, Any] = {}
 
     for name, param in sig.parameters.items():
-        if name == "return":
-            continue
         raw = (
             raw_annotations[name]
             if isinstance(raw_annotations, dict) and name in raw_annotations

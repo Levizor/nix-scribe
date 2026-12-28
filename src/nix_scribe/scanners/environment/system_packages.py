@@ -126,7 +126,7 @@ def scan(
         key=lambda p: p.name,
     )
     dependencies = sorted(
-        [p for p in state.packages if p.is_dependency],
+        [p for p in state.resolved if p.is_dependency],
         key=lambda p: (p.name, p.original_name),
     )
     unmapped = sorted(state.unmapped, key=lambda p: (p.repository, p.name))

@@ -68,7 +68,6 @@ def test_package_state_query_and_claim():
 
     assert state.unmapped == [internal_tool]
     assert state.resolved == [bat, font, rg]
-    assert state.packages == [bat, font, rg]
     assert state.has("bat")
     assert state.has("fira-code")
     assert not state.has("unknown")
@@ -111,7 +110,6 @@ def test_package_state_by_attribute_prefers_higher_install_reason():
 def test_package_state_empty():
     state = PackageState.empty()
     assert state.resolved == []
-    assert state.packages == []
     assert state.unmapped == []
     assert state.by_attribute == {}
 
