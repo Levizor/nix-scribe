@@ -19,8 +19,6 @@ from nix_scribe.export import (
 )
 from nix_scribe.lib.asset import Asset
 
-GENERIC_SYSTEM_ROOT = Path(__file__).parent.parent / "systems" / "generic"
-
 
 def _sample_configuration(
     *,
@@ -238,14 +236,14 @@ def test_flake_nix_evaluates_with_nix_instantiate(tmp_path: Path):
     }
 
 
-def test_cli_flake_format(tmp_path: Path):
+def test_cli_flake_format(tmp_path: Path, sample_root: Path):
     runner = CliRunner()
     out_dir = tmp_path / "flake-out"
 
     result = runner.invoke(
         app,
         [
-            str(GENERIC_SYSTEM_ROOT),
+            str(sample_root),
             "-o",
             str(out_dir),
             "--format",

@@ -57,7 +57,7 @@ This document defines the core patterns and standards for `nix-scribe`. Adhere t
     - Fast unit tests: `pytest` (excludes `meta` and `nix_eval` by default).
     - Contract metatest: `NIX_SCRIBE_META_MODULES=<contract.py> pytest -m meta -v`.
     - Real NixOS evaluation: `pytest -m nix_eval -v` (or `nix-scribe-eval <path>`).
-- **Integration Tests**: Use the existing `tests/systems/generic` root for full-system integration verification.
+- **Integration Tests**: Use the `sample_root` fixture in `tests/conftest.py` (or real container rootfs snapshots via `nix/testing.nix`) rather than static checked-in system roots.
 
 ## Git & Workflow
 - **Commit Messages**: Prefer concise, lowercase messages (e.g., `fix: ...`, `feat: ...`, `docs: ...`, `style: ...`, `refactor: ...`). Focus on the "what" and "why".

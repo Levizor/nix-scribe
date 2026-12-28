@@ -25,8 +25,6 @@ from nix_scribe.lib.nix_module import NixModule, option
 from nix_scribe.lib.scanner import Scanner
 from nix_scribe.nixscribe import NixScribe
 
-GENERIC_SYSTEM_ROOT = Path(__file__).parent.parent / "systems" / "generic"
-
 
 def _sample_configuration(
     *,
@@ -341,14 +339,14 @@ def test_programmatic_custom_exporter_pipeline(tmp_path: Path):
     }
 
 
-def test_cli_flake_parts_format(tmp_path: Path):
+def test_cli_flake_parts_format(tmp_path: Path, sample_root: Path):
     runner = CliRunner()
     out_dir = tmp_path / "dendritic-out"
 
     result = runner.invoke(
         app,
         [
-            str(GENERIC_SYSTEM_ROOT),
+            str(sample_root),
             "-o",
             str(out_dir),
             "--format",

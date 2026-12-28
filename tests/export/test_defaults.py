@@ -28,8 +28,6 @@ from nix_scribe.modules.nixos.services.logind import Logind
 from nix_scribe.modules.nixos.services.udisks2 import Udisks2
 from nix_scribe.nixscribe import NixScribe
 
-GENERIC_SYSTEM_ROOT = Path(__file__).parent.parent / "systems" / "generic"
-
 
 def test_contract_nix_default_metadata_never_populates_attributes() -> None:
     class DemoMod(NixModule, prefix="services.demo"):
@@ -493,14 +491,14 @@ def test_nixscribe_defaults_mode_custom_contract_and_summary(tmp_path: Path) -> 
     assert "3 default options omitted (use --defaults keep to include)" in summary_text
 
 
-def test_cli_defaults_flag_modes(tmp_path: Path) -> None:
+def test_cli_defaults_flag_modes(tmp_path: Path, sample_root: Path) -> None:
     runner = CliRunner()
 
     default_dir = tmp_path / "default"
     res_default = runner.invoke(
         app,
         [
-            str(GENERIC_SYSTEM_ROOT),
+            str(sample_root),
             "-o",
             str(default_dir),
             "--flat",
@@ -520,7 +518,7 @@ def test_cli_defaults_flag_modes(tmp_path: Path) -> None:
     res_keep_enable = runner.invoke(
         app,
         [
-            str(GENERIC_SYSTEM_ROOT),
+            str(sample_root),
             "-o",
             str(keep_enable_dir),
             "--flat",
@@ -542,7 +540,7 @@ def test_cli_defaults_flag_modes(tmp_path: Path) -> None:
     res_strip = runner.invoke(
         app,
         [
-            str(GENERIC_SYSTEM_ROOT),
+            str(sample_root),
             "-o",
             str(strip_dir),
             "--flat",
@@ -563,7 +561,7 @@ def test_cli_defaults_flag_modes(tmp_path: Path) -> None:
     res_comment = runner.invoke(
         app,
         [
-            str(GENERIC_SYSTEM_ROOT),
+            str(sample_root),
             "-o",
             str(comment_dir),
             "--flat",
@@ -584,7 +582,7 @@ def test_cli_defaults_flag_modes(tmp_path: Path) -> None:
     res_keep = runner.invoke(
         app,
         [
-            str(GENERIC_SYSTEM_ROOT),
+            str(sample_root),
             "-o",
             str(keep_dir),
             "--flat",

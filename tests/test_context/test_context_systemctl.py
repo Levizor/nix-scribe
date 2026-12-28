@@ -6,12 +6,32 @@ import pytest
 
 from nix_scribe.lib.context import SystemContext
 
-GENERIC_SYSTEM_ROOT = Path(__file__).parent.parent / "systems/generic"
-
 
 @pytest.fixture
-def system_context():
-    return SystemContext(GENERIC_SYSTEM_ROOT)
+def system_context(tmp_path: Path):
+    unit_dir = tmp_path / "usr" / "lib" / "systemd" / "system"
+    etc_dir = tmp_path / "etc" / "systemd" / "system"
+    unit_dir.mkdir(parents=True)
+    etc_dir.mkdir(parents=True)
+
+    for unit in ("sddm.service", "gdm.service", "getty@.service", "nginx.service"):
+        (unit_dir / unit).write_text("[Unit]\n", encoding="utf-8")
+
+    (etc_dir / "display-manager.service").symlink_to(
+        "/usr/lib/systemd/system/sddm.service"
+    )
+    (etc_dir / "bluetooth.service").symlink_to("/dev/null")
+
+    multi_user = etc_dir / "multi-user.target.wants"
+    multi_user.mkdir()
+    (multi_user / "nginx.service").symlink_to("/usr/lib/systemd/system/nginx.service")
+
+    getty_wants = etc_dir / "getty.target.wants"
+    getty_wants.mkdir()
+    (getty_wants / "getty@tty1.service").symlink_to(
+        "/usr/lib/systemd/system/getty@.service"
+    )
+    return SystemContext(tmp_path)
 
 
 def test_systemctl_is_enabled_via_alias(system_context):
