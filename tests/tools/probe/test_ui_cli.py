@@ -185,8 +185,8 @@ def test_cli_text_json_output_and_validation(
             "arch",
             "--override",
             "ubuntu=chrony-custom",
-            "--aur",
-            "chrony-git",
+            "--override",
+            "aur=chrony-git",
         ],
     )
     assert res_text.exit_code == 0, res_text.output

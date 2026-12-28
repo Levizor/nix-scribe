@@ -1,7 +1,7 @@
 import re
 
 from nix_scribe.lib.context import SystemContext
-from nix_scribe.lib.registry import Scanner
+from nix_scribe.lib.scanner import Scanner
 from nix_scribe.modules.nixos.programs.vim import Vim
 
 vim = Scanner("programs.vim")

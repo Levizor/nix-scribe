@@ -210,7 +210,7 @@ def presence_scanner(
     any unit in ``conflict_units`` is enabled.
     """
     sc = Scanner(name, phase=phase, default_enabled=default_enabled)
-    # Credit the caller module (not lib.registry) so ScannerLoader recognizes ownership.
+    # Credit the caller module (not lib.scanner) so ScannerLoader recognizes ownership.
     sc.owner_module = sys._getframe(1).f_globals.get("__name__")
 
     @sc.scanner()

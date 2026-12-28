@@ -18,7 +18,7 @@ from nix_scribe.lib.context import (
     SystemContext,
 )
 from nix_scribe.lib.parsers.icd import parse_icd_json, parse_opencl_icd
-from nix_scribe.lib.registry import Scanner, ScannerPhase
+from nix_scribe.lib.scanner import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.hardware.graphics import Graphics
 
 graphics = Scanner("hardware.graphics", phase=ScannerPhase.NORMAL)

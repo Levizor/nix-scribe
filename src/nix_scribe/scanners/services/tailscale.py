@@ -13,7 +13,7 @@ from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.environment import parse_environment
 from nix_scribe.lib.parsers.kv import is_truthy
 from nix_scribe.lib.parsers.scalars import parse_port
-from nix_scribe.lib.registry import Scanner, ScannerPhase
+from nix_scribe.lib.scanner import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.services.tailscale import Tailscale
 
 logger = logging.getLogger(__name__)

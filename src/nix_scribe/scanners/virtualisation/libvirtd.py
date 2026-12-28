@@ -16,7 +16,7 @@ from nix_scribe.lib.parsers.kv import parse_kv
 from nix_scribe.lib.parsers.libvirt import parse_qemu_bridge_conf
 from nix_scribe.lib.parsers.nsswitch import parse_nsswitch
 from nix_scribe.lib.parsers.scalars import parse_int
-from nix_scribe.lib.registry import Scanner, ScannerPhase
+from nix_scribe.lib.scanner import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.virtualisation.libvirtd import Libvirtd, LibvirtdQemu
 
 libvirtd = Scanner("virtualisation.libvirtd", phase=ScannerPhase.NORMAL)

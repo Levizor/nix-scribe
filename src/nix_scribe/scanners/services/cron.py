@@ -11,7 +11,7 @@ import posixpath
 from nix_scribe.lib.config_reader import ConfigReader
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.cron import parse_crontab
-from nix_scribe.lib.registry import Scanner, ScannerPhase
+from nix_scribe.lib.scanner import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.services.cron import Cron
 
 cron = Scanner("services.cron", phase=ScannerPhase.NORMAL)

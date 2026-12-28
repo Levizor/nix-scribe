@@ -9,7 +9,7 @@ defaults to `false`; per-user `settings`/`applications` under `~/.config/sunshin
 """
 
 from nix_scribe.lib.context import SystemContext
-from nix_scribe.lib.registry import Scanner, ScannerPhase
+from nix_scribe.lib.scanner import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.services.sunshine import Sunshine
 
 sunshine = Scanner("services.sunshine", phase=ScannerPhase.NORMAL)

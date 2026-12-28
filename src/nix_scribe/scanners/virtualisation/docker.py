@@ -11,7 +11,7 @@ from typing import Any
 from nix_scribe.lib.config_reader import ConfigReader
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.json import parse_json
-from nix_scribe.lib.registry import Scanner, ScannerPhase
+from nix_scribe.lib.scanner import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.virtualisation.docker import Docker
 
 logger = logging.getLogger(__name__)

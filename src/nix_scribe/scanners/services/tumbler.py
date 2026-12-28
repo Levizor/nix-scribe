@@ -9,7 +9,7 @@ solely as a presence marker. Yields when `tumblerd.service` is masked.
 """
 
 from nix_scribe.lib.context import lib_dirs
-from nix_scribe.lib.registry import presence_scanner
+from nix_scribe.lib.scanner import presence_scanner
 from nix_scribe.modules.nixos.services.tumbler import Tumbler
 
 tumbler = presence_scanner(

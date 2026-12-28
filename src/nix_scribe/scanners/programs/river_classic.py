@@ -5,7 +5,7 @@ Targets programs.river-classic, the active non-deprecated NixOS option prefix af
 upstream renamed programs.river.
 """
 
-from nix_scribe.lib.registry import presence_scanner
+from nix_scribe.lib.scanner import presence_scanner
 from nix_scribe.modules.nixos.programs.river_classic import RiverClassic
 
 river_classic = presence_scanner(

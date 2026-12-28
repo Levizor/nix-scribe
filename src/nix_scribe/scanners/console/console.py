@@ -11,7 +11,7 @@ from nix_scribe.lib.config_reader import ConfigReader
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.kv import parse_kv
 from nix_scribe.lib.parsers.mkinitcpio import parse_mkinitcpio
-from nix_scribe.lib.registry import Scanner, ScannerPhase
+from nix_scribe.lib.scanner import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.console.console import Console
 
 console = Scanner("console", phase=ScannerPhase.NORMAL)

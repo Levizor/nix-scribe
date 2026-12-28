@@ -6,7 +6,7 @@ independently by `services.xserver`.
 """
 
 from nix_scribe.lib.context import SystemContext
-from nix_scribe.lib.registry import Scanner, ScannerPhase
+from nix_scribe.lib.scanner import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.services.xserver.desktopManager.mate import Mate
 
 mate = Scanner("services.xserver.desktopManager.mate", phase=ScannerPhase.NORMAL)

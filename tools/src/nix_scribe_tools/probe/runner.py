@@ -26,7 +26,6 @@ from nix_scribe_tools.probe.providers import (
     ProbeContext,
     ProviderRegistry,
 )
-from nix_scribe_tools.probe.providers.ubuntu import DEFAULT_UBUNTU_RELEASE
 from nix_scribe_tools.probe.ui import ProbeProgress
 
 
@@ -201,9 +200,8 @@ def probe_package(
     *,
     distros: list[str] | None = None,
     overrides: dict[str, str | None] | None = None,
+    releases: dict[str, str] | None = None,
     cache_dir: Path | None = None,
-    ubuntu_release: str = DEFAULT_UBUNTU_RELEASE,
-    fedora_release: str | None = None,
     include_previews: bool = True,
     include_scripts: bool = False,
     max_preview_lines: int = DEFAULT_MAX_PREVIEW_LINES,
@@ -223,8 +221,7 @@ def probe_package(
         nix_package, target_distros, overrides=overrides, registry=registry
     )
     provider_options = {
-        "ubuntu_release": ubuntu_release,
-        "fedora_release": fedora_release,
+        f"{distro}_release": rel for distro, rel in (releases or {}).items()
     }
     active_progress = progress if progress is not None else ProbeProgress()
 

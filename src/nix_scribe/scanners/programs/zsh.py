@@ -12,7 +12,7 @@ import posixpath
 
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.zsh import parse_zsh_rc
-from nix_scribe.lib.registry import Scanner
+from nix_scribe.lib.scanner import Scanner
 from nix_scribe.modules.nixos.programs.zsh import (
     Zsh,
     ZshAutosuggestions,

@@ -23,7 +23,7 @@ from nix_scribe.lib.emitter import emit_config
 from nix_scribe.lib.nix_module import NixModule
 from nix_scribe.lib.packages.manager import PackageManager
 from nix_scribe.lib.packages.resolver import PackageResolver
-from nix_scribe.lib.registry import Scanner
+from nix_scribe.lib.scanner import Scanner
 from nix_scribe.lib.state import ScanState
 
 logger = logging.getLogger(__name__)

@@ -9,7 +9,7 @@ Ubuntu, Fedora, and Arch ship `/usr/bin/mtr` and `/usr/bin/mtr-packet` with no
 
 from nix_scribe.export.expr import nix_raw
 from nix_scribe.lib.context import SystemContext
-from nix_scribe.lib.registry import Scanner
+from nix_scribe.lib.scanner import Scanner
 from nix_scribe.modules.nixos.programs.mtr import Mtr
 
 mtr = Scanner("programs.mtr")

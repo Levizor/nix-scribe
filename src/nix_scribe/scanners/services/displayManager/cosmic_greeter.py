@@ -1,4 +1,4 @@
-from nix_scribe.lib.registry import presence_scanner
+from nix_scribe.lib.scanner import presence_scanner
 from nix_scribe.modules.nixos.services.displayManager.cosmic_greeter import (
     CosmicGreeter,
 )

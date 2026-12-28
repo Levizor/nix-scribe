@@ -13,7 +13,7 @@ import shlex
 
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.scalars import parse_int
-from nix_scribe.lib.registry import Scanner, ScannerPhase
+from nix_scribe.lib.scanner import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.services.hardware.openrgb import Openrgb
 
 logger = logging.getLogger(__name__)

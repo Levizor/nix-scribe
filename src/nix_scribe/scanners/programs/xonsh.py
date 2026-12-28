@@ -8,7 +8,7 @@ specific toggle separate from installing ``bash-completion``.
 """
 
 from nix_scribe.lib.context import SystemContext
-from nix_scribe.lib.registry import Scanner
+from nix_scribe.lib.scanner import Scanner
 from nix_scribe.modules.nixos.programs.xonsh import Xonsh
 
 xonsh = Scanner("programs.xonsh")

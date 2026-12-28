@@ -13,7 +13,7 @@ from nix_scribe.export.expr import nix_raw, nix_with_expr
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.scalars import parse_bool, parse_int
 from nix_scribe.lib.parsers.tmux import TmuxDirective, parse_tmux_conf
-from nix_scribe.lib.registry import Scanner
+from nix_scribe.lib.scanner import Scanner
 from nix_scribe.modules.nixos.programs.tmux import Tmux
 
 TMUX_CONF_PATH = "/etc/tmux.conf"

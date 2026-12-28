@@ -5,7 +5,7 @@ plus distro-specific `/usr/share/nano/` syntax includes that do not exist on Nix
 """
 
 from nix_scribe.lib.context import SystemContext
-from nix_scribe.lib.registry import Scanner
+from nix_scribe.lib.scanner import Scanner
 from nix_scribe.modules.nixos.programs.nano import Nano
 
 nano = Scanner("programs.nano")

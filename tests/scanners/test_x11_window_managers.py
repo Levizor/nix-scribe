@@ -8,7 +8,7 @@ from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.emitter import emit_config
 from nix_scribe.lib.loader import ScannerLoader
 from nix_scribe.lib.nix_module import NixModule
-from nix_scribe.lib.registry import Scanner
+from nix_scribe.lib.scanner import Scanner
 from nix_scribe.modules.nixos.services.xserver.windowManager.awesome import Awesome
 from nix_scribe.modules.nixos.services.xserver.windowManager.bspwm import Bspwm
 from nix_scribe.modules.nixos.services.xserver.windowManager.i3 import I3

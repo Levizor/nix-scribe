@@ -6,7 +6,7 @@ from nix_scribe.lib.loader import ScannerLoader
 def test_plugin_loader_single_file(tmp_path):
     plugin_file = tmp_path / "my_custom_plugin.py"
     plugin_file.write_text(
-        "from nix_scribe.lib.registry import Scanner\n"
+        "from nix_scribe.lib.scanner import Scanner\n"
         "mod = Scanner('services.custom_service')\n"
         "@mod.scanner()\n"
         "def scan(ctx): return None\n"
@@ -23,7 +23,7 @@ def test_plugin_loader_directory_without_init(tmp_path):
     plugin_dir = tmp_path / "plugins_dir"
     plugin_dir.mkdir()
     (plugin_dir / "plugin_one.py").write_text(
-        "from nix_scribe.lib.registry import Scanner\n"
+        "from nix_scribe.lib.scanner import Scanner\n"
         "mod = Scanner('services.plugin_one')\n"
         "@mod.scanner()\n"
         "def scan(ctx): return None\n"

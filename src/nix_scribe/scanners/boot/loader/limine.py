@@ -21,7 +21,7 @@ from nix_scribe.lib.parsers.limine import (
     parse_limine_uri,
 )
 from nix_scribe.lib.parsers.scalars import parse_bool, parse_int
-from nix_scribe.lib.registry import Scanner
+from nix_scribe.lib.scanner import Scanner
 from nix_scribe.modules.nixos.boot.loader.limine import (
     Limine,
     LimineStyle,

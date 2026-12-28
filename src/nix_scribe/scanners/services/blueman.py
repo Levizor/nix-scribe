@@ -6,7 +6,7 @@ D-Bus activated across Ubuntu (`/lib/systemd/system`), Fedora, and Arch
 when `blueman-mechanism.service` is masked.
 """
 
-from nix_scribe.lib.registry import presence_scanner
+from nix_scribe.lib.scanner import presence_scanner
 from nix_scribe.modules.nixos.services.blueman import Blueman
 
 blueman = presence_scanner(

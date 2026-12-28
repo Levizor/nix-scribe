@@ -18,7 +18,7 @@ from nix_scribe.lib.parsers.xorg import (
     parse_xorg_number,
     parse_xorg_number_list,
 )
-from nix_scribe.lib.registry import Scanner, ScannerPhase
+from nix_scribe.lib.scanner import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.services.libinput import (
     Libinput,
     LibinputDevice,

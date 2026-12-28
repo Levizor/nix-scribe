@@ -114,7 +114,7 @@ class UbuntuProvider(DistroProvider):
             preview = format_truncated_list(source_bins)
             raise LookupError(
                 f"'{package}' is an Ubuntu source package (not a binary .deb). "
-                f"Binary packages: {preview} (pass --ubuntu <pkg>)"
+                f"Binary packages: {preview} (pass --override ubuntu=<pkg>)"
             )
 
         raise LookupError(

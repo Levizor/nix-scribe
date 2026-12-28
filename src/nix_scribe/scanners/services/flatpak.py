@@ -5,7 +5,7 @@ Works identically across Ubuntu, Fedora, and Arch. NixOS `services.flatpak` asse
 or desktop manager modules; `fuse3` is left unclaimed because other tools share it.
 """
 
-from nix_scribe.lib.registry import presence_scanner
+from nix_scribe.lib.scanner import presence_scanner
 from nix_scribe.modules.nixos.services.flatpak import Flatpak
 
 flatpak = presence_scanner(

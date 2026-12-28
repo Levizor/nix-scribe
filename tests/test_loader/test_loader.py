@@ -11,7 +11,7 @@ from nix_scribe.lib.loader import (
     ScannerLoader,
     discover_entry_point_scanners,
 )
-from nix_scribe.lib.registry import Scanner
+from nix_scribe.lib.scanner import Scanner
 
 
 def test_scanner_loader_discovery_logic():
@@ -41,7 +41,7 @@ def test_scanner_loader_real_discovery():
 def _write_plugin(path: Path, scanner_name: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
-        f"""from nix_scribe.lib.registry import Scanner
+        f"""from nix_scribe.lib.scanner import Scanner
 
 plugin_scanner = Scanner("{scanner_name}")
 
@@ -117,7 +117,7 @@ def test_directory_plugin_supports_relative_imports_and_skips_tests(
     sub_dir.mkdir(parents=True)
     (sub_dir / "helper.py").write_text('NAME = "test.plugin.rel"\n', encoding="utf-8")
     (sub_dir / "scanner.py").write_text(
-        """from nix_scribe.lib.registry import Scanner
+        """from nix_scribe.lib.scanner import Scanner
 from .helper import NAME
 
 def _make():
@@ -203,7 +203,7 @@ def test_directory_plugin_does_not_reexecute_imported_sibling(
     )
     (plugin_dir / "b_helper.py").write_text(
         f"""from pathlib import Path
-from nix_scribe.lib.registry import Scanner
+from nix_scribe.lib.scanner import Scanner
 
 p = Path({str(counter_file)!r})
 p.write_text(p.read_text() + "x" if p.exists() else "x", encoding="utf-8")
@@ -227,7 +227,7 @@ def test_directory_plugin_loads_real_subpackage_init_and_cross_module_factory(
     sub_dir.mkdir(parents=True)
     (sub_dir / "__init__.py").write_text('SUB_CONST = "test.plugin.sub_init"\n')
     (sub_dir / "factory.py").write_text(
-        """from nix_scribe.lib.registry import Scanner
+        """from nix_scribe.lib.scanner import Scanner
 
 def make_scanner(name: str) -> Scanner:
     s = Scanner(name)

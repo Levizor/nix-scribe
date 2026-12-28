@@ -14,7 +14,7 @@ from nix_scribe.export.expr import nix_raw, nix_with_expr
 from nix_scribe.lib.config_reader import ConfigReader
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.ini import parse_ini
-from nix_scribe.lib.registry import Scanner, ScannerPhase
+from nix_scribe.lib.scanner import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.xdg.portal import XdgPortal
 
 logger = logging.getLogger(__name__)

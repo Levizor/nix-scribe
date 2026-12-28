@@ -4,7 +4,7 @@ from rich.console import Console
 from rich.table import Table
 
 from nix_scribe.cli.ui import build_prefix_tree
-from nix_scribe.lib.registry import Scanner, ScannerFilter
+from nix_scribe.lib.scanner import Scanner, ScannerFilter
 
 
 def _prepare_module_statuses(

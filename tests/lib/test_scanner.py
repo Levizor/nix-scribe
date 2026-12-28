@@ -2,7 +2,7 @@ import pytest
 
 from nix_scribe.lib.claims import ClaimRegistry
 from nix_scribe.lib.context import SystemContext
-from nix_scribe.lib.registry import InvalidModuleError, Scanner, ScannerFilter
+from nix_scribe.lib.scanner import InvalidModuleError, Scanner, ScannerFilter
 from nix_scribe.lib.state import ScanState
 
 
@@ -164,7 +164,7 @@ def test_scanner_signature_analysis():
 
 def test_presence_scanner_markers_conflicts_and_owner(tmp_path):
     from nix_scribe.lib.nix_module import NixModule, option
-    from nix_scribe.lib.registry import presence_scanner
+    from nix_scribe.lib.scanner import presence_scanner
 
     class Demo(NixModule, prefix="services.demo"):
         enable: bool = option()

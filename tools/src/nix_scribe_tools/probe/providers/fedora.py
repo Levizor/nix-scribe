@@ -149,7 +149,7 @@ class FedoraProvider(DistroProvider):
                         preview = format_truncated_list(source_bins)
                         raise LookupError(
                             f"'{package}' is a Fedora source RPM (not a binary package). "
-                            f"Binary packages: {preview} (pass --fedora <pkg>)"
+                            f"Binary packages: {preview} (pass --override fedora=<pkg>)"
                         )
                 raise LookupError(
                     f"Package '{package}' not found in Fedora {release} Everything"

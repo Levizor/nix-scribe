@@ -4,7 +4,7 @@ from nix_scribe.lib.claims import PortClaim
 from nix_scribe.lib.config_reader import ConfigReader
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.openssh import parse_openssh_config
-from nix_scribe.lib.registry import Scanner
+from nix_scribe.lib.scanner import Scanner
 from nix_scribe.modules.nixos.services.openssh import OpenSSH
 
 openssh = Scanner("services.openssh")

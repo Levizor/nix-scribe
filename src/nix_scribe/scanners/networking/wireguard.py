@@ -21,7 +21,7 @@ from nix_scribe.lib.parsers.wireguard import (
     parse_wireguard_netdev,
     split_wireguard_list,
 )
-from nix_scribe.lib.registry import Scanner
+from nix_scribe.lib.scanner import Scanner
 from nix_scribe.modules.nixos.networking.wireguard import (
     WireGuard,
     WireGuardInterface,

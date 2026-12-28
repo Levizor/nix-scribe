@@ -26,7 +26,7 @@ from nix_scribe.lib.parsers.nginx import (
     parse_nginx_upstream_server,
 )
 from nix_scribe.lib.parsers.scalars import parse_int
-from nix_scribe.lib.registry import Scanner, ScannerPhase
+from nix_scribe.lib.scanner import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.services.nginx import (
     Nginx,
     NginxUpstreamsEntry,

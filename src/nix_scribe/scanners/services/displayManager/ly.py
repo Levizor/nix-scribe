@@ -9,7 +9,7 @@ store/session path keys from `settings` so host FHS paths do not break NixOS.
 from nix_scribe.lib.config_reader import ConfigReader
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.kv import parse_kv
-from nix_scribe.lib.registry import Scanner, ScannerPhase
+from nix_scribe.lib.scanner import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.services.displayManager.ly import Ly
 
 ly = Scanner("services.displayManager.ly", phase=ScannerPhase.NORMAL)

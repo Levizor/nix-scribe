@@ -18,7 +18,7 @@ from nix_scribe.lib.parsers.pulseaudio import (
     parse_pulse_port,
     parse_pulse_script,
 )
-from nix_scribe.lib.registry import Scanner, ScannerPhase
+from nix_scribe.lib.scanner import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.services.pulseaudio import Pulseaudio, PulseaudioTcp
 from nix_scribe.scanners.services.pipewire import is_pipewire_audio_active
 

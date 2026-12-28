@@ -17,7 +17,7 @@ from nix_scribe.lib.parsers.openssh import (
     OpenSshDirective,
     parse_openssh_blocks,
 )
-from nix_scribe.lib.registry import Scanner
+from nix_scribe.lib.scanner import Scanner
 from nix_scribe.modules.nixos.programs.ssh import Ssh
 
 ssh = Scanner("programs.ssh")

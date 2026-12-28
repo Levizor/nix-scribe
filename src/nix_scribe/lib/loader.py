@@ -20,7 +20,7 @@ import sys
 import types
 from pathlib import Path
 
-from nix_scribe.lib.registry import Scanner, capture_created_scanners
+from nix_scribe.lib.scanner import Scanner, capture_created_scanners
 
 logger = logging.getLogger(__name__)
 

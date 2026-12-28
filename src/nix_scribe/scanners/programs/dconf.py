@@ -5,7 +5,7 @@ Ubuntu splits the CLI (`dconf-cli`) from the backend/service without
 creating `/etc/dconf/db` by default.
 """
 
-from nix_scribe.lib.registry import presence_scanner
+from nix_scribe.lib.scanner import presence_scanner
 from nix_scribe.modules.nixos.programs.dconf import Dconf
 
 dconf = presence_scanner(

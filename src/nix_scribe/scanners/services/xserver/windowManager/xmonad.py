@@ -5,7 +5,7 @@ Checks for the `xmonad` binary (shipped by `xmonad` on Ubuntu/Arch and
 Skips `enableContribAndExtras` because Haskell library paths vary by GHC version.
 """
 
-from nix_scribe.lib.registry import presence_scanner
+from nix_scribe.lib.scanner import presence_scanner
 from nix_scribe.modules.nixos.services.xserver.windowManager.xmonad import Xmonad
 
 xmonad = presence_scanner(

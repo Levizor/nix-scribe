@@ -15,7 +15,7 @@ from nix_scribe.lib.parsers.sudoers import (
     parse_sudoers,
     parse_sudoers_rule,
 )
-from nix_scribe.lib.registry import Scanner
+from nix_scribe.lib.scanner import Scanner
 from nix_scribe.modules.nixos.security.sudo import Sudo
 
 sudo = Scanner("security.sudo")

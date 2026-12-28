@@ -12,7 +12,7 @@ import re
 
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.bash import parse_bashrc
-from nix_scribe.lib.registry import Scanner
+from nix_scribe.lib.scanner import Scanner
 from nix_scribe.modules.nixos.programs.bash import Bash
 
 bash = Scanner("programs.bash")

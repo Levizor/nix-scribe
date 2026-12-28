@@ -19,7 +19,7 @@ from nix_scribe.lib.parsers.xorg import (
     parse_xorg_int,
     parse_xserverrc,
 )
-from nix_scribe.lib.registry import Scanner, ScannerPhase
+from nix_scribe.lib.scanner import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.services.xserver.xserver import Xserver, XserverXkb
 
 xserver = Scanner("services.xserver", phase=ScannerPhase.NORMAL)

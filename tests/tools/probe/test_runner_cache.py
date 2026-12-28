@@ -246,7 +246,7 @@ def test_probe_package_parallel_caching_upgrades_and_corrupt_recovery(
     jammy_report = probe_package(
         "chrony",
         distros=["ubuntu"],
-        ubuntu_release="jammy",
+        releases={"ubuntu": "jammy"},
         cache_dir=tmp_path,
         include_previews=False,
         http_get=fake_http_get,

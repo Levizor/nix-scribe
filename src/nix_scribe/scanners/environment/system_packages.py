@@ -22,7 +22,7 @@ from nix_scribe.lib.packages.models import (
     PackageState,
     ResolvedPackage,
 )
-from nix_scribe.lib.registry import Scanner, ScannerPhase
+from nix_scribe.lib.scanner import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.environment.system_packages import SystemPackages
 
 system_packages = Scanner(

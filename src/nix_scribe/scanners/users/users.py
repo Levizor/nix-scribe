@@ -5,7 +5,7 @@ from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.group import parse_group
 from nix_scribe.lib.parsers.passwd import parse_passwd, parse_shadow, parse_subid
 from nix_scribe.lib.parsers.text import parse_lines
-from nix_scribe.lib.registry import Scanner
+from nix_scribe.lib.scanner import Scanner
 from nix_scribe.modules.nixos.users.users import (
     SubGidRange,
     SubUidRange,

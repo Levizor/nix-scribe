@@ -20,7 +20,7 @@ Never guess config paths, systemd unit names, default values, or option semantic
    ```bash
    nix-scribe-probe <nixpkgs-pkg>
    ```
-   Check `/etc/**` paths, drop-in `.d/` dirs, systemd unit names + `Alias=` lines, binaries, bounded config previews, and `postinst`/`ucf`/`%ghost` hints across Ubuntu, Fedora, and Arch (with `--ubuntu`/`--fedora`/`--arch`/`--aur` overrides when needed).
+   Check `/etc/**` paths, drop-in `.d/` dirs, systemd unit names + `Alias=` lines, binaries, bounded config previews, and `postinst`/`ucf`/`%ghost` hints across Ubuntu, Fedora, and Arch (with `--override <distro>=<pkg>` and `--release <distro>=<rel>` when needed).
 3. **Verify semantics with web search / official docs**:
    Whenever config syntax, default values, distro differences, or system-level behavior (especially for non-package system modules like `time`, `i18n`, `console`, `networking.firewall`, `systemd`) are not 100% clear from local inspection, proactively use web search to check official upstream docs, man pages, Arch Wiki, or NixOS documentation before writing code.
 4. **Do not probe the developer's live host or run ad-hoc `python -c` one-liners**:
@@ -78,7 +78,7 @@ from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.kv import parse_kv
 from nix_scribe.lib.config_reader import ConfigReader
 from nix_scribe.lib.parsers.scalars import parse_int
-from nix_scribe.lib.registry import Scanner, ScannerPhase
+from nix_scribe.lib.scanner import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.services.my_service import MyService
 
 my_service = Scanner("services.my_service", phase=ScannerPhase.NORMAL)
@@ -108,9 +108,9 @@ def scan(context: SystemContext) -> MyService | None:
 
 ### Scanner Rules
 - **100% pure filesystem**: Inspect target state strictly through `SystemContext` (`path_exists`, `is_dir`, `is_file`, `is_masked`, `is_setuid`, `has_separate_lib64`, `stat`, `read_file`, `read_file_bytes`, `list_directory`, `list_files`, `find_executable_path`, `systemctl.exists`, `systemctl.is_enabled`, `systemctl.read_unit`). Never execute host binaries (`systemctl`, `mount`, `stat`), never call `context.resolve_path()` or `import os` for directory walks (use `posixpath` + `context.list_files(dir, suffix=...)`), and never hand-roll systemd unit/drop-in loaders (use `context.systemctl.read_unit()`). `systemctl.is_enabled()` already handles masked units, so do not add a redundant `is_masked()` guard before it.
-- **Presence-only scanners**: When a scanner only checks markers (binaries, systemd system/user units, files, dirs, masks, or conflicting units) and returns `Contract(enable=True)`, use `presence_scanner(...)` from `nix_scribe.lib.registry` instead of writing boilerplate `scan()`:
+- **Presence-only scanners**: When a scanner only checks markers (binaries, systemd system/user units, files, dirs, masks, or conflicting units) and returns `Contract(enable=True)`, use `presence_scanner(...)` from `nix_scribe.lib.scanner` instead of writing boilerplate `scan()`:
   ```python
-  from nix_scribe.lib.registry import presence_scanner
+  from nix_scribe.lib.scanner import presence_scanner
   from nix_scribe.modules.nixos.services.my_service import MyService
 
   my_service = presence_scanner(

@@ -20,7 +20,7 @@ from nix_scribe.lib.parsers.fail2ban import (
     split_fail2ban_list,
 )
 from nix_scribe.lib.parsers.scalars import parse_bool, parse_int
-from nix_scribe.lib.registry import Scanner, ScannerPhase
+from nix_scribe.lib.scanner import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.services.fail2ban import (
     Fail2ban,
     Fail2banBantimeIncrement,

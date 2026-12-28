@@ -8,7 +8,7 @@ from nix_scribe_tools.eval import NixEvalResult
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.emitter import emit_config
 from nix_scribe.lib.nix_module import NixModule
-from nix_scribe.lib.registry import Scanner
+from nix_scribe.lib.scanner import Scanner
 from nix_scribe.modules.nixos.programs.labwc import Labwc
 from nix_scribe.modules.nixos.programs.niri import Niri
 from nix_scribe.modules.nixos.programs.river_classic import RiverClassic

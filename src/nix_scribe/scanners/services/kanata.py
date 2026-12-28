@@ -10,7 +10,7 @@ import posixpath
 
 from nix_scribe.lib.asset import Asset
 from nix_scribe.lib.context import SystemContext
-from nix_scribe.lib.registry import Scanner, ScannerPhase
+from nix_scribe.lib.scanner import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.services.kanata import Kanata, KanataKeyboardsEntry
 
 kanata = Scanner("services.kanata", phase=ScannerPhase.NORMAL)

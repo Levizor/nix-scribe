@@ -16,7 +16,7 @@ from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.chrony import parse_chrony_config, parse_chrony_sources
 from nix_scribe.lib.parsers.kv import parse_kv
 from nix_scribe.lib.parsers.scalars import parse_number
-from nix_scribe.lib.registry import Scanner, ScannerPhase
+from nix_scribe.lib.scanner import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.services.chrony import Chrony
 
 logger = logging.getLogger(__name__)

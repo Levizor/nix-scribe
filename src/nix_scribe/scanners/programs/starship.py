@@ -9,7 +9,7 @@ NixOS handles shell integration defaults when `programs.starship.enable` is true
 from nix_scribe.lib.config_reader import ConfigReader
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.toml import parse_toml
-from nix_scribe.lib.registry import Scanner
+from nix_scribe.lib.scanner import Scanner
 from nix_scribe.modules.nixos.programs.starship import Starship
 
 starship = Scanner("programs.starship")

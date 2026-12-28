@@ -1,7 +1,7 @@
 from nix_scribe.lib.config_reader import ConfigReader
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.environment import parse_environment
-from nix_scribe.lib.registry import Scanner, ScannerPhase
+from nix_scribe.lib.scanner import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.environment.variables import EnvironmentVariables
 
 variables = Scanner("environment.variables", phase=ScannerPhase.NORMAL)

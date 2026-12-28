@@ -14,7 +14,7 @@ from nix_scribe.lib.parsers.ini import parse_ini
 from nix_scribe.lib.parsers.kv import parse_kv
 from nix_scribe.lib.parsers.scalars import parse_int
 from nix_scribe.lib.parsers.zram import parse_zram_size
-from nix_scribe.lib.registry import Scanner, ScannerPhase
+from nix_scribe.lib.scanner import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.zram_swap.zram_swap import ZramSwap
 
 logger = logging.getLogger(__name__)

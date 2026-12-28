@@ -77,7 +77,7 @@ This document defines the core patterns and standards for `nix-scribe`. Adhere t
 - `src/nix_scribe/modules/nixos/`: Declarative `NixModule` contracts organized by NixOS category.
 - `src/nix_scribe/scanners/`: Single-stage `Scanner` implementations organized by category.
 - `src/nix_scribe/export/`: Deterministic `SystemConfiguration` IR, Nix AST/folder/renderer, and pluggable exporters (`classic`, `flake`, `flake-parts`).
-- `src/nix_scribe/lib/`: Core logic (`nix_module.py`, `emitter.py`, `claims.py`, `state.py`, `di.py`, `introspection.py`, `registry.py`, `scheduler.py`, `asset.py`).
+- `src/nix_scribe/lib/`: Core logic (`nix_module.py`, `emitter.py`, `claims.py`, `state.py`, `di.py`, `introspection.py`, `scanner.py`, `config_reader.py`, `asset.py`).
 - `src/nix_scribe/lib/parsers/`: Dedicated parser implementations.
 - `src/nix_scribe/lib/packages/`: Package managers (`managers/`), models, and resolvers.
 - `src/nix_scribe/cli/`: CLI entrypoint (`main.py`), arguments (`arguments.py`), UI (`ui.py`), and logging (`logger.py`).

@@ -8,7 +8,7 @@ pkgs.gnomeExtensions.gsconnect. NixOS opens TCP/UDP 1714-1764 by default.
 
 from nix_scribe.export import nix_raw
 from nix_scribe.lib.context import SystemContext
-from nix_scribe.lib.registry import Scanner
+from nix_scribe.lib.scanner import Scanner
 from nix_scribe.modules.nixos.programs.kdeconnect import Kdeconnect
 
 kdeconnect = Scanner("programs.kdeconnect")
