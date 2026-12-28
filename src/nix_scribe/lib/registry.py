@@ -132,6 +132,7 @@ class Scanner(Generic[ContextT]):
         self.default_enabled = default_enabled
         self._scan: Callable[..., Any] | None = None
         self._signature: ScannerSignature | None = None
+        # Track the defining module so ScannerLoader can distinguish owned scanners from re-exports.
         self.owner_module: str | None = sys._getframe(1).f_globals.get("__name__")
         captured = _ACTIVE_CAPTURE.get()
         if captured is not None:

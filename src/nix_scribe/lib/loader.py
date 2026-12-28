@@ -1,3 +1,13 @@
+"""Discover and load scanner modules, directory plugins, and entry points.
+
+File and directory plugins are isolated under hashed synthetic packages so
+relative imports work without mutating `sys.path`, colliding with stdlib names,
+or reloading already-imported modules. Real `__init__.py` packages are loaded
+before siblings so namespace stubs never shadow them. Ownership tracking keeps
+each loader scoped to scanners defined within its own target (including helpers
+in the same package) while ignoring scanners merely re-exported from elsewhere.
+"""
+
 from __future__ import annotations
 
 import hashlib
@@ -32,6 +42,12 @@ def _plugin_digest(root: Path) -> str:
 def _owner_matches(
     scanner: Scanner, module_name: str, *, scope_prefix: str | None = None
 ) -> bool:
+    """Return True if scanner belongs to module_name or its plugin/package scope.
+
+    Matching scope_prefix preserves scanners constructed via helper factories
+    inside the same plugin directory or package, while excluding foreign
+    scanners that were only imported and re-exported.
+    """
     owner = scanner.owner_module
     if owner is None:
         return False
