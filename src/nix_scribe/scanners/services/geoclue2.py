@@ -67,9 +67,7 @@ def _split_semicolon_list(raw: Any) -> list[str]:
 def _read_static_location(
     context: SystemContext,
 ) -> tuple[int | float, int | float, int | float, int | float] | None:
-    if not context.is_file(GEOLOCATION_PATH):
-        return None
-    content = context.read_file(GEOLOCATION_PATH)
+    content = context.read_optional_file(GEOLOCATION_PATH)
     if not content:
         return None
     lines = [

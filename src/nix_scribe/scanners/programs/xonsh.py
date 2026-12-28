@@ -31,8 +31,7 @@ def scan(context: SystemContext) -> Xonsh | None:
     has_bin = context.find_executable_path("xonsh") is not None
     config_text = None
     for path in CONFIG_PATHS:
-        if context.path_exists(path):
-            config_text = context.read_file(path)
+        if (config_text := context.read_optional_file(path)) is not None:
             break
 
     if not has_bin and config_text is None:

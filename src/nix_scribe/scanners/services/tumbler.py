@@ -8,6 +8,7 @@ on Debian/Ubuntu). NixOS exposes only `services.tumbler.enable`, so `tumbler.rc`
 solely as a presence marker. Yields when `tumblerd.service` is masked.
 """
 
+from nix_scribe.lib.context import lib_dirs
 from nix_scribe.lib.registry import presence_scanner
 from nix_scribe.modules.nixos.services.tumbler import Tumbler
 
@@ -16,10 +17,7 @@ tumbler = presence_scanner(
     Tumbler,
     user_units=("tumblerd.service",),
     files=(
-        "/usr/lib/tumbler-1/tumblerd",
-        "/usr/lib64/tumbler-1/tumblerd",
-        "/usr/lib/x86_64-linux-gnu/tumbler-1/tumblerd",
-        "/usr/lib/aarch64-linux-gnu/tumbler-1/tumblerd",
+        *lib_dirs("tumbler-1/tumblerd"),
         "/usr/share/dbus-1/services/org.freedesktop.thumbnails.Thumbnailer1.service",
         "/usr/share/dbus-1/services/org.xfce.Tumbler.Thumbnailer1.service",
         "/etc/xdg/tumbler/tumbler.rc",

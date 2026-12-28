@@ -35,21 +35,16 @@ def _detect_timezone(context: SystemContext) -> str | None:
             if tz is not None:
                 return tz
 
-    if context.path_exists(TIMEZONE_PATH):
-        content = context.read_file(TIMEZONE_PATH)
-        if content is not None:
-            tz = parse_timezone_file(content)
-            if tz is not None:
-                return tz
+    if (content := context.read_optional_file(TIMEZONE_PATH)) is not None:
+        tz = parse_timezone_file(content)
+        if tz is not None:
+            return tz
 
     return None
 
 
 def _detect_hardware_clock_in_local_time(context: SystemContext) -> bool:
-    if not context.path_exists(ADJTIME_PATH):
-        return False
-
-    content = context.read_file(ADJTIME_PATH)
+    content = context.read_optional_file(ADJTIME_PATH)
     if content is None:
         return False
 

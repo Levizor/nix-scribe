@@ -36,7 +36,39 @@ COMMON_TARGET_BINARIES_PATHS = [
     "/usr/local/bin",
 ]
 
+LIB_DIR_GENERIC = "/usr/lib"
+LIB_DIR_64_SPLIT = "/usr/lib64"
+LIB_DIRS_64_BASE = (
+    "/usr/lib/x86_64-linux-gnu",
+    "/usr/lib/aarch64-linux-gnu",
+    LIB_DIR_64_SPLIT,
+)
+LIB_DIRS_32_BASE = (
+    "/usr/lib32",
+    "/usr/lib/i386-linux-gnu",
+)
+# Ordered Arch/generic -> Fedora -> Debian/Ubuntu multiarch.
+MULTIARCH_LIB_DIRS = (
+    LIB_DIR_GENERIC,
+    LIB_DIR_64_SPLIT,
+    "/usr/lib/x86_64-linux-gnu",
+    "/usr/lib/aarch64-linux-gnu",
+)
+
 MAX_SYMLINK_DEPTH = 40
+
+
+def lib_dirs(subdir: str = "", *, include_32bit: bool = False) -> tuple[str, ...]:
+    """Returns canonical distro library directories joined with an optional subpath."""
+    bases = (
+        (*MULTIARCH_LIB_DIRS, *LIB_DIRS_32_BASE)
+        if include_32bit
+        else MULTIARCH_LIB_DIRS
+    )
+    if not subdir:
+        return bases
+    clean = subdir.lstrip("/")
+    return tuple(posixpath.join(base, clean) for base in bases)
 
 
 def format_os_display(os_info: dict[str, str], arch: str | None = None) -> str:
@@ -351,8 +383,8 @@ class SystemContext:
 
     def has_separate_lib64(self) -> bool:
         """Returns True when /usr/lib64 and /usr/lib are distinct directories."""
-        lib_stat = self.stat("/usr/lib")
-        lib64_stat = self.stat("/usr/lib64")
+        lib_stat = self.stat(LIB_DIR_GENERIC)
+        lib64_stat = self.stat(LIB_DIR_64_SPLIT)
         if lib_stat is None or lib64_stat is None:
             return False
         if not (
@@ -364,6 +396,28 @@ class SystemContext:
             lib_stat.st_dev,
             lib_stat.st_ino,
         )
+
+    def has_32bit_library(self, *rel_paths: str) -> bool:
+        """Returns True if any relative library path is installed for 32-bit multilib.
+
+        Checks Arch/Debian/Ubuntu multilib roots directly, and requires both
+        `/usr/lib64` and `/usr/lib` on split-lib64 distros (Fedora) so Arch's
+        `/usr/lib64 -> lib` symlink and Ubuntu's loader-only `/usr/lib64` do not match.
+        """
+        split_lib64 = self.has_separate_lib64()
+        for rel_path in rel_paths:
+            clean = rel_path.lstrip("/")
+            if any(
+                self.is_file(posixpath.join(base, clean)) for base in LIB_DIRS_32_BASE
+            ):
+                return True
+            if (
+                split_lib64
+                and self.is_file(posixpath.join(LIB_DIR_64_SPLIT, clean))
+                and self.is_file(posixpath.join(LIB_DIR_GENERIC, clean))
+            ):
+                return True
+        return False
 
     def find_executable_path(self, name: str) -> Optional[str]:
         if self.root == Path("/"):

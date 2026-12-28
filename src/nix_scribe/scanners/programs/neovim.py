@@ -38,9 +38,7 @@ def _is_default_editor(context: SystemContext) -> bool:
         return True
 
     for file_path in DEFAULT_EDITOR_PATHS:
-        if not context.is_file(file_path):
-            continue
-        content = context.read_file(file_path)
+        content = context.read_optional_file(file_path)
         if content is not None and _NVIM_EDITOR_RE.search(content):
             return True
 

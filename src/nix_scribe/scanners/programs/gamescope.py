@@ -9,7 +9,7 @@ or shared libraries across Arch, Fedora, and Debian/Ubuntu multiarch paths.
 `/etc` config file and only exist as a NixOS `makeWrapper`.
 """
 
-from nix_scribe.lib.context import SystemContext
+from nix_scribe.lib.context import SystemContext, lib_dirs
 from nix_scribe.lib.registry import Scanner
 from nix_scribe.modules.nixos.programs.gamescope import Gamescope
 
@@ -20,12 +20,7 @@ WSI_LAYER_DIRS = (
     "/etc/vulkan/implicit_layer.d",
 )
 WSI_LAYER_PREFIX = "VkLayer_FROG_gamescope_wsi"
-WSI_LIBRARY_PATHS = (
-    "/usr/lib/libVkLayer_FROG_gamescope_wsi.so",
-    "/usr/lib64/libVkLayer_FROG_gamescope_wsi.so",
-    "/usr/lib32/libVkLayer_FROG_gamescope_wsi.so",
-    "/usr/lib/x86_64-linux-gnu/libVkLayer_FROG_gamescope_wsi.so",
-)
+WSI_LIBRARY_PATHS = lib_dirs("libVkLayer_FROG_gamescope_wsi.so", include_32bit=True)
 
 
 def _has_wsi_layer(context: SystemContext) -> bool:

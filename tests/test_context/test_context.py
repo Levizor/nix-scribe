@@ -771,3 +771,59 @@ def test_read_file_still_raises_elevation_request(tmp_path, monkeypatch):
         ctx.read_file("/secret.txt")
     with pytest.raises(ElevationRequest):
         ctx.read_file_bytes("/secret.txt")
+
+
+def test_lib_dirs():
+    from nix_scribe.lib.context import lib_dirs
+
+    assert lib_dirs("obs-plugins") == (
+        "/usr/lib/obs-plugins",
+        "/usr/lib64/obs-plugins",
+        "/usr/lib/x86_64-linux-gnu/obs-plugins",
+        "/usr/lib/aarch64-linux-gnu/obs-plugins",
+    )
+    assert lib_dirs("foo.so", include_32bit=True) == (
+        "/usr/lib/foo.so",
+        "/usr/lib64/foo.so",
+        "/usr/lib/x86_64-linux-gnu/foo.so",
+        "/usr/lib/aarch64-linux-gnu/foo.so",
+        "/usr/lib32/foo.so",
+        "/usr/lib/i386-linux-gnu/foo.so",
+    )
+    assert lib_dirs() == (
+        "/usr/lib",
+        "/usr/lib64",
+        "/usr/lib/x86_64-linux-gnu",
+        "/usr/lib/aarch64-linux-gnu",
+    )
+
+
+def test_has_32bit_library(tmp_path):
+    ctx = SystemContext(tmp_path)
+    rel = "alsa-lib/libasound_module_pcm_pipewire.so"
+    assert ctx.has_32bit_library(rel) is False
+
+    # Arch symlink /usr/lib64 -> lib must not count as split 32-bit multilib.
+    (tmp_path / "usr/lib/alsa-lib").mkdir(parents=True)
+    (tmp_path / "usr/lib" / rel).write_text("64bit")
+    (tmp_path / "usr/lib64").symlink_to("lib")
+    assert ctx.has_32bit_library(rel) is False
+
+    # Split Fedora layout counts only when both 64-bit and 32-bit files exist.
+    (tmp_path / "usr/lib64").unlink()
+    (tmp_path / "usr/lib64/alsa-lib").mkdir(parents=True)
+    assert ctx.has_32bit_library(rel) is False
+    (tmp_path / "usr/lib64" / rel).write_text("64bit")
+    assert ctx.has_32bit_library(rel) is True
+
+    # Ubuntu/Debian multiarch i386 path works even without split /usr/lib64.
+    (tmp_path / "usr/lib64" / rel).unlink()
+    (tmp_path / "usr/lib/i386-linux-gnu/alsa-lib").mkdir(parents=True)
+    (tmp_path / "usr/lib/i386-linux-gnu" / rel).write_text("32bit")
+    assert ctx.has_32bit_library(rel) is True
+
+    # Arch multilib /usr/lib32 path also matches directly.
+    (tmp_path / "usr/lib/i386-linux-gnu" / rel).unlink()
+    (tmp_path / "usr/lib32/alsa-lib").mkdir(parents=True)
+    (tmp_path / "usr/lib32" / rel).write_text("32bit")
+    assert ctx.has_32bit_library(rel) is True

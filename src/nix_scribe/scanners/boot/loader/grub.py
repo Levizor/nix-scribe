@@ -90,15 +90,17 @@ def scan(context: SystemContext) -> Grub | None:
         # it and skips the BIOS install while still installing the EFI binary.
         mod.device = "nodev"
 
-    if context.path_exists("/etc/fstab"):
-        fstab = context.read_file("/etc/fstab")
-        if fstab is not None and "zfs" in fstab:
-            mod.zfsSupport = True
+    if (
+        fstab := context.read_optional_file("/etc/fstab")
+    ) is not None and "zfs" in fstab:
+        mod.zfsSupport = True
 
-    if not mod.zfsSupport and context.path_exists("/proc/mounts"):
-        mounts = context.read_file("/proc/mounts")
-        if mounts is not None and "zfs" in mounts:
-            mod.zfsSupport = True
+    if (
+        not mod.zfsSupport
+        and (mounts := context.read_optional_file("/proc/mounts")) is not None
+        and "zfs" in mounts
+    ):
+        mod.zfsSupport = True
 
     if has_default:
         reader = ConfigReader(context, parse_kv)

@@ -10,7 +10,7 @@ known `pkgs.obs-studio-plugins.*` plugins.
 
 from nix_scribe.export.expr import nix_raw, nix_with_expr
 from nix_scribe.lib.config_reader import ConfigReader
-from nix_scribe.lib.context import SystemContext
+from nix_scribe.lib.context import SystemContext, lib_dirs
 from nix_scribe.lib.parsers.kernel import parse_modules
 from nix_scribe.lib.registry import Scanner
 from nix_scribe.modules.nixos.programs.obs_studio import ObsStudio
@@ -22,13 +22,7 @@ MODULES_PATHS = [
     "/etc/modules-load.d",
 ]
 
-PLUGIN_DIRS = (
-    "/usr/lib/obs-plugins",
-    "/usr/lib64/obs-plugins",
-    "/usr/lib/x86_64-linux-gnu/obs-plugins",
-    "/usr/lib/aarch64-linux-gnu/obs-plugins",
-    "/usr/share/obs/obs-plugins",
-)
+PLUGIN_DIRS = (*lib_dirs("obs-plugins"), "/usr/share/obs/obs-plugins")
 
 # Keys are plugin basenames (without .so) matched against lib/*.so and
 # /usr/share/obs/obs-plugins/<name>. Legacy obs-ndi maps to distroav, and
