@@ -534,6 +534,48 @@ def test_is_file(tmp_path):
     assert ctx.is_file("/etc/loop-a") is False
 
 
+def test_is_dir_and_is_file_sudo(monkeypatch, tmp_path):
+    ctx = SystemContext(tmp_path, use_sudo=True)
+    monkeypatch.setattr(
+        Path,
+        "stat",
+        lambda self: (_ for _ in ()).throw(PermissionError("denied")),
+    )
+    seen_cmds: list[list[str]] = []
+
+    def ok_run(cmd, text=False):
+        seen_cmds.append(cmd)
+        return subprocess.CompletedProcess(args=cmd, returncode=0)
+
+    monkeypatch.setattr(ctx, "_run_command", ok_run)
+    assert ctx.is_dir("protected_dir") is True
+    assert ctx.is_file("protected_file") is True
+    assert seen_cmds == [
+        ["sudo", "-n", "test", "-d", str(tmp_path / "protected_dir")],
+        ["sudo", "-n", "test", "-f", str(tmp_path / "protected_file")],
+    ]
+
+    def fail_run(cmd, text=False):
+        raise RuntimeError("test failed")
+
+    monkeypatch.setattr(ctx, "_run_command", fail_run)
+    assert ctx.is_dir("protected_dir") is False
+    assert ctx.is_file("protected_file") is False
+
+
+def test_is_dir_and_is_file_elevation_request(monkeypatch, tmp_path):
+    ctx = SystemContext(tmp_path, use_sudo=False)
+    monkeypatch.setattr(
+        Path,
+        "stat",
+        lambda self: (_ for _ in ()).throw(PermissionError("denied")),
+    )
+    with pytest.raises(ElevationRequest):
+        ctx.is_dir("protected_dir")
+    with pytest.raises(ElevationRequest):
+        ctx.is_file("protected_file")
+
+
 def test_is_setuid(tmp_path):
     usr_bin = tmp_path / "usr/bin"
     usr_bin.mkdir(parents=True)

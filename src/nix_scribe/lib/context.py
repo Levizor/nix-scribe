@@ -295,19 +295,31 @@ class SystemContext:
         except OSError:
             return None
 
-    def is_dir(self, path: str) -> bool:
+    def _stat_mode_matches(
+        self,
+        path: str,
+        predicate: Callable[[int], bool],
+        sudo_flag: str,
+    ) -> bool:
         try:
-            resolved = self.resolve_path(path)
-            return os.path.isdir(resolved)
-        except OSError:
+            rpath = self.resolve_path(path)
+            return self._with_elevation(
+                path,
+                unprivileged=lambda: predicate(rpath.stat().st_mode),
+                privileged=lambda: self._privileged_test(rpath, sudo_flag),
+            )
+        except (FileNotFoundError, NotADirectoryError):
             return False
+        except OSError as e:
+            if e.errno == errno.ELOOP:
+                return False
+            raise
+
+    def is_dir(self, path: str) -> bool:
+        return self._stat_mode_matches(path, stat_module.S_ISDIR, "-d")
 
     def is_file(self, path: str) -> bool:
-        try:
-            resolved = self.resolve_path(path)
-            return os.path.isfile(resolved)
-        except OSError:
-            return False
+        return self._stat_mode_matches(path, stat_module.S_ISREG, "-f")
 
     def is_setuid(self, path: str) -> bool:
         st = self.stat(path)
