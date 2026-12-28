@@ -14,6 +14,7 @@ All `nix-scribe` scanner tests must be filesystem-backed using `pytest`'s `tmp_p
    - Installed binary: create `tmp_path / "usr/bin/<bin>"` (or `/usr/sbin/<bin>`).
 3. **Only Mock External Boundaries**: Reserve mocks strictly for non-filesystem external boundaries (e.g. network calls or `pkgmap` in dev-tool tests).
 4. **Fast Default Suite**: Default `pytest` skips `meta` and `nix_eval` and must stay fast (~1–2s, zero Nix subprocesses).
+5. **Check Unset `Any` & Dynamic Defaults**: Options typed as `Any` (such as `nix_with_expr(...)` package lists) default to `None` when unset — assert `is None`, not `== []`. Also verify non-literal/expression defaults explicitly because `pytest -m meta` skips them.
 
 ## Unit & NixOS Eval Test Template (`tests/scanners/test_my_service.py`)
 

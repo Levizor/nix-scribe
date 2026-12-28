@@ -1,4 +1,3 @@
-import logging
 from typing import Any
 
 from nix_scribe.lib.context import SystemContext
@@ -6,8 +5,6 @@ from nix_scribe.lib.parsers.ini import parse_ini
 from nix_scribe.lib.parsers.parser import ConfigReader
 from nix_scribe.lib.registry import Scanner
 from nix_scribe.modules.nixos.services.displayManager.gdm import Gdm
-
-logger = logging.getLogger(__name__)
 
 gdm = Scanner("services.displayManager.gdm")
 
@@ -25,12 +22,9 @@ def scan(context: SystemContext) -> Gdm | None:
 
     mod = Gdm(enable=True)
 
-    config: dict[str, Any] = {}
-    try:
-        config_reader = ConfigReader(context, parse_ini, normalize=True)
-        config = config_reader.read_merge_configs_from_paths_list(GDM_CONFIG_PATHS)
-    except Exception as e:
-        logger.warning(f"Failed to parse GDM config: {e}")
+    config = ConfigReader(
+        context, parse_ini, normalize=True
+    ).read_merge_configs_from_paths_list(GDM_CONFIG_PATHS)
 
     daemon_section = config.get("daemon", {})
     debug_section = config.get("debug", {})

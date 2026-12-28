@@ -1,4 +1,3 @@
-import configparser
 import logging
 from typing import Any
 
@@ -19,11 +18,7 @@ TYPED_BOOL_OPTIONS = frozenset({"KillUserProcesses"})
 @logind.scanner()
 def scan(context: SystemContext) -> Logind | None:
     reader = ConfigReader(context, parse_ini, suffix=".conf", normalize=True)
-    try:
-        config = reader.read_merge_configs_from_paths_list(LOGIND_PATHS)
-    except configparser.Error as e:
-        logger.warning("Failed to parse logind configuration: %s", e)
-        return None
+    config = reader.read_merge_configs_from_paths_list(LOGIND_PATHS)
 
     raw_login = config.get("Login")
     if not isinstance(raw_login, dict) or not raw_login:

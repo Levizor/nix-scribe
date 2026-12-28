@@ -5,15 +5,12 @@ Checks `cups.{service,socket}` (plus legacy Arch `org.cups.cupsd.*` unit names) 
 `cups-browsed.conf`, and `snmp.conf` while omitting NixOS defaults.
 """
 
-import logging
-
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.cups import parse_cups_config
 from nix_scribe.lib.parsers.parser import ConfigReader
+from nix_scribe.lib.parsers.scalars import parse_bool
 from nix_scribe.lib.registry import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.services.printing import Printing
-
-logger = logging.getLogger(__name__)
 
 printing = Scanner("services.printing", phase=ScannerPhase.NORMAL)
 
@@ -43,15 +40,6 @@ DEFAULT_SNMP_LINES = (
     ["Address @LOCAL"],
     ["Address @LOCAL", "Community public"],
 )
-
-
-def _parse_cups_bool(value: str) -> bool | None:
-    lower = value.strip().lower()
-    if lower in {"yes", "on", "true", "1"}:
-        return True
-    if lower in {"no", "off", "false", "0"}:
-        return False
-    return None
 
 
 def _extract_allow_target(value: str) -> str | None:
@@ -100,15 +88,15 @@ def scan(context: SystemContext) -> Printing | None:
             if addr not in listen_addresses:
                 listen_addresses.append(addr)
         elif name == "defaultshared":
-            parsed_bool = _parse_cups_bool(value)
+            parsed_bool = parse_bool(value)
             if parsed_bool is not None:
                 default_shared = parsed_bool
         elif name == "browsing":
-            parsed_bool = _parse_cups_bool(value)
+            parsed_bool = parse_bool(value)
             if parsed_bool is not None:
                 browsing = parsed_bool
         elif name == "webinterface":
-            parsed_bool = _parse_cups_bool(value)
+            parsed_bool = parse_bool(value)
             if parsed_bool is not None:
                 web_interface = parsed_bool
         elif name == "loglevel" and value:

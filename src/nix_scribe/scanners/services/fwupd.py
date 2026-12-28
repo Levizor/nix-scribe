@@ -13,7 +13,7 @@ from typing import Any
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.ini import parse_ini
 from nix_scribe.lib.parsers.parser import ConfigReader
-from nix_scribe.lib.parsers.scalars import parse_bool, parse_int, parse_number
+from nix_scribe.lib.parsers.scalars import parse_bool, parse_number
 from nix_scribe.lib.registry import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.services.fwupd import Fwupd
 
@@ -37,9 +37,6 @@ def _coerce_value(raw: str) -> bool | int | float | str:
         parsed_bool = parse_bool(stripped)
         if parsed_bool is not None:
             return parsed_bool
-    parsed_int = parse_int(stripped)
-    if parsed_int is not None:
-        return parsed_int
     parsed_num = parse_number(stripped)
     if parsed_num is not None:
         return parsed_num

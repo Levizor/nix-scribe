@@ -90,8 +90,6 @@ def _load_config_asset(context: SystemContext, path: str) -> Asset | None:
 
 @thermald.scanner()
 def scan(context: SystemContext) -> Thermald | None:
-    if context.systemctl.is_masked(THERMALD_UNIT):
-        return None
     if not context.systemctl.is_enabled(THERMALD_UNIT):
         return None
 

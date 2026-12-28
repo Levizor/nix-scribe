@@ -1,12 +1,8 @@
-import logging
-
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.kv import is_truthy, parse_space_kv
 from nix_scribe.lib.parsers.parser import ConfigReader
 from nix_scribe.lib.registry import Scanner
 from nix_scribe.modules.nixos.boot.loader.systemd_boot import SystemdBoot
-
-logger = logging.getLogger(__name__)
 
 systemd_boot = Scanner("boot.loader.systemd-boot")
 

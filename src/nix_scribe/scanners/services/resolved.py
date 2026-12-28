@@ -5,9 +5,7 @@ Reads `/etc/systemd/resolved.conf`, `/etc/systemd/resolved.conf.d/*.conf`, and
 Normalizes list and boolean options while preserving systemd tri-state strings.
 """
 
-import configparser
-import logging
-import os
+import posixpath
 from typing import Any
 
 from nix_scribe.lib.context import SystemContext
@@ -15,8 +13,6 @@ from nix_scribe.lib.parsers.ini import parse_bool, parse_ini
 from nix_scribe.lib.parsers.parser import ConfigReader
 from nix_scribe.lib.registry import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.services.resolved import Resolved
-
-logger = logging.getLogger(__name__)
 
 resolved = Scanner("services.resolved", phase=ScannerPhase.NORMAL)
 
@@ -66,11 +62,7 @@ def _normalize_section(
 
 def _scan_resolve_settings(context: SystemContext) -> dict[str, Any]:
     reader = ConfigReader(context, parse_ini, suffix=".conf", normalize=True)
-    try:
-        config = reader.read_merge_configs_from_paths_list(RESOLVED_PATHS)
-    except configparser.Error as e:
-        logger.warning("Failed to parse resolved configuration: %s", e)
-        return {}
+    config = reader.read_merge_configs_from_paths_list(RESOLVED_PATHS)
 
     raw_resolve = config.get("Resolve")
     if not isinstance(raw_resolve, dict) or not raw_resolve:
@@ -86,26 +78,13 @@ def _scan_dns_delegates(context: SystemContext) -> dict[str, dict[str, Any]]:
     reader = ConfigReader(context, parse_ini, normalize=True)
     delegates: dict[str, dict[str, Any]] = {}
 
-    for filename in context.list_directory(DNS_DELEGATE_DIR):
-        if not filename.endswith(DNS_DELEGATE_SUFFIX):
-            continue
+    for file_path in context.list_files(DNS_DELEGATE_DIR, suffix=DNS_DELEGATE_SUFFIX):
+        filename = posixpath.basename(file_path)
         name = filename.removesuffix(DNS_DELEGATE_SUFFIX)
         if not name:
             continue
 
-        file_path = os.path.join(DNS_DELEGATE_DIR, filename)
-        if context.is_masked(file_path):
-            continue
-        if not context.path_exists(file_path):
-            continue
-        if context.is_dir(file_path):
-            continue
-
-        try:
-            config = reader.read_config(file_path)
-        except configparser.Error as e:
-            logger.warning("Failed to parse dns-delegate file %s: %s", file_path, e)
-            continue
+        config = reader.read_config(file_path)
 
         raw_delegate = config.get("Delegate")
         if not isinstance(raw_delegate, dict) or not raw_delegate:

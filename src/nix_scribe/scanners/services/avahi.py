@@ -6,7 +6,7 @@ Coerces booleans, CSV lists, and integers to match NixOS `services.avahi.setting
 """
 
 import logging
-import os
+import posixpath
 from typing import Any
 
 from nix_scribe.lib.asset import Asset
@@ -200,17 +200,9 @@ def _scan_service_files(context: SystemContext) -> dict[str, Asset]:
         return {}
 
     service_files: dict[str, Asset] = {}
-    for filename in context.list_directory(AVAHI_SERVICES_DIR):
-        if not filename.endswith(".service"):
-            continue
-        name = filename[: -len(".service")]
+    for file_path in context.list_files(AVAHI_SERVICES_DIR, suffix=".service"):
+        name = posixpath.basename(file_path).removesuffix(".service")
         if not name:
-            continue
-
-        file_path = os.path.join(AVAHI_SERVICES_DIR, filename)
-        if not context.path_exists(file_path):
-            continue
-        if os.path.isdir(context.resolve_path(file_path)):
             continue
 
         content = context.read_file(file_path)

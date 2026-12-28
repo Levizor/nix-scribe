@@ -5,16 +5,12 @@ Arch/Fedora `/etc/locale.conf` and `/etc/locale.gen`. Normalizes UTF-8 spellings
 omits locales that NixOS compiles automatically.
 """
 
-import logging
-
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.kv import parse_kv
 from nix_scribe.lib.parsers.locale import parse_locale_gen
 from nix_scribe.lib.parsers.parser import ConfigReader
 from nix_scribe.lib.registry import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.i18n.i18n import I18n
-
-logger = logging.getLogger(__name__)
 
 i18n = Scanner("i18n", phase=ScannerPhase.NORMAL)
 
@@ -55,16 +51,13 @@ def _read_locale_gen_entries(context: SystemContext) -> list[tuple[str, str]]:
     for path in LOCALE_GEN_PATHS:
         if not context.path_exists(path):
             continue
-        try:
-            if context.is_dir(path):
-                for content in context.read_directory_files(path):
-                    entries.extend(parse_locale_gen(content))
-            else:
-                content = context.read_file(path)
-                if content is not None:
-                    entries.extend(parse_locale_gen(content))
-        except (OSError, UnicodeDecodeError) as e:
-            logger.warning("Failed to read %s: %s", path, e)
+        if context.is_dir(path):
+            for content in context.read_directory_files(path):
+                entries.extend(parse_locale_gen(content))
+        else:
+            content = context.read_file(path)
+            if content is not None:
+                entries.extend(parse_locale_gen(content))
     return entries
 
 

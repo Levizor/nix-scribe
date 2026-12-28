@@ -458,8 +458,14 @@ class SystemContext:
             return [os.path.join(path, entry) for entry in entries]
         return entries
 
-    def list_files(self, directory: str, *, suffix: str | None = None) -> list[str]:
-        """Lists sorted guest paths of non-masked regular files in directory."""
+    def list_files(
+        self,
+        directory: str,
+        *,
+        suffix: str | None = None,
+        full_paths: bool = True,
+    ) -> list[str]:
+        """Lists sorted non-masked regular files in directory as full paths or basenames."""
         files: list[str] = []
         for entry in self.list_directory(directory):
             if suffix is not None and not entry.endswith(suffix):
@@ -467,7 +473,7 @@ class SystemContext:
             path = posixpath.join(directory, entry)
             if self.is_masked(path) or not self.is_file(path):
                 continue
-            files.append(path)
+            files.append(path if full_paths else entry)
         return files
 
     def read_directory_files(self, path: str) -> list[str]:

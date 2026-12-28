@@ -6,8 +6,6 @@ Reads `/etc/vconsole.conf` (Arch/Fedora), Debian/Ubuntu `/etc/default/keyboard` 
 Emits `console.packages` and package claims when `console.font` needs a non-`kbd` font package.
 """
 
-import logging
-
 from nix_scribe.export.expr import nix_raw, nix_with_expr
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.kv import parse_kv
@@ -15,8 +13,6 @@ from nix_scribe.lib.parsers.mkinitcpio import parse_mkinitcpio
 from nix_scribe.lib.parsers.parser import ConfigReader
 from nix_scribe.lib.registry import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.console.console import Console
-
-logger = logging.getLogger(__name__)
 
 console = Scanner("console", phase=ScannerPhase.NORMAL)
 
@@ -171,15 +167,12 @@ def _detect_early_setup(context: SystemContext) -> bool:
     for path in MKINITCPIO_PATHS:
         if not context.path_exists(path):
             continue
-        try:
-            if context.is_dir(path):
-                contents.extend(context.read_directory_files(path))
-            else:
-                content = context.read_file(path)
-                if content is not None:
-                    contents.append(content)
-        except (OSError, UnicodeDecodeError) as e:
-            logger.warning("Failed to read %s: %s", path, e)
+        if context.is_dir(path):
+            contents.extend(context.read_directory_files(path))
+        else:
+            content = context.read_file(path)
+            if content is not None:
+                contents.append(content)
 
     if contents:
         hooks = parse_mkinitcpio("\n".join(contents)).get("HOOKS", [])

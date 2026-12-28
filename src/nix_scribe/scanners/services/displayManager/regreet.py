@@ -6,7 +6,6 @@ Activates only when `greetd.service` is enabled and ReGreet is referenced in
 unconditionally in `services.displayManager.regreet.settings.GTK`.
 """
 
-import logging
 from typing import Any
 
 from nix_scribe.lib.context import SystemContext
@@ -22,8 +21,6 @@ from nix_scribe.modules.nixos.services.displayManager.regreet import (
     Regreet,
     RegreetFont,
 )
-
-logger = logging.getLogger(__name__)
 
 regreet = Scanner("services.displayManager.regreet", phase=ScannerPhase.NORMAL)
 

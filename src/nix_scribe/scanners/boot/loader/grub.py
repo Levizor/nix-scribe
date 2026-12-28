@@ -5,7 +5,6 @@ Detects an installed GRUB configuration from /boot/grub/grub.cfg (Debian/Ubuntu/
 or /efi/EFI, then maps /etc/default/grub settings, EFI mode, and ZFS support.
 """
 
-import logging
 from pathlib import Path
 from typing import Any
 
@@ -15,8 +14,6 @@ from nix_scribe.lib.parsers.kv import parse_kv
 from nix_scribe.lib.parsers.parser import ConfigReader
 from nix_scribe.lib.registry import Scanner
 from nix_scribe.modules.nixos.boot.loader.grub import Grub
-
-logger = logging.getLogger(__name__)
 
 grub = Scanner("boot.loader.grub")
 
@@ -104,11 +101,8 @@ def scan(context: SystemContext) -> Grub | None:
             mod.zfsSupport = True
 
     if has_default:
-        try:
-            reader = ConfigReader(context, parse_kv)
-            config = reader.read_config(GRUB_DEFAULT_PATH)
-            _analyze_config(config, mod, context)
-        except Exception as e:
-            logger.warning(f"Failed to parse GRUB config: {e}")
+        reader = ConfigReader(context, parse_kv)
+        config = reader.read_config(GRUB_DEFAULT_PATH)
+        _analyze_config(config, mod, context)
 
     return mod

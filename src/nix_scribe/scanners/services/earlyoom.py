@@ -39,6 +39,30 @@ def _parse_threshold_pair(raw: str) -> tuple[int, int | None] | None:
     return term, kill
 
 
+def _apply_value_flag(mod: Earlyoom, flag: str, val: str) -> bool:
+    """Apply a value-bearing earlyoom flag (-m/-s/-r); return False if invalid."""
+    if flag == "-r":
+        interval = parse_int(val)
+        if interval is None:
+            return False
+        mod.reportInterval = interval
+        return True
+
+    pair = _parse_threshold_pair(val)
+    if pair is None:
+        return False
+    term, kill = pair
+    if flag == "-m":
+        mod.freeMemThreshold = term
+        if kill is not None:
+            mod.freeMemKillThreshold = kill
+    else:
+        mod.freeSwapThreshold = term
+        if kill is not None:
+            mod.freeSwapKillThreshold = kill
+    return True
+
+
 def _apply_earlyoom_args(mod: Earlyoom, raw_args: str) -> None:
     try:
         tokens = shlex.split(raw_args)
@@ -60,51 +84,14 @@ def _apply_earlyoom_args(mod: Earlyoom, raw_args: str) -> None:
                 i += 1
                 continue
             val = tokens[i + 1]
-            if tok == "-r":
-                interval = parse_int(val)
-                if interval is not None:
-                    mod.reportInterval = interval
-                else:
-                    extra_args.extend([tok, val])
-            else:
-                pair = _parse_threshold_pair(val)
-                if pair is not None:
-                    term, kill = pair
-                    if tok == "-m":
-                        mod.freeMemThreshold = term
-                        if kill is not None:
-                            mod.freeMemKillThreshold = kill
-                    else:
-                        mod.freeSwapThreshold = term
-                        if kill is not None:
-                            mod.freeSwapKillThreshold = kill
-                else:
-                    extra_args.extend([tok, val])
+            if not _apply_value_flag(mod, tok, val):
+                extra_args.extend([tok, val])
             i += 2
             continue
 
         if tok.startswith(("-m", "-s", "-r")) and len(tok) > 2:
-            flag, val = tok[:2], tok[2:]
-            if flag == "-r":
-                interval = parse_int(val)
-                if interval is not None:
-                    mod.reportInterval = interval
-                else:
-                    extra_args.append(tok)
-            else:
-                pair = _parse_threshold_pair(val)
-                if pair is not None:
-                    term, kill = pair
-                    if flag == "-m":
-                        mod.freeMemThreshold = term
-                        if kill is not None:
-                            mod.freeMemKillThreshold = kill
-                    else:
-                        mod.freeSwapThreshold = term
-                        if kill is not None:
-                            mod.freeSwapKillThreshold = kill
-                else:
-                    extra_args.append(tok)
+            if not _apply_value_flag(mod, tok[:2], tok[2:]):
+                extra_args.append(tok)
             i += 1
             continue
 

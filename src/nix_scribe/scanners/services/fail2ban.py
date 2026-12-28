@@ -118,19 +118,16 @@ def _read_merged_jail_sections(
 
 def _apply_bantime_increment(mod: Fail2ban, defaults: dict[str, str]) -> None:
     inc = Fail2banBantimeIncrement()
-    has_any = False
 
     if "bantime.increment" in defaults:
         enabled = parse_bool(defaults["bantime.increment"])
         if enabled is not None:
             inc.enable = enabled
-            has_any = True
 
     if "bantime.overalljails" in defaults:
         overall = parse_bool(defaults["bantime.overalljails"])
         if overall is not None:
             inc.overalljails = overall
-            has_any = True
 
     formula = defaults.get("bantime.formula", "").strip()
     multipliers = defaults.get("bantime.multipliers", "").strip()
@@ -152,9 +149,8 @@ def _apply_bantime_increment(mod: Fail2ban, defaults: dict[str, str]) -> None:
     for attr, value in str_fields.items():
         if value:
             setattr(inc, attr, _reindent_multiline(value))
-            has_any = True
 
-    if has_any:
+    if inc.configured_fields():
         mod.bantime_increment = inc
 
 

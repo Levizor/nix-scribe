@@ -12,9 +12,8 @@ from typing import Any
 
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.networking import parse_host_port
-from nix_scribe.lib.parsers.parser import ConfigReader, collect_shadowed_files
+from nix_scribe.lib.parsers.parser import ConfigReader
 from nix_scribe.lib.parsers.plist import parse_plist_dict
-from nix_scribe.lib.parsers.systemd import SystemdUnit, parse_systemd_unit_files
 from nix_scribe.lib.registry import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.networking.firewall import PortClaim
 from nix_scribe.modules.nixos.services.cloudflare_warp import CloudflareWarp
@@ -24,36 +23,6 @@ cloudflare_warp = Scanner("services.cloudflare-warp", phase=ScannerPhase.NORMAL)
 UNIT_NAME = "warp-svc.service"
 DEFAULT_ROOT_DIR = "/var/lib/cloudflare-warp"
 DEFAULT_UDP_PORT = 2408
-
-UNIT_BASE_FILES = [
-    "/etc/systemd/system/warp-svc.service",
-    "/run/systemd/system/warp-svc.service",
-    "/usr/lib/systemd/system/warp-svc.service",
-    "/lib/systemd/system/warp-svc.service",
-]
-
-UNIT_DROPIN_DIRS = [
-    "/etc/systemd/system/warp-svc.service.d",
-    "/run/systemd/system/warp-svc.service.d",
-    "/usr/lib/systemd/system/warp-svc.service.d",
-    "/lib/systemd/system/warp-svc.service.d",
-]
-
-
-def _read_systemd_unit(context: SystemContext) -> SystemdUnit:
-    paths: list[str] = []
-    for base_path in UNIT_BASE_FILES:
-        if not (context.is_symlink(base_path) or context.path_exists(base_path)):
-            continue
-        if not context.is_masked(base_path) and context.is_file(base_path):
-            paths.append(base_path)
-        break
-
-    paths.extend(collect_shadowed_files(context, UNIT_DROPIN_DIRS, suffix=".conf"))
-    contents = [
-        content for path in paths if (content := context.read_file(path)) is not None
-    ]
-    return parse_systemd_unit_files(contents)
 
 
 def _extract_override_endpoint(mdm_data: dict[str, Any]) -> str | None:
@@ -78,8 +47,8 @@ def scan(context: SystemContext) -> CloudflareWarp | None:
 
     mod = CloudflareWarp(enable=True)
 
-    unit = _read_systemd_unit(context)
-    working_dir = unit.get("Service", "WorkingDirectory")
+    unit = context.systemctl.read_unit(UNIT_NAME)
+    working_dir = unit.get("Service", "WorkingDirectory") if unit is not None else None
     if working_dir:
         cleaned_dir = working_dir.lstrip("-").strip()
         if cleaned_dir:

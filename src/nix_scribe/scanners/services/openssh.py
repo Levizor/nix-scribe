@@ -1,4 +1,3 @@
-import logging
 from typing import Any
 
 from nix_scribe.lib.context import SystemContext
@@ -7,8 +6,6 @@ from nix_scribe.lib.parsers.parser import ConfigReader
 from nix_scribe.lib.registry import Scanner
 from nix_scribe.modules.nixos.networking.firewall import PortClaim
 from nix_scribe.modules.nixos.services.openssh import OpenSSH
-
-logger = logging.getLogger(__name__)
 
 openssh = Scanner("services.openssh")
 
@@ -59,12 +56,8 @@ def scan(context: SystemContext) -> OpenSSH | None:
 
     mod = OpenSSH(enable=True, ports=[])
 
-    raw_config: dict[str, Any] = {}
-    try:
-        reader = ConfigReader(context, parse_openssh_config)
-        raw_config = reader.read_merge_configs_from_paths_list(SSHD_CONFIG_PATHS)
-    except Exception as e:
-        logger.warning(f"Failed to read sshd configuration: {e}")
+    reader = ConfigReader(context, parse_openssh_config)
+    raw_config = reader.read_merge_configs_from_paths_list(SSHD_CONFIG_PATHS)
 
     if "Port" in raw_config:
         ports_raw = raw_config["Port"]
