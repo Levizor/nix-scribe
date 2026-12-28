@@ -6,11 +6,10 @@ import lzma
 from pathlib import Path
 
 import pytest
-
-from nix_scribe.tools.probe.analyzer import analyze_archive
-from nix_scribe.tools.probe.cli import format_probe_text
-from nix_scribe.tools.probe.models import ArchiveContents, ProbeReport
-from nix_scribe.tools.probe.providers import (
+from nix_scribe_tools.probe.analyzer import analyze_archive
+from nix_scribe_tools.probe.cli import format_probe_text
+from nix_scribe_tools.probe.models import ArchiveContents, ProbeReport
+from nix_scribe_tools.probe.providers import (
     ArchProvider,
     AurProvider,
     DistroProvider,
@@ -19,12 +18,13 @@ from nix_scribe.tools.probe.providers import (
     ProviderRegistry,
     UbuntuProvider,
 )
-from nix_scribe.tools.probe.providers.aur import parse_aur_snapshot
-from nix_scribe.tools.probe.providers.fedora import (
+from nix_scribe_tools.probe.providers.aur import parse_aur_snapshot
+from nix_scribe_tools.probe.providers.fedora import (
     discover_latest_fedora_release,
     parse_fedora_repomd_primary_db,
 )
-from nix_scribe.tools.probe.providers.ubuntu import parse_debian_packages_index
+from nix_scribe_tools.probe.providers.ubuntu import parse_debian_packages_index
+
 from tests.tools.probe.helpers import (
     build_deb,
     build_fedora_primary_sqlite,

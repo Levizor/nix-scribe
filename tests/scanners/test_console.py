@@ -2,6 +2,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from nix_scribe_tools.eval import NixEvalResult
 
 from nix_scribe.export.expr import RawExpr, WithExpr
 from nix_scribe.lib.context import SystemContext
@@ -16,7 +17,6 @@ from nix_scribe.lib.packages.models import (
 from nix_scribe.nixscribe import NixScribe
 from nix_scribe.scanners.console.console import console
 from nix_scribe.scanners.environment.system_packages import system_packages
-from nix_scribe.tools.eval import NixEvalResult
 
 VCONSOLE_CONF = """\
 # /etc/vconsole.conf

@@ -2,13 +2,13 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from nix_scribe_tools.eval import NixEvalResult
 
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.emitter import emit_config
 from nix_scribe.lib.loader import ScannerLoader
 from nix_scribe.modules.nixos.programs.fish import Fish
 from nix_scribe.scanners.programs.fish import fish
-from nix_scribe.tools.eval import NixEvalResult
 
 MOCK_CONFD_ALIASES = """\
 # /etc/fish/conf.d/10-aliases.fish

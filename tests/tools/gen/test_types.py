@@ -1,8 +1,7 @@
 from __future__ import annotations
 
 import pytest
-
-from nix_scribe.tools.gen import MappedType, map_nix_type
+from nix_scribe_tools.gen import MappedType, map_nix_type
 
 
 @pytest.mark.parametrize(

@@ -2,12 +2,12 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from nix_scribe_tools.eval import NixEvalResult
 
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.emitter import emit_config
 from nix_scribe.lib.loader import ScannerLoader
 from nix_scribe.scanners.virtualisation.libvirtd import libvirtd
-from nix_scribe.tools.eval import NixEvalResult
 
 
 def _enable_unit(root: Path, unit: str, target: str = "multi-user.target") -> None:

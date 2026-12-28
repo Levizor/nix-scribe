@@ -2,6 +2,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from nix_scribe_tools.eval import NixEvalResult
 
 from nix_scribe.export import SystemConfiguration
 from nix_scribe.lib.context import SystemContext
@@ -9,7 +10,6 @@ from nix_scribe.lib.emitter import emit_config
 from nix_scribe.lib.loader import ScannerLoader
 from nix_scribe.scanners.services.flatpak import flatpak
 from nix_scribe.scanners.xdg.portal import portal
-from nix_scribe.tools.eval import NixEvalResult
 
 
 def test_flatpak_scanner_is_discovered() -> None:

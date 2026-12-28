@@ -4,6 +4,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from nix_scribe_tools.eval import verify_file_tree
 from typer.testing import CliRunner
 
 from nix_scribe.cli.main import app
@@ -17,7 +18,6 @@ from nix_scribe.export import (
     get_exporter,
 )
 from nix_scribe.lib.asset import Asset
-from nix_scribe.tools.eval import verify_file_tree
 
 GENERIC_SYSTEM_ROOT = Path(__file__).parent.parent / "systems" / "generic"
 

@@ -2,6 +2,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from nix_scribe_tools.eval import NixEvalResult
 
 from nix_scribe.export import SystemConfiguration
 from nix_scribe.lib.context import SystemContext
@@ -9,7 +10,6 @@ from nix_scribe.lib.emitter import emit_config
 from nix_scribe.lib.loader import ScannerLoader
 from nix_scribe.scanners.services.xserver.displayManager.lightdm import lightdm
 from nix_scribe.scanners.services.xserver.xserver import xserver
-from nix_scribe.tools.eval import NixEvalResult
 
 
 def _enable_lightdm(root: Path, *, via_alias: bool = True) -> None:

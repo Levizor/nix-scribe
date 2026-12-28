@@ -1,14 +1,15 @@
 from dataclasses import dataclass
 from typing import Any
 
-from nix_scribe.lib.claims import Claim, PackageClaim
-from nix_scribe.lib.introspection import discover_contracts, inspect_contract
-from nix_scribe.lib.nix_module import NixModule, option
-from nix_scribe.lib.nixpkgs_data import (
+from nix_scribe_tools.introspection import discover_contracts, inspect_contract
+from nix_scribe_tools.nixpkgs_data import (
     NixpkgsOptionsIndex,
     NixpkgsPackagesIndex,
     normalize_nix_package_set,
 )
+
+from nix_scribe.lib.claims import Claim, PackageClaim
+from nix_scribe.lib.nix_module import NixModule, option
 
 
 def test_inspect_contract_flat_and_nested() -> None:

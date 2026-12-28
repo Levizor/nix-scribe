@@ -2,11 +2,11 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from nix_scribe_tools.eval import NixEvalResult
 
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.modules.nixos.boot.loader.grub import Grub
 from nix_scribe.scanners.boot.loader.grub import grub
-from nix_scribe.tools.eval import NixEvalResult
 
 MOCK_GRUB_DEFAULT = """
 GRUB_TIMEOUT=10

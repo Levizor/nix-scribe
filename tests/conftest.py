@@ -5,11 +5,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-
-from nix_scribe.export.file_tree import FileTree
-from nix_scribe.export.ir import OptionPath, SystemConfiguration
-from nix_scribe.lib.nix_module import NixModule
-from nix_scribe.tools.eval import (
+from nix_scribe_tools.eval import (
     NixEvalResult,
     resolve_nixpkgs_path,
     verify_file_tree,
@@ -17,6 +13,10 @@ from nix_scribe.tools.eval import (
     verify_nix_module,
     verify_system_configuration,
 )
+
+from nix_scribe.export.file_tree import FileTree
+from nix_scribe.export.ir import OptionPath, SystemConfiguration
+from nix_scribe.lib.nix_module import NixModule
 
 
 @pytest.fixture(scope="session")

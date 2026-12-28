@@ -2,11 +2,11 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from nix_scribe_tools.eval import NixEvalResult
 
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.emitter import emit_config
 from nix_scribe.scanners.networking.wireguard import wireguard
-from nix_scribe.tools.eval import NixEvalResult
 
 FAKE_PRIVATE_KEY = "cHJpdmF0ZS1rZXktc2VjcmV0LTAxMjM0NTY3ODkwMTI="
 FAKE_PSK = "rVXs/Ni9tu3oDBLS4hOyAUAa1qTWVA3loR8eL20os3I="

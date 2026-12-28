@@ -2,6 +2,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from nix_scribe_tools.eval import NixEvalResult
 
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.emitter import emit_config
@@ -20,7 +21,6 @@ from nix_scribe.scanners.services.xserver.windowManager.i3 import i3
 from nix_scribe.scanners.services.xserver.windowManager.openbox import openbox
 from nix_scribe.scanners.services.xserver.windowManager.qtile import qtile
 from nix_scribe.scanners.services.xserver.windowManager.xmonad import xmonad
-from nix_scribe.tools.eval import NixEvalResult
 
 WM_CASES: list[tuple[str, Scanner, type[NixModule], str, str, set[str]]] = [
     (

@@ -2,11 +2,11 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from nix_scribe_tools.eval import NixEvalResult
 
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.emitter import emit_config
 from nix_scribe.scanners.services.upower import upower
-from nix_scribe.tools.eval import NixEvalResult
 
 STOCK_FEDORA_UPOWER_CONF = """\
 # Only the system vendor should modify this file, ordinary users

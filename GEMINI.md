@@ -81,7 +81,7 @@ This document defines the core patterns and standards for `nix-scribe`. Adhere t
 - `src/nix_scribe/lib/parsers/`: Dedicated parser implementations.
 - `src/nix_scribe/lib/packages/`: Package managers (`managers/`), models, and resolvers.
 - `src/nix_scribe/cli/`: CLI entrypoint (`main.py`), arguments (`arguments.py`), UI (`ui.py`), and logging (`logger.py`).
-- `src/nix_scribe/tools/`: Dev-only authoring & verification tools (`gen/`, `probe/`, `eval/`), exposed in `nix/shell.nix` only.
+- `tools/src/nix_scribe_tools/`: Dev-only workspace member (`gen/`, `probe/`, `eval/`, `nixpkgs_data.py`, `introspection.py`, `nix_literal.py`), exposed in `nix/shell.nix` only.
 - `tests/scanners/`: Unit tests for individual scanners using `tmp_path`.
 - `tests/export/`: Tests for IR, folder, renderer, and exporters.
 - `tests/tools/`: Offline unit tests for dev tools.

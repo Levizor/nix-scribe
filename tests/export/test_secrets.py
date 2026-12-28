@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from nix_scribe_tools.eval import NixEvalResult
 from rich.console import Console
 from typer.testing import CliRunner
 
@@ -39,7 +40,6 @@ from nix_scribe.lib.registry import Scanner
 from nix_scribe.nixscribe import NixScribe
 from nix_scribe.scanners.users.groups import groups as groups_module
 from nix_scribe.scanners.users.users import SHADOW_HASH_WARNING, users_module
-from nix_scribe.tools.eval import NixEvalResult
 
 FAKE_HASH = "$6$saltsalt$supersecrethashvalue123456"
 

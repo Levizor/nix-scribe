@@ -9,24 +9,24 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-
-from nix_scribe.tools.probe import compression
-from nix_scribe.tools.probe.analyzer import analyze_archive, extract_systemd_aliases
-from nix_scribe.tools.probe.archives import (
+from nix_scribe_tools.probe import compression
+from nix_scribe_tools.probe.analyzer import analyze_archive, extract_systemd_aliases
+from nix_scribe_tools.probe.archives import (
     RPM_LEAD_MAGIC,
     normalize_archive_path,
     parse_arch_archive,
     parse_deb_archive,
     parse_rpm_archive,
 )
-from nix_scribe.tools.probe.cli import format_probe_text
-from nix_scribe.tools.probe.compression import (
+from nix_scribe_tools.probe.cli import format_probe_text
+from nix_scribe_tools.probe.compression import (
     compression_from_name,
     decompress_payload,
     decompress_zstd,
     detect_compression_from_magic,
 )
-from nix_scribe.tools.probe.models import ArchiveContents, ProbeReport
+from nix_scribe_tools.probe.models import ArchiveContents, ProbeReport
+
 from tests.tools.probe.helpers import build_ar, build_arch_pkg, build_deb, build_rpm
 
 

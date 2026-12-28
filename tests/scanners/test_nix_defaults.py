@@ -1,6 +1,7 @@
 from collections.abc import Callable
 
 import pytest
+from nix_scribe_tools.eval.verifier import NixEvalResult
 
 from nix_scribe.export.classic import ClassicExporter
 from nix_scribe.export.exporter import ExportOptions, ModularizationLevel
@@ -11,7 +12,6 @@ from nix_scribe.export.renderer import NixRenderer
 from nix_scribe.lib.emitter import emit_config
 from nix_scribe.lib.nix_module import NixModule, option
 from nix_scribe.scanners.nix.defaults import LATEST_STATE_VERSION, defaults
-from nix_scribe.tools.eval.verifier import NixEvalResult
 
 
 def test_nix_defaults_scanner_is_opt_out() -> None:
