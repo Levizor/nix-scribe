@@ -26,7 +26,7 @@ def scan(context: SystemContext) -> AutoCpufreq | None:
     if not context.path_exists(AUTO_CPUFREQ_CONFIG_PATH):
         return mod
 
-    reader = ConfigReader(context, parse_ini)
+    reader = ConfigReader(context, parse_ini, normalize=True)
     parsed = reader.read_config(AUTO_CPUFREQ_CONFIG_PATH)
     settings = {section: values for section, values in parsed.items() if values}
     if settings:

@@ -150,7 +150,7 @@ def test_nix_module_omitted_option_omits_claims_and_arguments():
     mod_false = FeatureModule(enable=True, extra_tool=False)
     active_names = [f.name for f, _ in mod_false.configured_fields()]
     assert "extra_tool" in active_names
-    assert mod_false.resolve_claims() == {"extra-tool"}
+    assert mod_false.resolve_claims() == set()
 
 
 def test_nix_module_assets_and_arguments():

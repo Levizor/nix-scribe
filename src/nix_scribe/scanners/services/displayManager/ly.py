@@ -60,7 +60,7 @@ def scan(context: SystemContext) -> Ly | None:
     mod = Ly(enable=True)
 
     # Ly's config.ini is sectionless `key = value`, so parse_kv is used over parse_ini.
-    reader = ConfigReader(context, parse_kv)
+    reader = ConfigReader(context, parse_kv, normalize=True)
     raw_config = reader.read_merge_configs_from_paths_list(LY_CONFIG_PATHS)
 
     settings = {

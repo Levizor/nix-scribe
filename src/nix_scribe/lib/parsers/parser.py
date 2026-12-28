@@ -1,4 +1,5 @@
 import logging
+import math
 import os
 import posixpath
 from collections.abc import Callable
@@ -47,7 +48,9 @@ def normalize_value(value: Any) -> bool | int | float | str | None:
         pass
 
     try:
-        return float(value)
+        parsed_float = float(value)
+        if math.isfinite(parsed_float):
+            return parsed_float
     except ValueError:
         pass
 
@@ -89,7 +92,7 @@ class ConfigReader:
         system_context: SystemContext,
         parse_function: Callable[[str], dict[str, Any]],
         *,
-        normalize: bool = True,
+        normalize: bool = False,
         suffix: str | None = None,
     ):
         self.context = system_context
@@ -117,7 +120,7 @@ class ConfigReader:
         filtered by ``suffix`` when set, and subdirectories, broken symlinks, or
         unreadable/non-UTF-8/unparseable files are skipped with a warning.
         Unparseable single files are also skipped with a warning and return ``{}``.
-        Results are passed through ``normalize_config`` unless ``normalize=False``.
+        Results are returned raw unless ``normalize=True``.
         """
         try:
             rpath = self.context.resolve_path(path)

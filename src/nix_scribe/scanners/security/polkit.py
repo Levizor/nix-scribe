@@ -41,7 +41,7 @@ IGNORED_RULE_FILES = frozenset({"49-polkit-pkla-compat.rules"})
 
 
 def _scan_settings(context: SystemContext) -> dict[str, Any]:
-    reader = ConfigReader(context, parse_ini)
+    reader = ConfigReader(context, parse_ini, normalize=True)
     raw = reader.read_merge_configs_from_paths_list(POLKITD_CONF_PATHS)
 
     if not raw:

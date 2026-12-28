@@ -56,7 +56,7 @@ def scan(context: SystemContext) -> NetworkManager | None:
 
     mod = NetworkManager(enable=True)
 
-    reader = ConfigReader(context, parse_ini)
+    reader = ConfigReader(context, parse_ini, normalize=True)
     raw_config = reader.read_merge_configs_from_paths_list(NETWORKMANAGER_CONFIG_PATHS)
     settings = {sec: dict(opts) for sec, opts in raw_config.items()}
 

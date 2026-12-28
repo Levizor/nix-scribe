@@ -63,3 +63,13 @@ def test_systemd_boot_ignores_generic_fallback_efi_and_seed(tmp_path):
     (loader_dir / "random-seed").touch()
 
     assert systemd_boot.scan(SystemContext(tmp_path)) is None
+
+
+def test_systemd_boot_preserves_numeric_console_mode_as_string(tmp_path):
+    loader_dir = tmp_path / "boot/loader"
+    loader_dir.mkdir(parents=True)
+    (loader_dir / "loader.conf").write_text("console-mode 0\n", encoding="utf-8")
+
+    mod = systemd_boot.scan(SystemContext(tmp_path))
+    assert isinstance(mod, SystemdBoot)
+    assert mod.consoleMode == "0"

@@ -48,3 +48,14 @@ def test_file_tree_rejects_invalid_paths(bad_path: str):
     tree = FileTree()
     with pytest.raises(ValueError):
         tree.add(bad_path, "nope")
+
+
+def test_file_tree_add_asset_collision_behavior():
+    tree = FileTree()
+    first = Asset("demo.conf", "a = 1\n")
+    same = Asset("demo.conf", "a = 1\n")
+    different = Asset("demo.conf", "a = 2\n")
+
+    assert tree.add_asset(first) == tree.add_asset(same)
+    with pytest.raises(ValueError, match="collides"):
+        tree.add_asset(different)

@@ -119,3 +119,8 @@ def test_parse_openssh_blocks_preserves_sections_and_raw_values():
             ),
         ),
     ]
+
+
+def test_parse_openssh_preserves_single_quote_char():
+    parsed = parse_openssh_config('Banner "\n')
+    assert parsed["Banner"] == '"'

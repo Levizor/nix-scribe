@@ -350,3 +350,39 @@ def test_cli_invalid_mod_level_no_traceback():
     result = CliRunner().invoke(app, ["-m", "9", "--no-log-file"])
     assert result.exit_code == 2
     assert "Traceback" not in result.output
+
+
+def test_core_console_filters_scanner_and_module_records():
+    setup_logging(verbosity=1, mod_verbosity=0)
+    core_handler = logging.getLogger("nix_scribe").handlers[0]
+
+    core_rec = logging.LogRecord("nix_scribe.core", logging.INFO, "", 0, "ok", (), None)
+    scanner_rec = logging.LogRecord(
+        "nix_scribe.scanners.programs.git", logging.INFO, "", 0, "skip", (), None
+    )
+    module_rec = logging.LogRecord(
+        "nix_scribe.modules.nixos.programs.git", logging.INFO, "", 0, "skip", (), None
+    )
+
+    assert bool(core_handler.filter(core_rec)) is True
+    assert bool(core_handler.filter(scanner_rec)) is False
+    assert bool(core_handler.filter(module_rec)) is False
+
+
+def test_args_check_honors_self_confirm_over_global(tmp_path: Path):
+    from nix_scribe.cli import arguments
+
+    out_dir = tmp_path / "output"
+    out_dir.mkdir(parents=True)
+    (out_dir / "configuration.nix").write_text("# preexisting", encoding="utf-8")
+
+    saved = arguments.args.confirm
+    arguments.args.confirm = False
+    try:
+        with patch(
+            "nix_scribe.cli.arguments.confirm",
+            side_effect=AssertionError("must not prompt when self.confirm is True"),
+        ):
+            CLIArguments(output_path=out_dir, confirm=True).check()
+    finally:
+        arguments.args.confirm = saved

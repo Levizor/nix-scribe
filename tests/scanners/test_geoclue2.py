@@ -160,6 +160,17 @@ def test_geoclue2_discovered_by_loader() -> None:
     assert "services.geoclue2" in scanners
 
 
+def test_geoclue2_preserves_single_numeric_app_user(tmp_path: Path) -> None:
+    _install_unit(tmp_path)
+    _write_config(
+        tmp_path, "[com.example.app]\nallowed=true\nsystem=false\nusers=1000\n"
+    )
+
+    mod = geoclue2.scan(SystemContext(tmp_path))
+    assert mod is not None
+    assert mod.appConfig["com.example.app"].users == ["1000"]
+
+
 @pytest.mark.nix_eval
 def test_geoclue2_evaluates_against_nixos(
     tmp_path: Path,

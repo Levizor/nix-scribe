@@ -201,6 +201,8 @@ def _is_hidden_comment_only_attrset(node: AttrSetNode) -> bool:
         if isinstance(item, (CommentNode, EmptyLineNode)):
             continue
         if isinstance(item, BindingNode):
+            if item.commented:
+                continue
             inner, _, _ = _unwrap_annotations(item.value)
             if isinstance(inner, AttrSetNode) and _is_hidden_comment_only_attrset(
                 inner

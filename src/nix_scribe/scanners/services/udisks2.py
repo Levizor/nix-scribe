@@ -101,7 +101,7 @@ def _scan_settings(context: SystemContext) -> dict[str, Any]:
     if not context.path_exists(UDISKS2_CONFIG_DIR):
         return {}
 
-    reader = ConfigReader(context, _parse_gkeyfile)
+    reader = ConfigReader(context, _parse_gkeyfile, normalize=True)
     settings: dict[str, Any] = {}
 
     for filename in context.list_directory(UDISKS2_CONFIG_DIR):

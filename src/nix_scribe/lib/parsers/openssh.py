@@ -83,8 +83,9 @@ CANONICAL_KEYS = {
 
 def _parse_value(directive_lower: str, raw_val: str) -> Any:
     val = raw_val.strip()
-    if (val.startswith('"') and val.endswith('"')) or (
-        val.startswith("'") and val.endswith("'")
+    if len(val) >= 2 and (
+        (val.startswith('"') and val.endswith('"'))
+        or (val.startswith("'") and val.endswith("'"))
     ):
         val = val[1:-1].strip()
 

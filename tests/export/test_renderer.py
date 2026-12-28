@@ -696,3 +696,18 @@ def test_lambda_and_raw_expr_constructs_parse_with_nix_instantiate():
         check=False,
     )
     assert proc.returncode == 0, f"Invalid Nix:\n{module}\n{proc.stderr}"
+
+
+def test_no_comment_omits_attrset_with_only_commented_bindings():
+    from nix_scribe.export import ExportOptions
+
+    renderer = NixRenderer(ExportOptions(include_comments=False))
+    rendered = renderer.render_module(
+        [
+            BindingNode(
+                ("nixpkgs", "config"),
+                AttrSetNode((BindingNode(("allowUnfree",), True, commented=True),)),
+            )
+        ]
+    )
+    assert rendered.strip() == "{}"

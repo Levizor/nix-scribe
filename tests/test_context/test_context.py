@@ -389,7 +389,7 @@ def test_config_reader_follows_symlinked_directory_inside_root(tmp_path):
     (etc / "app.d").symlink_to("/usr/share/app.d")
 
     ctx = SystemContext(tmp_path)
-    reader = ConfigReader(ctx, parse_kv)
+    reader = ConfigReader(ctx, parse_kv, normalize=True)
     assert reader.read_config("/etc/app.d") == {"PORT": 8080}
 
 

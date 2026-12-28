@@ -295,7 +295,7 @@ class NixModule:
 
         for f, val in self.configured_fields():
             meta = get_option_metadata(f)
-            if meta.claims:
+            if meta.claims and val is not False:
                 active_claims.update(meta.claims)
 
             for sub in _collect_submodules(val):

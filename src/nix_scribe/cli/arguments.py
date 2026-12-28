@@ -69,7 +69,7 @@ class CLIArguments:
             and output.is_dir()
             and any(item for item in output.iterdir() if not item.name.startswith("."))
         ):
-            if not confirm(
+            if not self.confirm and not confirm(
                 f"[bold yellow]Directory exists at specified output path '{output}' and contains files.[/]\nContinue?"
             ):
                 raise typer.Exit(code=1)

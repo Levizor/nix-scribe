@@ -49,8 +49,9 @@ def parse_mkinitcpio(content: str) -> dict[str, list[str]]:
             body = body.split(")", 1)[0]
             tokens = _split_tokens(body)
         else:
-            if (rhs.startswith('"') and rhs.endswith('"')) or (
-                rhs.startswith("'") and rhs.endswith("'")
+            if len(rhs) >= 2 and (
+                (rhs.startswith('"') and rhs.endswith('"'))
+                or (rhs.startswith("'") and rhs.endswith("'"))
             ):
                 rhs = rhs[1:-1]
             tokens = _split_tokens(rhs)

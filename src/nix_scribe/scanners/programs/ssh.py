@@ -28,7 +28,6 @@ SSH_CONFIG_DROPIN_DIR = "/etc/ssh/ssh_config.d"
 KNOWN_CLIENT_DIRECTIVES = frozenset(
     {
         "forwardx11",
-        "forwardagent",
         "addkeystoagent",
     }
 )

@@ -112,6 +112,16 @@ def test_sane_scanner_airscan_binary_only(tmp_path: Path) -> None:
     assert mod.resolve_claims() == {"sane-backends", "sane-airscan"}
 
 
+def test_sane_scanner_preserves_numeric_net_conf_line(tmp_path: Path) -> None:
+    sane_dir = tmp_path / "etc" / "sane.d"
+    sane_dir.mkdir(parents=True)
+    (sane_dir / "net.conf").write_text("12345\nscanner.lan\n", encoding="utf-8")
+
+    mod = sane.scan(SystemContext(tmp_path))
+    assert mod is not None
+    assert mod.netConf == "12345\nscanner.lan"
+
+
 @pytest.mark.nix_eval
 def test_sane_evaluates_against_nixos(
     tmp_path: Path,

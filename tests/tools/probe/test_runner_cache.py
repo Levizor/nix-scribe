@@ -44,15 +44,20 @@ def test_get_probe_cache_dir_respects_env(
 def test_resolve_distro_packages_pkgmap_overrides_and_aur_fallback(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(probe_runner.pkgmap, "set_default_variant", lambda _v: None)
+    import pkgmap
+
+    original_variant = pkgmap.get_default_variant()
+    expected_db = pkgmap.get_database_path(variant="core")
 
     def fake_resolve(
         package: str,
         from_repo: str | None = None,
         to_repo: str | None = None,
+        db_path: Path | str | None = None,
         fallback: bool = False,
     ) -> Any:
         assert from_repo == "nixpkgs"
+        assert db_path == expected_db
         assert fallback is True
         if package == "auto-cpufreq" and to_repo == "aur":
             return SimpleNamespace(name="auto-cpufreq")
@@ -67,6 +72,7 @@ def test_resolve_distro_packages_pkgmap_overrides_and_aur_fallback(
         ["ubuntu", "fedora", "arch"],
         overrides={"ubuntu": "openssh-server"},
     )
+    assert pkgmap.get_default_variant() == original_variant
     assert resolved == {
         "ubuntu": ("openssh-server", "override", "ubuntu"),
         "fedora": (None, "unresolved", "fedora"),
@@ -82,13 +88,14 @@ def test_resolve_distro_packages_pkgmap_overrides_and_aur_fallback(
 def test_probe_package_parallel_caching_upgrades_and_corrupt_recovery(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(probe_runner.pkgmap, "set_default_variant", lambda _v: None)
     monkeypatch.setattr(
         probe_runner.pkgmap,
         "resolve",
-        lambda package, from_repo=None, to_repo=None, fallback=False: SimpleNamespace(
-            name=package
-        ),
+        lambda package,
+        from_repo=None,
+        to_repo=None,
+        db_path=None,
+        fallback=False: SimpleNamespace(name=package),
     )
 
     deb_bytes = build_deb(
@@ -310,8 +317,6 @@ def test_probe_package_parallel_caching_upgrades_and_corrupt_recovery(
 def test_arch_provider_falls_back_to_aur_on_missing_official_pkg(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(probe_runner.pkgmap, "set_default_variant", lambda _v: None)
-
     aur_tar = gzip.compress(
         build_tar(
             {
@@ -358,7 +363,6 @@ def test_arch_provider_falls_back_to_aur_on_missing_official_pkg(
 def test_deduplication_unresolved_distro_and_custom_provider(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(probe_runner.pkgmap, "set_default_variant", lambda _v: None)
     monkeypatch.setattr(probe_runner.pkgmap, "resolve", lambda *a, **kw: None)
 
     class DummyAlpineProvider(DistroProvider):
@@ -396,13 +400,14 @@ def test_deduplication_unresolved_distro_and_custom_provider(
 def test_failed_probe_is_not_cached(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(probe_runner.pkgmap, "set_default_variant", lambda _v: None)
     monkeypatch.setattr(
         probe_runner.pkgmap,
         "resolve",
-        lambda package, from_repo=None, to_repo=None, fallback=False: SimpleNamespace(
-            name=package
-        ),
+        lambda package,
+        from_repo=None,
+        to_repo=None,
+        db_path=None,
+        fallback=False: SimpleNamespace(name=package),
     )
 
     def failing_http(_url: str) -> bytes:
