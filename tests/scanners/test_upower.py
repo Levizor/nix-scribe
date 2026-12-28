@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 from nix_scribe_tools.eval import NixEvalResult
 
+from nix_scribe.export.defaults import DefaultsMode, filter_defaults
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.emitter import emit_config
 from nix_scribe.scanners.services.upower import upower
@@ -93,23 +94,25 @@ def test_upower_scanner_stock_defaults_omitted(tmp_path: Path) -> None:
 
     assert mod is not None
     assert mod.enable is True
-    assert mod.enableWattsUpPro is None
-    assert mod.noPollBatteries is None
-    assert mod.ignoreLid is None
-    assert mod.usePercentageForPolicy is None
-    assert mod.percentageLow is None
-    assert mod.percentageCritical is None
-    assert mod.percentageAction is None
-    assert mod.timeLow is None
-    assert mod.timeCritical is None
-    assert mod.timeAction is None
-    assert mod.allowRiskyCriticalPowerAction is None
-    assert mod.criticalPowerAction is None
+    assert mod.enableWattsUpPro is False
+    assert mod.noPollBatteries is False
+    assert mod.ignoreLid is False
+    assert mod.usePercentageForPolicy is True
+    assert mod.percentageLow == 20
+    assert mod.percentageCritical == 5
+    assert mod.percentageAction == 2
+    assert mod.timeLow == 1200
+    assert mod.timeCritical == 300
+    assert mod.timeAction == 120
+    assert mod.allowRiskyCriticalPowerAction is False
+    assert mod.criticalPowerAction == "HybridSleep"
     assert mod.resolve_claims() == {"upower"}
 
     cfg = emit_config(mod, source="services.upower", prefix=mod.prefix)
-    assert cfg.get(("services", "upower", "enable")).value is True
-    assert cfg.get(("services", "upower", "percentageLow")) is None
+    filtered, _ = filter_defaults(cfg, mode=DefaultsMode.KEEP_ENABLE)
+    assert filtered.get(("services", "upower", "enable")).value is True
+    assert filtered.get(("services", "upower", "percentageLow")) is None
+    assert filtered.get(("services", "upower", "criticalPowerAction")) is None
 
 
 def test_upower_scanner_custom_config(tmp_path: Path) -> None:
@@ -167,10 +170,10 @@ def test_upower_scanner_dropin_precedence_and_rounding(tmp_path: Path) -> None:
     mod = upower.scan(SystemContext(tmp_path))
 
     assert mod is not None
-    assert mod.percentageLow is None
+    assert mod.percentageLow == 20
     assert mod.percentageCritical == 10
     assert mod.percentageAction == 8
-    assert mod.ignoreLid is None
+    assert mod.ignoreLid is False
 
 
 def test_upower_scanner_risky_critical_action_allowed(tmp_path: Path) -> None:
@@ -204,7 +207,7 @@ def test_upower_scanner_risky_critical_action_without_flag_skipped(
 
     assert mod is not None
     assert mod.enable is True
-    assert mod.allowRiskyCriticalPowerAction is None
+    assert mod.allowRiskyCriticalPowerAction is False
     assert mod.criticalPowerAction is None
 
 

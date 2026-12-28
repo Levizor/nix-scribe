@@ -27,10 +27,6 @@ VALID_DNS_MODES = {"default", "dnsmasq", "systemd-resolved", "none"}
 VALID_DHCP_BACKENDS = {"dhcpcd", "internal"}
 VALID_WIFI_BACKENDS = {"wpa_supplicant", "iwd"}
 
-DEFAULT_DNS_MODE = "default"
-DEFAULT_DHCP_BACKEND = "internal"
-DEFAULT_WIFI_BACKEND = "wpa_supplicant"
-DEFAULT_SCAN_RAND_MAC_ADDRESS = True
 DEFAULT_MAIN_PLUGINS = "keyfile"
 DEFAULT_KEYFILE_PATH = "/etc/NetworkManager/system-connections"
 
@@ -59,13 +55,9 @@ def scan(context: SystemContext) -> NetworkManager | None:
 
     main = settings.get("main", {})
     if main.get("dns") in VALID_DNS_MODES:
-        dns = main.pop("dns")
-        if dns != DEFAULT_DNS_MODE:
-            mod.dns = dns
+        mod.dns = main.pop("dns")
     if main.get("dhcp") in VALID_DHCP_BACKENDS:
-        dhcp = main.pop("dhcp")
-        if dhcp != DEFAULT_DHCP_BACKEND:
-            mod.dhcp = dhcp
+        mod.dhcp = main.pop("dhcp")
     if main.get("plugins") == DEFAULT_MAIN_PLUGINS:
         main.pop("plugins")
     # NixOS manages rc-manager automatically based on dns/resolvconf/resolved.
@@ -95,12 +87,9 @@ def scan(context: SystemContext) -> NetworkManager | None:
         and (rand := parse_bool(device["wifi.scan-rand-mac-address"])) is not None
     ):
         device.pop("wifi.scan-rand-mac-address")
-        if rand != DEFAULT_SCAN_RAND_MAC_ADDRESS:
-            wifi.scanRandMacAddress = rand
+        wifi.scanRandMacAddress = rand
     if device.get("wifi.backend") in VALID_WIFI_BACKENDS:
-        backend = device.pop("wifi.backend")
-        if backend != DEFAULT_WIFI_BACKEND:
-            wifi.backend = backend
+        wifi.backend = device.pop("wifi.backend")
 
     if wifi.configured_fields():
         mod.wifi = wifi

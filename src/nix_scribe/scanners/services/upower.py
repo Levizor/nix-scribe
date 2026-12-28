@@ -22,24 +22,23 @@ upower = Scanner("services.upower", phase=ScannerPhase.NORMAL)
 UPOWER_UNIT = "upower.service"
 UPOWER_CONFIG_PATHS = ["/etc/UPower/UPower.conf", "/etc/UPower/UPower.conf.d"]
 
-BOOL_OPTIONS: dict[str, tuple[str, bool]] = {
-    "EnableWattsUpPro": ("enableWattsUpPro", False),
-    "NoPollBatteries": ("noPollBatteries", False),
-    "IgnoreLid": ("ignoreLid", False),
-    "UsePercentageForPolicy": ("usePercentageForPolicy", True),
-    "AllowRiskyCriticalPowerAction": ("allowRiskyCriticalPowerAction", False),
+BOOL_OPTIONS: dict[str, str] = {
+    "EnableWattsUpPro": "enableWattsUpPro",
+    "NoPollBatteries": "noPollBatteries",
+    "IgnoreLid": "ignoreLid",
+    "UsePercentageForPolicy": "usePercentageForPolicy",
+    "AllowRiskyCriticalPowerAction": "allowRiskyCriticalPowerAction",
 }
 
-UINT_OPTIONS: dict[str, tuple[str, int]] = {
-    "PercentageLow": ("percentageLow", 20),
-    "PercentageCritical": ("percentageCritical", 5),
-    "PercentageAction": ("percentageAction", 2),
-    "TimeLow": ("timeLow", 1200),
-    "TimeCritical": ("timeCritical", 300),
-    "TimeAction": ("timeAction", 120),
+UINT_OPTIONS: dict[str, str] = {
+    "PercentageLow": "percentageLow",
+    "PercentageCritical": "percentageCritical",
+    "PercentageAction": "percentageAction",
+    "TimeLow": "timeLow",
+    "TimeCritical": "timeCritical",
+    "TimeAction": "timeAction",
 }
 
-DEFAULT_CRITICAL_POWER_ACTION = "HybridSleep"
 VALID_CRITICAL_POWER_ACTIONS = frozenset(
     {"PowerOff", "Hibernate", "HybridSleep", "Suspend", "Ignore"}
 )
@@ -79,7 +78,7 @@ def scan(context: SystemContext) -> Upower | None:
     if not isinstance(section, dict) or not section:
         return mod
 
-    for key, (attr, default) in BOOL_OPTIONS.items():
+    for key, attr in BOOL_OPTIONS.items():
         if key not in section:
             continue
         parsed = parse_bool(section[key])
@@ -88,10 +87,9 @@ def scan(context: SystemContext) -> Upower | None:
                 "Ignoring invalid boolean value for %s: %r", key, section[key]
             )
             continue
-        if parsed != default:
-            setattr(mod, attr, parsed)
+        setattr(mod, attr, parsed)
 
-    for key, (attr, default) in UINT_OPTIONS.items():
+    for key, attr in UINT_OPTIONS.items():
         if key not in section:
             continue
         parsed_int = _parse_uint(key, section[key])
@@ -100,24 +98,22 @@ def scan(context: SystemContext) -> Upower | None:
                 "Ignoring invalid unsigned integer value for %s: %r", key, section[key]
             )
             continue
-        if parsed_int != default:
-            setattr(mod, attr, parsed_int)
+        setattr(mod, attr, parsed_int)
 
     if "CriticalPowerAction" in section:
         action = str(section["CriticalPowerAction"]).strip()
         if action not in VALID_CRITICAL_POWER_ACTIONS:
             logger.warning("Ignoring invalid CriticalPowerAction value: %r", action)
-        elif action != DEFAULT_CRITICAL_POWER_ACTION:
+        elif (
+            action in RISKY_CRITICAL_POWER_ACTIONS
+            and mod.allowRiskyCriticalPowerAction is not True
+        ):
             # NixOS asserts allowRiskyCriticalPowerAction = true when CriticalPowerAction is Suspend or Ignore.
-            if (
-                action in RISKY_CRITICAL_POWER_ACTIONS
-                and mod.allowRiskyCriticalPowerAction is not True
-            ):
-                logger.warning(
-                    "Ignoring risky CriticalPowerAction=%r because AllowRiskyCriticalPowerAction is not true",
-                    action,
-                )
-            else:
-                mod.criticalPowerAction = action
+            logger.warning(
+                "Ignoring risky CriticalPowerAction=%r because AllowRiskyCriticalPowerAction is not true",
+                action,
+            )
+        else:
+            mod.criticalPowerAction = action
 
     return mod

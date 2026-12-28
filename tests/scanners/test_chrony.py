@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 from nix_scribe_tools.eval import NixEvalResult
 
+from nix_scribe.export.defaults import DefaultsMode, filter_defaults
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.emitter import emit_config
 from nix_scribe.lib.loader import ScannerLoader
@@ -99,7 +100,7 @@ def test_chrony_scanner_fedora_layout(tmp_path: Path) -> None:
     assert mod is not None
     assert mod.enable is True
     assert mod.enableRTCTrimming is False
-    assert mod.directory is None
+    assert mod.directory == "/var/lib/chrony"
     assert mod.extraFlags == []
     assert mod.resolve_claims() == {"chrony"}
     assert mod.extraConfig is not None
@@ -111,9 +112,11 @@ def test_chrony_scanner_fedora_layout(tmp_path: Path) -> None:
     assert "ntsdumpdir" not in mod.extraConfig
 
     cfg = emit_config(mod, source="services.chrony", prefix=mod.prefix)
-    assert cfg.get(("services", "chrony", "enable")).value is True
-    assert cfg.get(("services", "chrony", "enableRTCTrimming")).value is False
-    assert cfg.get(("services", "chrony", "extraFlags")) is None
+    filtered, _ = filter_defaults(cfg, mode=DefaultsMode.KEEP_ENABLE)
+    assert filtered.get(("services", "chrony", "enable")).value is True
+    assert filtered.get(("services", "chrony", "enableRTCTrimming")).value is False
+    assert filtered.get(("services", "chrony", "directory")) is None
+    assert filtered.get(("services", "chrony", "extraFlags")) is None
 
 
 def test_chrony_scanner_ubuntu_layout_with_dropins(tmp_path: Path) -> None:
@@ -145,8 +148,13 @@ def test_chrony_scanner_ubuntu_layout_with_dropins(tmp_path: Path) -> None:
     assert mod is not None
     assert mod.enable is True
     assert mod.servers == ["192.168.1.1"]
-    assert mod.serverOption is None
+    assert mod.serverOption == "iburst"
     assert mod.enableRTCTrimming is False
+    filtered, _ = filter_defaults(
+        emit_config(mod, source="services.chrony", prefix=mod.prefix),
+        mode=DefaultsMode.KEEP_ENABLE,
+    )
+    assert filtered.get(("services", "chrony", "serverOption")) is None
     assert mod.extraConfig is not None
     assert "allow 192.168.1.0/24" in mod.extraConfig
     assert "pool ntp.ubuntu.com iburst maxsources 4" in mod.extraConfig

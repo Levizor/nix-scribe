@@ -22,9 +22,6 @@ SERVICE_UNIT = "docker.service"
 SOCKET_UNIT = "docker.socket"
 DAEMON_CONFIG_PATHS = ["/etc/docker/daemon.json"]
 
-DEFAULT_LOG_DRIVER = "journald"
-DEFAULT_LISTEN_OPTIONS = ["/run/docker.sock"]
-
 VALID_STORAGE_DRIVERS = frozenset(
     {
         "aufs",
@@ -103,8 +100,7 @@ def scan(context: SystemContext) -> Docker | None:
     if "log-driver" in settings:
         log_driver = settings["log-driver"]
         if isinstance(log_driver, str) and log_driver in VALID_LOG_DRIVERS:
-            if log_driver != DEFAULT_LOG_DRIVER:
-                mod.logDriver = log_driver
+            mod.logDriver = log_driver
             del settings["log-driver"]
 
     # NixOS pins daemon.settings.group = "docker" without mkDefault, so leaving it causes a module conflict.
@@ -121,7 +117,7 @@ def scan(context: SystemContext) -> Docker | None:
         hosts = settings.pop("hosts")
         if isinstance(hosts, list):
             listen_options = _hosts_to_listen_options(hosts)
-            if listen_options and listen_options != DEFAULT_LISTEN_OPTIONS:
+            if listen_options:
                 mod.listenOptions = listen_options
 
     if settings:

@@ -1,5 +1,6 @@
 import pytest
 
+from nix_scribe.export.defaults import DefaultsMode, filter_defaults
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.modules.nixos.networking.networkmanager import NetworkManager
 from nix_scribe.scanners.networking.networkmanager import networkmanager
@@ -131,17 +132,27 @@ def test_networkmanager_omits_defaults_and_managed_keys(tmp_path):
     mod = networkmanager.scan(SystemContext(tmp_path))
     assert isinstance(mod, NetworkManager)
     assert mod.enable is True
-    assert mod.dns is None
-    assert mod.dhcp is None
-    assert mod.wifi is None
+    assert mod.dns == "default"
+    assert mod.dhcp == "internal"
+    assert mod.wifi is not None
+    assert mod.wifi.scanRandMacAddress is True
+    assert mod.wifi.backend == "wpa_supplicant"
     assert not mod.settings
 
     cfg = mod.to_config()
-    assert cfg.get(("networking", "networkmanager", "enable")).value is True
-    assert ("networking", "networkmanager", "dns") not in cfg
-    assert ("networking", "networkmanager", "dhcp") not in cfg
-    assert ("networking", "networkmanager", "wifi") not in cfg
-    assert ("networking", "networkmanager", "settings") not in cfg
+    filtered, _ = filter_defaults(cfg, mode=DefaultsMode.KEEP_ENABLE)
+    assert filtered.get(("networking", "networkmanager", "enable")).value is True
+    assert filtered.get(("networking", "networkmanager", "dns")) is None
+    assert filtered.get(("networking", "networkmanager", "dhcp")) is None
+    assert (
+        filtered.get(("networking", "networkmanager", "wifi", "scanRandMacAddress"))
+        is None
+    )
+    assert filtered.get(("networking", "networkmanager", "wifi", "backend")) is None
+    assert ("networking", "networkmanager", "dns") not in filtered
+    assert ("networking", "networkmanager", "dhcp") not in filtered
+    assert ("networking", "networkmanager", "wifi") not in filtered
+    assert ("networking", "networkmanager", "settings") not in filtered
 
 
 def test_networkmanager_skips_empty_unmanaged_and_preserves_custom_keyfile(tmp_path):

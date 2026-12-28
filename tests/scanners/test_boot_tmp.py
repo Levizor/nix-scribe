@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 from nix_scribe_tools.eval import NixEvalResult
 
+from nix_scribe.export.defaults import DefaultsMode, filter_defaults
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.emitter import emit_config
 from nix_scribe.scanners.boot.tmp import boot_tmp
@@ -56,14 +57,15 @@ def test_boot_tmp_vendor_tmp_mount_defaults(tmp_path: Path) -> None:
 
     assert mod is not None
     assert mod.useTmpfs
-    assert mod.tmpfsSize is None
+    assert mod.tmpfsSize == "50%"
     assert mod.tmpfsHugeMemoryPages is None
     assert mod.cleanOnBoot is None
     assert mod.resolve_claims() == set()
 
     cfg = emit_config(mod, source="boot.tmp", prefix=mod.prefix)
-    assert cfg.get(("boot", "tmp", "useTmpfs")).value
-    assert cfg.get(("boot", "tmp", "tmpfsSize")) is None
+    filtered, _ = filter_defaults(cfg, mode=DefaultsMode.KEEP_ENABLE)
+    assert filtered.get(("boot", "tmp", "useTmpfs")).value
+    assert filtered.get(("boot", "tmp", "tmpfsSize")) is None
 
 
 def test_boot_tmp_masked_in_etc_disables_tmpfs(tmp_path: Path) -> None:
@@ -205,7 +207,7 @@ def test_boot_tmp_dropin_basename_masking(tmp_path: Path) -> None:
 
     assert mod is not None
     assert mod.useTmpfs
-    assert mod.tmpfsSize is None
+    assert mod.tmpfsSize == "50%"
     assert mod.tmpfsHugeMemoryPages is None
 
 
@@ -322,7 +324,12 @@ def test_boot_tmp_unescapes_systemd_percent_in_size(tmp_path: Path) -> None:
     mod_default = boot_tmp.scan(SystemContext(tmp_path))
     assert mod_default is not None
     assert mod_default.useTmpfs
-    assert mod_default.tmpfsSize is None
+    assert mod_default.tmpfsSize == "50%"
+    filtered, _ = filter_defaults(
+        emit_config(mod_default, source="boot.tmp", prefix=mod_default.prefix),
+        mode=DefaultsMode.KEEP_ENABLE,
+    )
+    assert filtered.get(("boot", "tmp", "tmpfsSize")) is None
 
     (unit_dir / "tmp.mount").write_text(
         "[Mount]\nType=tmpfs\nOptions=mode=1777,size=75%%\n", encoding="utf-8"

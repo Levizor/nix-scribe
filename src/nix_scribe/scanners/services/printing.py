@@ -32,10 +32,6 @@ CLIENT_CONF_PATHS = ["/etc/cups/client.conf"]
 BROWSED_CONF_PATHS = ["/etc/cups/cups-browsed.conf"]
 SNMP_CONF_PATHS = ["/etc/cups/snmp.conf"]
 
-DEFAULT_LISTEN_ADDRESSES = ["localhost:631"]
-DEFAULT_ALLOW_FROM = ["localhost"]
-DEFAULT_LOG_LEVEL = "info"
-DEFAULT_TEMP_DIR = "/tmp"
 DEFAULT_SNMP_LINES = (
     ["Address @LOCAL"],
     ["Address @LOCAL", "Community public"],
@@ -111,17 +107,17 @@ def scan(context: SystemContext) -> Printing | None:
                     if target and target not in allow_from:
                         allow_from.append(target)
 
-    if listen_addresses and listen_addresses != DEFAULT_LISTEN_ADDRESSES:
+    if listen_addresses:
         mod.listenAddresses = listen_addresses
-    if allow_from and [a.lower() for a in allow_from] != DEFAULT_ALLOW_FROM:
+    if allow_from:
         mod.allowFrom = allow_from
-    if default_shared is True:
-        mod.defaultShared = True
-    if browsing is True:
-        mod.browsing = True
-    if web_interface is False:
-        mod.webInterface = False
-    if log_level and log_level != DEFAULT_LOG_LEVEL:
+    if default_shared is not None:
+        mod.defaultShared = default_shared
+    if browsing is not None:
+        mod.browsing = browsing
+    if web_interface is not None:
+        mod.webInterface = web_interface
+    if log_level:
         mod.logLevel = log_level
 
     cups_files_conf = reader.read_merge_configs_from_paths_list(CUPS_FILES_CONF_PATHS)
@@ -129,7 +125,7 @@ def scan(context: SystemContext) -> Printing | None:
     for directive in cups_files_conf.get("directives", []):
         if directive["name"] == "tempdir" and directive["value"].startswith("/"):
             temp_dir = directive["value"]
-    if temp_dir and temp_dir != DEFAULT_TEMP_DIR:
+    if temp_dir:
         mod.tempDir = temp_dir
 
     if context.systemctl.is_enabled(BROWSED_UNIT):

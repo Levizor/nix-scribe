@@ -44,7 +44,6 @@ NIXOS_DAEMON_DEFAULTS: dict[str, str] = {
     "flat-volumes": "no",
     "resample-method": "speex-float-5",
 }
-DEFAULT_LOG_LEVEL = "notice"
 
 
 def _detect_pulseaudio_mode(context: SystemContext) -> tuple[bool, bool]:
@@ -102,7 +101,7 @@ def scan(context: SystemContext) -> Pulseaudio | None:
         if system_wide and key == "system-instance":
             continue
         if system_wide and key == "log-level":
-            if value and value != DEFAULT_LOG_LEVEL:
+            if value:
                 mod.daemon_logLevel = value
             continue
         if NIXOS_DAEMON_DEFAULTS.get(key) != value:
