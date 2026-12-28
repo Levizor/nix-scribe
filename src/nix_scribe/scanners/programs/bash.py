@@ -120,8 +120,8 @@ def scan(context: SystemContext) -> Bash | None:
 
     if aliases:
         mod.shellAliases = aliases
-    if completion_disabled:
-        # NixOS defaults programs.bash.completion.enable to true; only emit when disabled.
-        mod.completion_enable = False
+    mod.completion_enable = not completion_disabled
+    if mod.completion_enable:
+        mod.claim("bash-completion")
 
     return mod
