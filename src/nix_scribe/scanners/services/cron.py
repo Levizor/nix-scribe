@@ -43,6 +43,7 @@ _DISTRO_JOB_MARKERS = (
     "/etc/init.d/anacron",
     "/usr/libexec/e2fsprogs/e2scrub_all_cron",
     "/sbin/e2scrub_all",
+    "/etc/cron.daily/popularity-contest",
 )
 
 

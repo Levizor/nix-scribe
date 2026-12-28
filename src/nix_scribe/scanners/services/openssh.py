@@ -20,17 +20,21 @@ SSHD_CONFIG_PATHS = [
 ]
 
 SETTINGS_KEYS = {
-    "PermitRootLogin",
-    "PasswordAuthentication",
-    "KbdInteractiveAuthentication",
-    "ChallengeResponseAuthentication",
-    "X11Forwarding",
+    "AllowGroups",
+    "AllowUsers",
     "Banner",
+    "ChallengeResponseAuthentication",
+    "DenyGroups",
+    "DenyUsers",
     "GatewayPorts",
+    "KbdInteractiveAuthentication",
     "LogLevel",
-    "UseDns",
+    "PasswordAuthentication",
+    "PermitRootLogin",
     "PrintMotd",
     "StrictModes",
+    "UseDns",
+    "X11Forwarding",
 }
 
 
@@ -87,6 +91,8 @@ def scan(context: SystemContext) -> OpenSSH | None:
             # NixOS types services.openssh.settings.PermitRootLogin as an enum string, not bool.
             if key == "PermitRootLogin" and isinstance(val, bool):
                 val = "yes" if val else "no"
+            elif isinstance(val, list):
+                val = list(dict.fromkeys(val))
             settings[key] = val
 
     if settings:

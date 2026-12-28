@@ -131,6 +131,10 @@ def test_cron_scanner_filters_debian_boilerplate_jobs(tmp_path: Path) -> None:
         "10 3 * * * root test -e /run/systemd/system || SERVICE_MODE=1 /sbin/e2scrub_all -A -r\n",
         encoding="utf-8",
     )
+    (cron_d / "popularity-contest").write_text(
+        "43 16 * * * root test -x /etc/cron.daily/popularity-contest && /etc/cron.daily/popularity-contest --crond\n",
+        encoding="utf-8",
+    )
 
     mod = cron.scan(SystemContext(tmp_path))
     assert mod is not None
