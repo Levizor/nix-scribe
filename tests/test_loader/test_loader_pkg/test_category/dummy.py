@@ -1,4 +1,4 @@
-from nix_scribe.lib.registry import Scanner
+from nix_scribe.lib.scanner import Scanner
 
 dummy = Scanner("dummy")
 

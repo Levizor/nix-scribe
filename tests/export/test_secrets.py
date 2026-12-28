@@ -36,7 +36,7 @@ from nix_scribe.export.secrets import REDACTED_COMMENT
 from nix_scribe.lib.asset import Asset
 from nix_scribe.lib.emitter import emit_config
 from nix_scribe.lib.nix_module import UNSET, NixModule, option
-from nix_scribe.lib.registry import Scanner
+from nix_scribe.lib.scanner import Scanner
 from nix_scribe.nixscribe import NixScribe
 from nix_scribe.scanners.users.groups import groups as groups_module
 from nix_scribe.scanners.users.users import SHADOW_HASH_WARNING, users_module

@@ -5,7 +5,7 @@ Checks for the `qtile` binary (Fedora/Arch packages or pip installs under
 X11 and Wayland Qtile sessions under `services.xserver.windowManager.qtile`.
 """
 
-from nix_scribe.lib.registry import presence_scanner
+from nix_scribe.lib.scanner import presence_scanner
 from nix_scribe.modules.nixos.services.xserver.windowManager.qtile import Qtile
 
 qtile = presence_scanner(

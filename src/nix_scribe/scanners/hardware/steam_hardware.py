@@ -11,7 +11,7 @@ import posixpath
 
 from nix_scribe.lib.config_reader import collect_shadowed_files
 from nix_scribe.lib.context import SystemContext
-from nix_scribe.lib.registry import Scanner, ScannerPhase
+from nix_scribe.lib.scanner import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.hardware.steam_hardware import SteamHardware
 
 steam_hardware = Scanner("hardware.steam-hardware", phase=ScannerPhase.NORMAL)

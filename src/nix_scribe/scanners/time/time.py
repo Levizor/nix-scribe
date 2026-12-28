@@ -10,7 +10,7 @@ from nix_scribe.lib.parsers.time import (
     parse_localtime_target,
     parse_timezone_file,
 )
-from nix_scribe.lib.registry import Scanner, ScannerPhase
+from nix_scribe.lib.scanner import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.time.time import Time
 
 time = Scanner("time", phase=ScannerPhase.NORMAL)

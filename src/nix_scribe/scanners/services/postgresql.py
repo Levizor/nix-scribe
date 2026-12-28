@@ -19,7 +19,7 @@ from nix_scribe.lib.parsers.postgresql import (
     parse_postgresql_config,
 )
 from nix_scribe.lib.parsers.scalars import parse_bool, parse_int
-from nix_scribe.lib.registry import Scanner, ScannerPhase
+from nix_scribe.lib.scanner import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.services.postgresql import Postgresql
 
 postgresql = Scanner("services.postgresql", phase=ScannerPhase.NORMAL)

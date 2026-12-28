@@ -6,7 +6,7 @@ modularization levels. Enabled by default; opt out with `-d nix.defaults`.
 """
 
 from nix_scribe.export import nix_annotated
-from nix_scribe.lib.registry import Scanner
+from nix_scribe.lib.scanner import Scanner
 from nix_scribe.modules.nixos.nix.defaults import NixDefaults
 
 # Update when the latest stable NixOS release advances.

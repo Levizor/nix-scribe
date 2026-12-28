@@ -12,7 +12,7 @@ from typing import Any
 from nix_scribe.export.expr import InlineComment, nix_annotated, nix_raw, nix_with_expr
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.packages.models import ResolvedPackage
-from nix_scribe.lib.registry import Scanner, ScannerPhase
+from nix_scribe.lib.scanner import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.fonts.packages import Fonts
 
 fonts_packages = Scanner("fonts.packages", phase=ScannerPhase.NORMAL)

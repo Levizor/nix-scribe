@@ -12,7 +12,7 @@ from nix_scribe.export.expr import nix_raw, nix_with_expr
 from nix_scribe.lib.config_reader import ConfigReader
 from nix_scribe.lib.context import SystemContext, lib_dirs
 from nix_scribe.lib.parsers.kernel import parse_modules
-from nix_scribe.lib.registry import Scanner
+from nix_scribe.lib.scanner import Scanner
 from nix_scribe.modules.nixos.programs.obs_studio import ObsStudio
 
 obs_studio = Scanner("programs.obs-studio")

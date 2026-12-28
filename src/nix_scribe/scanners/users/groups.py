@@ -2,7 +2,7 @@
 
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.group import parse_group
-from nix_scribe.lib.registry import Scanner
+from nix_scribe.lib.scanner import Scanner
 from nix_scribe.modules.nixos.users.groups import GroupEntry, Groups
 
 groups = Scanner("users.groups")

@@ -10,7 +10,7 @@ or shared libraries across Arch, Fedora, and Debian/Ubuntu multiarch paths.
 """
 
 from nix_scribe.lib.context import SystemContext, lib_dirs
-from nix_scribe.lib.registry import Scanner
+from nix_scribe.lib.scanner import Scanner
 from nix_scribe.modules.nixos.programs.gamescope import Gamescope
 
 gamescope = Scanner("programs.gamescope")

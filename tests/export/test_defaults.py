@@ -23,7 +23,7 @@ from nix_scribe.lib.asset import Asset
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.emitter import emit_config
 from nix_scribe.lib.nix_module import UNSET, NixModule, option
-from nix_scribe.lib.registry import Scanner
+from nix_scribe.lib.scanner import Scanner
 from nix_scribe.modules.nixos.services.logind import Logind
 from nix_scribe.modules.nixos.services.udisks2 import Udisks2
 from nix_scribe.nixscribe import NixScribe

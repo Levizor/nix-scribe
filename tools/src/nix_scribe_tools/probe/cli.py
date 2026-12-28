@@ -14,7 +14,6 @@ from nix_scribe_tools.probe.models import (
     format_truncated_list,
 )
 from nix_scribe_tools.probe.providers import DEFAULT_REGISTRY
-from nix_scribe_tools.probe.providers.ubuntu import DEFAULT_UBUNTU_RELEASE
 from nix_scribe_tools.probe.runner import probe_package
 from nix_scribe_tools.probe.ui import RichProbeProgress
 
@@ -121,22 +120,29 @@ def format_probe_json(report: ProbeReport) -> str:
     return json.dumps(dataclasses.asdict(report), indent=2) + "\n"
 
 
-def _parse_override_pairs(raw_overrides: list[str] | None) -> dict[str, str]:
+def _parse_distro_kv(
+    raw_items: list[str] | None, *, flag: str, value_label: str
+) -> dict[str, str]:
     parsed: dict[str, str] = {}
-    for item in raw_overrides or []:
+    supported = DEFAULT_REGISTRY.names()
+    for item in raw_items or []:
         if "=" not in item:
-            raise typer.BadParameter(f"Invalid --override '{item}': use distro=package")
-        distro, pkg = item.split("=", 1)
-        distro = distro.strip()
-        pkg = pkg.strip()
-        if not distro or not pkg:
-            raise typer.BadParameter(f"Invalid --override '{item}': use distro=package")
-        if distro not in DEFAULT_REGISTRY.names():
-            supported = ", ".join(DEFAULT_REGISTRY.names())
             raise typer.BadParameter(
-                f"Unsupported distro '{distro}' in --override (supported: {supported})"
+                f"Invalid {flag} '{item}': use distro={value_label}"
             )
-        parsed[distro] = pkg
+        distro, value = item.split("=", 1)
+        distro = distro.strip()
+        value = value.strip()
+        if not distro or not value:
+            raise typer.BadParameter(
+                f"Invalid {flag} '{item}': use distro={value_label}"
+            )
+        if distro not in supported:
+            raise typer.BadParameter(
+                f"Unsupported distro '{distro}' in {flag} "
+                f"(supported: {', '.join(supported)})"
+            )
+        parsed[distro] = value
     return parsed
 
 
@@ -154,27 +160,11 @@ def main(
             help="Nixpkgs package name to probe (e.g. 'chrony', 'cups', 'nginx')"
         ),
     ],
-    ubuntu: Annotated[
-        str | None,
-        typer.Option("--ubuntu", help="Override Ubuntu package name"),
-    ] = None,
-    fedora: Annotated[
-        str | None,
-        typer.Option("--fedora", help="Override Fedora package name"),
-    ] = None,
-    arch: Annotated[
-        str | None,
-        typer.Option("--arch", help="Override Arch package name"),
-    ] = None,
-    aur: Annotated[
-        str | None,
-        typer.Option("--aur", help="Override AUR package name"),
-    ] = None,
     override: Annotated[
         list[str] | None,
         typer.Option(
             "--override",
-            help="Generic per-distro override in distro=package format (repeatable)",
+            help="Per-distro package override in distro=package format (repeatable)",
         ),
     ] = None,
     distros: Annotated[
@@ -182,18 +172,14 @@ def main(
         typer.Option(
             "--distro",
             "-d",
-            help="Limit probing to specific distros (repeatable: ubuntu, fedora, arch, aur)",
+            help="Limit probing to specific distros (repeatable)",
         ),
     ] = None,
-    ubuntu_release: Annotated[
-        str,
-        typer.Option("--ubuntu-release", help="Ubuntu release codename"),
-    ] = DEFAULT_UBUNTU_RELEASE,
-    fedora_release: Annotated[
-        str | None,
+    release: Annotated[
+        list[str] | None,
         typer.Option(
-            "--fedora-release",
-            help="Fedora release number (defaults to latest stable release)",
+            "--release",
+            help="Per-distro release override in distro=release format (repeatable)",
         ),
     ] = None,
     previews: Annotated[
@@ -243,23 +229,17 @@ def main(
                 f"(supported: {', '.join(supported)})"
             )
 
-    overrides: dict[str, str | None] = _parse_override_pairs(override)
-    for name, value in (
-        ("ubuntu", ubuntu),
-        ("fedora", fedora),
-        ("arch", arch),
-        ("aur", aur),
-    ):
-        if value is not None:
-            overrides[name] = value
+    overrides: dict[str, str | None] = _parse_distro_kv(
+        override, flag="--override", value_label="package"
+    )
+    releases = _parse_distro_kv(release, flag="--release", value_label="release")
 
     with RichProbeProgress() as progress:
         report = probe_package(
             package,
             distros=distros,
             overrides=overrides,
-            ubuntu_release=ubuntu_release,
-            fedora_release=fedora_release,
+            releases=releases,
             include_previews=previews,
             include_scripts=scripts,
             max_preview_lines=max_preview_lines,

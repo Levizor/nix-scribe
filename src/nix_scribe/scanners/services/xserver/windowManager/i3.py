@@ -5,7 +5,7 @@ or its `/usr/share/xsessions/i3.desktop` entry. Leaves user configs under
 `$HOME/.i3/config` unmanaged since `/etc/i3/config` is only the distro template.
 """
 
-from nix_scribe.lib.registry import presence_scanner
+from nix_scribe.lib.scanner import presence_scanner
 from nix_scribe.modules.nixos.services.xserver.windowManager.i3 import I3
 
 i3 = presence_scanner(

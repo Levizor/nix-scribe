@@ -13,7 +13,7 @@ from pathlib import Path
 
 from nix_scribe.lib.asset import Asset
 from nix_scribe.lib.context import SystemContext
-from nix_scribe.lib.registry import Scanner, ScannerPhase
+from nix_scribe.lib.scanner import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.services.thermald import Thermald
 
 logger = logging.getLogger(__name__)

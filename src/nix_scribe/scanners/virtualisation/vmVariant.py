@@ -1,4 +1,4 @@
-from nix_scribe.lib.registry import Scanner
+from nix_scribe.lib.scanner import Scanner
 from nix_scribe.modules.nixos.virtualisation.vmVariant import VmVariant
 
 # Disabled by default so users do not get an unsolicited hardcoded vmVariant

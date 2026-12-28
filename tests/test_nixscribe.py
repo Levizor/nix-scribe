@@ -22,7 +22,7 @@ from nix_scribe.lib.packages import (
     PackageState,
     ResolvedPackage,
 )
-from nix_scribe.lib.registry import Scanner, ScannerPhase
+from nix_scribe.lib.scanner import Scanner, ScannerPhase
 from nix_scribe.lib.state import ScanState
 from nix_scribe.modules.nixos.programs.git import Git
 from nix_scribe.nixscribe import NixScribe

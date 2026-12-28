@@ -7,7 +7,7 @@ from nix_scribe_tools.eval import NixEvalResult
 from nix_scribe.lib.claims import ClaimRegistry, PortClaim
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.emitter import emit_config
-from nix_scribe.lib.registry import ScannerPhase
+from nix_scribe.lib.scanner import ScannerPhase
 from nix_scribe.nixscribe import NixScribe
 from nix_scribe.scanners.networking.firewall import firewall
 from nix_scribe.scanners.programs.kdeconnect import kdeconnect

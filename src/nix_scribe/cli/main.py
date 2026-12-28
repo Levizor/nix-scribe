@@ -28,7 +28,7 @@ from nix_scribe.lib.loader import (
     ScannerLoader,
     discover_entry_point_scanners,
 )
-from nix_scribe.lib.registry import (
+from nix_scribe.lib.scanner import (
     InvalidModuleError,
     ScannerFilter,
 )

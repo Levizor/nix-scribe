@@ -6,7 +6,7 @@ over vendor units in ``/usr/lib`` or ``/lib``.
 """
 
 from nix_scribe.lib.context import SystemContext
-from nix_scribe.lib.registry import Scanner
+from nix_scribe.lib.scanner import Scanner
 from nix_scribe.modules.nixos.security.rtkit import Rtkit
 
 rtkit = Scanner("security.rtkit")

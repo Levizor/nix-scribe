@@ -9,7 +9,7 @@ Leaves `enableUdevRules` omitted because NixOS disables it by default (upstream 
 import posixpath
 
 from nix_scribe.lib.context import SystemContext
-from nix_scribe.lib.registry import Scanner, ScannerPhase
+from nix_scribe.lib.scanner import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.services.input_remapper import InputRemapper
 
 input_remapper = Scanner("services.input-remapper", phase=ScannerPhase.NORMAL)

@@ -12,7 +12,7 @@ from nix_scribe.lib.asset import Asset
 from nix_scribe.lib.config_reader import ConfigReader
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.kv import parse_kv
-from nix_scribe.lib.registry import Scanner
+from nix_scribe.lib.scanner import Scanner
 from nix_scribe.modules.nixos.boot.loader.grub import Grub
 
 grub = Scanner("boot.loader.grub")

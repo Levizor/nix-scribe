@@ -13,7 +13,7 @@ from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.nix_module import NixModule
 from nix_scribe.lib.parsers.passwd import parse_passwd
 from nix_scribe.lib.parsers.text import parse_lines
-from nix_scribe.lib.registry import Scanner, ScannerPhase
+from nix_scribe.lib.scanner import Scanner, ScannerPhase
 from nix_scribe.lib.state import ScanState
 from nix_scribe.modules.nixos.environment.shells import Shells
 from nix_scribe.modules.nixos.programs.bash import Bash

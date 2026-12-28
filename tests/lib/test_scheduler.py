@@ -1,4 +1,4 @@
-from nix_scribe.lib.registry import Scanner, ScannerPhase
+from nix_scribe.lib.scanner import Scanner, ScannerPhase
 from nix_scribe.nixscribe import NixScribe
 
 

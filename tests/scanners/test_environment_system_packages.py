@@ -8,7 +8,7 @@ from nix_scribe.lib.packages import (
     PackageState,
     ResolvedPackage,
 )
-from nix_scribe.lib.registry import ScannerPhase
+from nix_scribe.lib.scanner import ScannerPhase
 from nix_scribe.scanners.environment.system_packages import system_packages
 from tests.mocks.mock_resolver import MockPackageResolver
 

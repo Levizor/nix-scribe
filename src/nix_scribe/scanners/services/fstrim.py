@@ -6,7 +6,7 @@ unclaimed because NixOS `services.fstrim` only adds it to `systemd.packages`.
 """
 
 from nix_scribe.lib.context import SystemContext
-from nix_scribe.lib.registry import Scanner, ScannerPhase
+from nix_scribe.lib.scanner import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.services.fstrim import Fstrim
 
 fstrim = Scanner("services.fstrim", phase=ScannerPhase.NORMAL)

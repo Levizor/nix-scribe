@@ -5,7 +5,7 @@ file and distro-specific `gvfsd` binary locations (`/usr/libexec/gvfsd` on Fedor
 `/usr/lib/gvfs/gvfsd` on Ubuntu and Arch). Yields when `gvfs-daemon.service` is masked.
 """
 
-from nix_scribe.lib.registry import presence_scanner
+from nix_scribe.lib.scanner import presence_scanner
 from nix_scribe.modules.nixos.services.gvfs import Gvfs
 
 gvfs = presence_scanner(

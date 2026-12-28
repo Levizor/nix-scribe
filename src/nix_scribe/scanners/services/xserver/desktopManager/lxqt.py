@@ -5,7 +5,7 @@ Checks for `lxqt-session` or `startlxqt`. Ubuntu and Arch ship both binaries in
 server enablement is handled independently by `services.xserver`.
 """
 
-from nix_scribe.lib.registry import presence_scanner
+from nix_scribe.lib.scanner import presence_scanner
 from nix_scribe.modules.nixos.services.xserver.desktopManager.lxqt import Lxqt
 
 lxqt = presence_scanner(

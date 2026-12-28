@@ -5,7 +5,7 @@ Checks unit presence rather than `is_enabled` because ratbagd is D-Bus activated
 when the unit is masked.
 """
 
-from nix_scribe.lib.registry import presence_scanner
+from nix_scribe.lib.scanner import presence_scanner
 from nix_scribe.modules.nixos.services.ratbagd import Ratbagd
 
 ratbagd = presence_scanner(

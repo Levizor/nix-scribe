@@ -8,7 +8,7 @@ Arch (`/usr/bin/mullvad-vpn`) and upstream `.deb`/`.rpm` layouts
 """
 
 from nix_scribe.lib.context import SystemContext
-from nix_scribe.lib.registry import Scanner, ScannerPhase
+from nix_scribe.lib.scanner import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.services.mullvad_vpn import MullvadVpn
 
 mullvad_vpn = Scanner("services.mullvad-vpn", phase=ScannerPhase.NORMAL)

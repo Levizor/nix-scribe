@@ -8,7 +8,7 @@ extraPackages, and /usr/bin/protontricks.
 
 from nix_scribe.export.expr import nix_raw, nix_with_expr
 from nix_scribe.lib.context import SystemContext
-from nix_scribe.lib.registry import Scanner
+from nix_scribe.lib.scanner import Scanner
 from nix_scribe.modules.nixos.programs.steam import Steam
 
 steam = Scanner("programs.steam")

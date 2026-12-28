@@ -8,7 +8,7 @@ from nix_scribe.export import SystemConfiguration
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.emitter import emit_config
 from nix_scribe.lib.loader import ScannerLoader
-from nix_scribe.lib.registry import Scanner
+from nix_scribe.lib.scanner import Scanner
 from nix_scribe.modules.nixos.services.desktopManager.cinnamon import (
     CINNAMON_APPS_PACKAGES,
     CINNAMON_PACKAGES,

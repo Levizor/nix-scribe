@@ -5,7 +5,7 @@ on Fedora and Arch (and enabled by postinst on Ubuntu). Yields when conflicting 
 daemons (`tlp`, `auto-cpufreq`) are enabled to satisfy NixOS module assertions.
 """
 
-from nix_scribe.lib.registry import presence_scanner
+from nix_scribe.lib.scanner import presence_scanner
 from nix_scribe.modules.nixos.services.power_profiles_daemon import PowerProfilesDaemon
 
 # NixOS asserts services.power-profiles-daemon cannot be enabled alongside tlp or auto-cpufreq.

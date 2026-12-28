@@ -5,7 +5,7 @@ Ignores /etc/sway/config alone to avoid false positives from unpurged distro con
 wrapperFeatures, extraSessionCommands, and extraOptions are NixOS-only plumbing.
 """
 
-from nix_scribe.lib.registry import presence_scanner
+from nix_scribe.lib.scanner import presence_scanner
 from nix_scribe.modules.nixos.programs.sway import Sway
 
 sway = presence_scanner(

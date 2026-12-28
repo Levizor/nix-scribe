@@ -22,7 +22,7 @@ from nix_scribe.export import (
 )
 from nix_scribe.lib.asset import Asset
 from nix_scribe.lib.nix_module import NixModule, option
-from nix_scribe.lib.registry import Scanner
+from nix_scribe.lib.scanner import Scanner
 from nix_scribe.nixscribe import NixScribe
 
 GENERIC_SYSTEM_ROOT = Path(__file__).parent.parent / "systems" / "generic"

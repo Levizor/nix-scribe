@@ -19,7 +19,7 @@ from nix_scribe.lib.parsers.firewalld import (
 )
 from nix_scribe.lib.parsers.kv import is_truthy, parse_kv
 from nix_scribe.lib.parsers.ufw import parse_ufw_rules
-from nix_scribe.lib.registry import Scanner, ScannerPhase
+from nix_scribe.lib.scanner import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.networking.firewall import (
     Firewall,
     FirewallInterface,

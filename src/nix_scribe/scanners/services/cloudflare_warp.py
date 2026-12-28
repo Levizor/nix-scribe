@@ -15,7 +15,7 @@ from nix_scribe.lib.config_reader import ConfigReader
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.networking import parse_host_port
 from nix_scribe.lib.parsers.plist import parse_plist_dict
-from nix_scribe.lib.registry import Scanner, ScannerPhase
+from nix_scribe.lib.scanner import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.services.cloudflare_warp import CloudflareWarp
 
 cloudflare_warp = Scanner("services.cloudflare-warp", phase=ScannerPhase.NORMAL)

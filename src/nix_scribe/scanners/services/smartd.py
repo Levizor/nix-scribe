@@ -11,7 +11,7 @@ from nix_scribe.lib.parsers.smartd import (
     parse_smartd_conf,
     strip_smartd_mail_options,
 )
-from nix_scribe.lib.registry import Scanner, ScannerPhase
+from nix_scribe.lib.scanner import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.services.smartd import Smartd
 
 smartd = Scanner("services.smartd", phase=ScannerPhase.NORMAL)

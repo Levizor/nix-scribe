@@ -16,7 +16,7 @@ from nix_scribe.export import nix_raw, nix_with_expr
 from nix_scribe.lib.config_reader import ConfigReader
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.text import parse_lines
-from nix_scribe.lib.registry import Scanner, ScannerPhase
+from nix_scribe.lib.scanner import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.hardware.sane import Sane
 
 sane = Scanner("hardware.sane", phase=ScannerPhase.NORMAL)

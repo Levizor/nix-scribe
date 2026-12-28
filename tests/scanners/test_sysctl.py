@@ -8,7 +8,7 @@ from nix_scribe.export.renderer import NixRenderer
 from nix_scribe.lib.claims import ClaimRegistry, SysctlClaim
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.emitter import emit_config
-from nix_scribe.lib.registry import ScannerPhase
+from nix_scribe.lib.scanner import ScannerPhase
 from nix_scribe.nixscribe import NixScribe
 from nix_scribe.scanners.boot.sysctl import sysctl
 from nix_scribe.scanners.networking.networking import networking

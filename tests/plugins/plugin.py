@@ -1,6 +1,6 @@
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.nix_module import NixModule, option
-from nix_scribe.lib.registry import Scanner
+from nix_scribe.lib.scanner import Scanner
 
 
 class Cowsay(NixModule, prefix="environment"):

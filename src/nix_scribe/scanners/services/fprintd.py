@@ -15,7 +15,7 @@ import re
 
 from nix_scribe.export import nix_raw
 from nix_scribe.lib.context import SystemContext, lib_dirs
-from nix_scribe.lib.registry import Scanner, ScannerPhase
+from nix_scribe.lib.scanner import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.services.fprintd import Fprintd, FprintdTod
 
 logger = logging.getLogger(__name__)

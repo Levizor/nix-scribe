@@ -31,7 +31,7 @@ from nix_scribe.lib.packages import (
     PkgmapPackageResolver,
 )
 from nix_scribe.lib.packages.managers import BUILTIN_PACKAGE_MANAGERS
-from nix_scribe.lib.registry import Scanner, ScannerPhase
+from nix_scribe.lib.scanner import Scanner, ScannerPhase
 from nix_scribe.lib.state import ScanState
 from nix_scribe.nixscribe import NixScribe
 

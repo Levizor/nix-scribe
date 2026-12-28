@@ -9,7 +9,7 @@ from nix_scribe.lib.config_reader import ConfigReader
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.kv import is_truthy, parse_kv
 from nix_scribe.lib.parsers.networking import parse_hosts, parse_resolv
-from nix_scribe.lib.registry import Scanner
+from nix_scribe.lib.scanner import Scanner
 from nix_scribe.modules.nixos.networking.networking import Networking
 
 networking = Scanner("networking")

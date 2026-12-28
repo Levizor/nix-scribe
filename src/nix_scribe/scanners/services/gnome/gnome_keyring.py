@@ -7,7 +7,7 @@ user units. Yields when either user unit is masked. NixOS configures D-Bus,
 portal, `login` PAM integration, and the `cap_ipc_lock` wrapper automatically.
 """
 
-from nix_scribe.lib.registry import presence_scanner
+from nix_scribe.lib.scanner import presence_scanner
 from nix_scribe.modules.nixos.services.gnome.gnome_keyring import GnomeKeyring
 
 gnome_keyring = presence_scanner(

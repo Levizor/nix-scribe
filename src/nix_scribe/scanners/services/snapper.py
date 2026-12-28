@@ -15,7 +15,7 @@ from nix_scribe.lib.config_reader import ConfigReader
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.kv import parse_kv
 from nix_scribe.lib.parsers.scalars import parse_bool, parse_int, parse_number
-from nix_scribe.lib.registry import Scanner, ScannerPhase
+from nix_scribe.lib.scanner import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.services.snapper import Snapper
 
 snapper = Scanner("services.snapper", phase=ScannerPhase.NORMAL)

@@ -5,7 +5,7 @@ Checks for the `bspwm` binary across Ubuntu, Fedora, and Arch or its
 in the bspwm session script, so both `bspwm` and `sxhkd` are claimed on the module.
 """
 
-from nix_scribe.lib.registry import presence_scanner
+from nix_scribe.lib.scanner import presence_scanner
 from nix_scribe.modules.nixos.services.xserver.windowManager.bspwm import Bspwm
 
 bspwm = presence_scanner(

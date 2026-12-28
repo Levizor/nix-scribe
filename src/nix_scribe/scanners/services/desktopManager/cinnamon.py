@@ -7,7 +7,7 @@ and Arch) and Mint XApps binaries for `services.cinnamon.apps.enable`. Targets
 """
 
 from nix_scribe.lib.context import SystemContext
-from nix_scribe.lib.registry import Scanner, ScannerPhase
+from nix_scribe.lib.scanner import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.services.desktopManager.cinnamon import (
     CINNAMON_APPS_PACKAGES,
     Cinnamon,

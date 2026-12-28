@@ -6,7 +6,7 @@ only exposes `enable` and `package`, so distro environment files
 corresponding module options and are intentionally omitted.
 """
 
-from nix_scribe.lib.registry import presence_scanner
+from nix_scribe.lib.scanner import presence_scanner
 from nix_scribe.modules.nixos.services.irqbalance import Irqbalance
 
 irqbalance = presence_scanner(

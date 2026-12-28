@@ -16,7 +16,7 @@ from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.greetd import parse_cage_regreet_args, split_command_head
 from nix_scribe.lib.parsers.ini import parse_bool
 from nix_scribe.lib.parsers.toml import parse_toml
-from nix_scribe.lib.registry import Scanner, ScannerPhase
+from nix_scribe.lib.scanner import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.services.greetd import Greetd
 
 logger = logging.getLogger(__name__)

@@ -10,7 +10,7 @@ from functools import partial
 from nix_scribe.lib.config_reader import ConfigReader
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.ini import parse_ini
-from nix_scribe.lib.registry import Scanner
+from nix_scribe.lib.scanner import Scanner
 from nix_scribe.modules.nixos.programs.gamemode import Gamemode
 
 gamemode = Scanner("programs.gamemode")
