@@ -56,6 +56,8 @@ def main(
         typer.Option(
             "-m",
             "--mod-level",
+            min=0,
+            max=2,
             help="Level of modularization of the configuration: 0 - single file, 1 - separate modules, 2 - separate components",
         ),
     ] = 0,

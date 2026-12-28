@@ -3,7 +3,7 @@ on:
   pull_request:
     branches: [main, "refactor/**"]
   push:
-    branches: [main, "refactor/**"]
+    branches: [main]
 jobs:
   changes:
     name: Detect Changes
