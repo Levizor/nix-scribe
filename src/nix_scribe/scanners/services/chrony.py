@@ -5,9 +5,8 @@ Checks `chronyd.service` (Fedora/Arch) and `chrony.service` (Debian/Ubuntu), exp
 and parses daemon flags from `/etc/default/chrony` and `/etc/sysconfig/chronyd`.
 """
 
-import fnmatch
 import logging
-import os
+import posixpath
 import shlex
 from collections import Counter
 from typing import Any
@@ -96,7 +95,7 @@ def _is_distro_pool_directive(name: str, args: list[str]) -> bool:
 
 def _is_runtime_path(path: str) -> bool:
     # Skip /run/* include/sourcedir targets (e.g. DHCP-injected NTP sources) that are ephemeral runtime state.
-    normalized = os.path.normpath(path)
+    normalized = posixpath.normpath(path)
     return normalized == "/run" or normalized.startswith("/run/")
 
 
@@ -109,31 +108,30 @@ def _read_include_pattern(
     if _is_runtime_path(pattern):
         return []
 
-    has_glob = any(ch in pattern for ch in ("*", "?", "["))
-    if not has_glob:
-        normalized = os.path.normpath(pattern)
-        if normalized in seen_files or not context.path_exists(normalized):
-            return []
-        seen_files.add(normalized)
-        return reader.read_config(normalized).get("directives", [])
-
-    parent = os.path.dirname(pattern)
-    basename_pattern = os.path.basename(pattern)
-    if not parent or not context.path_exists(parent):
-        return []
-
     directives: list[dict[str, Any]] = []
-    for entry in context.list_directory(parent):
-        if not fnmatch.fnmatch(entry, basename_pattern):
-            continue
-        file_path = os.path.normpath(os.path.join(parent, entry))
-        if file_path in seen_files or not context.path_exists(file_path):
-            continue
-        if context.is_dir(file_path):
+    for file_path in context.glob(pattern):
+        if file_path in seen_files:
             continue
         seen_files.add(file_path)
         directives.extend(reader.read_config(file_path).get("directives", []))
     return directives
+
+
+def _read_unique_dir(
+    context: SystemContext,
+    directory: str,
+    reader: ConfigReader,
+    seen_dirs: set[str],
+) -> list[dict[str, Any]]:
+    norm_dir = posixpath.normpath(directory)
+    if (
+        _is_runtime_path(norm_dir)
+        or norm_dir in seen_dirs
+        or not context.is_dir(norm_dir)
+    ):
+        return []
+    seen_dirs.add(norm_dir)
+    return reader.read_config(norm_dir).get("directives", [])
 
 
 def _collect_directives(context: SystemContext) -> list[dict[str, Any]]:
@@ -149,9 +147,8 @@ def _collect_directives(context: SystemContext) -> list[dict[str, Any]]:
     seen_conf_dirs: set[str] = set()
     seen_source_dirs: set[str] = set()
 
-    existing_main = [p for p in MAIN_CONFIG_PATHS if context.path_exists(p)]
-    for path in existing_main:
-        seen_files.add(os.path.normpath(path))
+    existing_main = [p for p in MAIN_CONFIG_PATHS if context.is_file(p)]
+    seen_files.update(posixpath.normpath(path) for path in existing_main)
 
     main_directives: list[dict[str, Any]] = (
         main_reader.read_merge_configs_from_paths_list(existing_main).get(
@@ -166,29 +163,15 @@ def _collect_directives(context: SystemContext) -> list[dict[str, Any]]:
 
         if name == "confdir":
             for directory in args:
-                norm_dir = os.path.normpath(directory)
-                if (
-                    _is_runtime_path(norm_dir)
-                    or norm_dir in seen_conf_dirs
-                    or not context.path_exists(norm_dir)
-                ):
-                    continue
-                seen_conf_dirs.add(norm_dir)
                 all_directives.extend(
-                    conf_reader.read_config(norm_dir).get("directives", [])
+                    _read_unique_dir(context, directory, conf_reader, seen_conf_dirs)
                 )
         elif name == "sourcedir":
             for directory in args:
-                norm_dir = os.path.normpath(directory)
-                if (
-                    _is_runtime_path(norm_dir)
-                    or norm_dir in seen_source_dirs
-                    or not context.path_exists(norm_dir)
-                ):
-                    continue
-                seen_source_dirs.add(norm_dir)
                 all_directives.extend(
-                    source_reader.read_config(norm_dir).get("directives", [])
+                    _read_unique_dir(
+                        context, directory, source_reader, seen_source_dirs
+                    )
                 )
         elif name == "include" and args:
             all_directives.extend(
@@ -198,20 +181,13 @@ def _collect_directives(context: SystemContext) -> list[dict[str, Any]]:
             all_directives.append(directive)
 
     for conf_dir in DEFAULT_CONF_DIRS:
-        norm_dir = os.path.normpath(conf_dir)
-        if norm_dir not in seen_conf_dirs and context.path_exists(norm_dir):
-            seen_conf_dirs.add(norm_dir)
-            all_directives.extend(
-                conf_reader.read_config(norm_dir).get("directives", [])
-            )
-
+        all_directives.extend(
+            _read_unique_dir(context, conf_dir, conf_reader, seen_conf_dirs)
+        )
     for source_dir in DEFAULT_SOURCE_DIRS:
-        norm_dir = os.path.normpath(source_dir)
-        if norm_dir not in seen_source_dirs and context.path_exists(norm_dir):
-            seen_source_dirs.add(norm_dir)
-            all_directives.extend(
-                source_reader.read_config(norm_dir).get("directives", [])
-            )
+        all_directives.extend(
+            _read_unique_dir(context, source_dir, source_reader, seen_source_dirs)
+        )
 
     return all_directives
 
@@ -286,7 +262,7 @@ def scan(context: SystemContext) -> Chrony | None:
             else:
                 extra_lines.append(raw)
         elif name == "driftfile" and args:
-            parent = os.path.dirname(args[0])
+            parent = posixpath.dirname(args[0])
             if parent:
                 state_dir = parent
         elif name == "rtcsync":
@@ -345,7 +321,7 @@ def scan(context: SystemContext) -> Chrony | None:
 
     if not use_nts_global:
         for dump_dir, raw in ntsdumpdir_entries:
-            if os.path.normpath(dump_dir) != os.path.normpath(effective_state_dir):
+            if posixpath.normpath(dump_dir) != posixpath.normpath(effective_state_dir):
                 extra_lines.append(raw)
 
     # NixOS defaults enableRTCTrimming = true, which is incompatible with rtcsync.
