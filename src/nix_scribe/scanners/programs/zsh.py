@@ -58,9 +58,7 @@ def scan(context: SystemContext) -> Zsh | None:
     oh_my_zsh_plugins: list[str] = []
 
     for path in ZSH_RC_PATHS:
-        if not context.is_file(path):
-            continue
-        content = context.read_file(path)
+        content = context.read_optional_file(path)
         if content is None:
             continue
         parsed = parse_zsh_rc(content)

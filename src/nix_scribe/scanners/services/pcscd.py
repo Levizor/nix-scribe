@@ -39,7 +39,7 @@ def _parse_extra_args(raw: str) -> list[str]:
 
 
 def _read_reader_config(context: SystemContext, path: str) -> str | None:
-    content = context.read_file(path)
+    content = context.read_optional_file(path)
     if content is None:
         return None
     has_active_line = any(
@@ -53,10 +53,8 @@ def _read_reader_config(context: SystemContext, path: str) -> str | None:
 
 def _collect_reader_configs(context: SystemContext) -> list[str]:
     configs: list[str] = []
-    if context.is_file(READER_CONF_FILE):
-        snippet = _read_reader_config(context, READER_CONF_FILE)
-        if snippet:
-            configs.append(snippet)
+    if snippet := _read_reader_config(context, READER_CONF_FILE):
+        configs.append(snippet)
 
     if context.is_dir(READER_CONF_DIR):
         for path in context.list_files(READER_CONF_DIR):

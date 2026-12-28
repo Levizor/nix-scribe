@@ -8,8 +8,6 @@ and Debian/Ubuntu ``/etc/initramfs-tools/modules``.
 they belong to ``nixos-generate-config`` / ``hardware-configuration.nix``.
 """
 
-import posixpath
-
 from nix_scribe.lib.config_reader import ConfigReader
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.kernel import parse_modules
@@ -31,20 +29,12 @@ def _read_shell_conf(
 ) -> dict[str, list[str]]:
     # Join base and sorted drop-ins before parsing so `=` overrides and `+=` appends work in order.
     chunks: list[str] = []
-    if context.is_file(base_path):
-        content = context.read_file(base_path)
-        if content is not None:
-            chunks.append(content)
+    if (content := context.read_optional_file(base_path)) is not None:
+        chunks.append(content)
 
-    if context.is_dir(dropin_dir):
-        for entry in sorted(context.list_directory(dropin_dir)):
-            if not entry.endswith(".conf"):
-                continue
-            path = posixpath.join(dropin_dir, entry)
-            if context.is_file(path):
-                content = context.read_file(path)
-                if content is not None:
-                    chunks.append(content)
+    for path in context.list_files(dropin_dir, suffix=".conf"):
+        if (content := context.read_optional_file(path)) is not None:
+            chunks.append(content)
 
     if not chunks:
         return {}

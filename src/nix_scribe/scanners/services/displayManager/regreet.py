@@ -98,9 +98,9 @@ def scan(context: SystemContext) -> Regreet | None:
     if settings:
         mod.settings = settings
 
-    if context.is_file(REGREET_CSS_PATH):
-        css = context.read_file(REGREET_CSS_PATH)
-        if css is not None and css.strip():
-            mod.extraCss = css
+    if (
+        css := context.read_optional_file(REGREET_CSS_PATH)
+    ) is not None and css.strip():
+        mod.extraCss = css
 
     return mod

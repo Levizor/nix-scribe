@@ -79,9 +79,7 @@ def _scan_override_flags(context: SystemContext) -> tuple[bool, bool, str | None
 
 
 def _load_config_asset(context: SystemContext, path: str) -> Asset | None:
-    if not context.is_file(path):
-        return None
-    content = context.read_file(path)
+    content = context.read_optional_file(path)
     if not content or not content.strip():
         return None
     target_filename = f"thermald-{Path(path).name}"

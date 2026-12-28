@@ -56,9 +56,8 @@ def _filter_hosts(
 def scan(context: SystemContext) -> Networking | None:
     mod = Networking()
 
-    if context.path_exists("/etc/hostname"):
-        raw_host = context.read_file("/etc/hostname")
-        host = raw_host.strip() if raw_host is not None else ""
+    if (raw_host := context.read_optional_file("/etc/hostname")) is not None:
+        host = raw_host.strip()
         if host:
             mod.hostName = host
 

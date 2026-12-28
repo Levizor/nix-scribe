@@ -66,9 +66,7 @@ def _registered_program_shells(state: ScanState | None) -> set[str]:
 
 def _passwd_shell_basenames(context: SystemContext) -> set[str]:
     """Return shell basenames assigned as login shells in `/etc/passwd`."""
-    if not context.is_file(PASSWD_PATH):
-        return set()
-    content = context.read_file(PASSWD_PATH)
+    content = context.read_optional_file(PASSWD_PATH)
     if content is None:
         return set()
 
@@ -96,9 +94,7 @@ def _parse_shells_entries(content: str) -> list[str]:
 
 @shells.scanner()
 def scan(context: SystemContext, state: ScanState | None = None) -> Shells | None:
-    if not context.is_file(SHELLS_PATH):
-        return None
-    content = context.read_file(SHELLS_PATH)
+    content = context.read_optional_file(SHELLS_PATH)
     if content is None:
         return None
 

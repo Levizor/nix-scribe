@@ -32,11 +32,9 @@ def scan(context: SystemContext) -> Nano | None:
 
     mod = Nano(enable=True)
 
-    if context.path_exists("/etc/nanorc"):
-        content = context.read_file("/etc/nanorc")
-        if content is not None:
-            active = _extract_active_nanorc(content)
-            if active is not None:
-                mod.nanorc = active
+    if (content := context.read_optional_file("/etc/nanorc")) is not None:
+        active = _extract_active_nanorc(content)
+        if active is not None:
+            mod.nanorc = active
 
     return mod

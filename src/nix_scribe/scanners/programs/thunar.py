@@ -8,18 +8,13 @@ standalone `thunar-volman` binary. Built-in plugins shipped by Thunar itself
 """
 
 from nix_scribe.export.expr import nix_raw, nix_with_expr
-from nix_scribe.lib.context import SystemContext
+from nix_scribe.lib.context import SystemContext, lib_dirs
 from nix_scribe.lib.registry import Scanner
 from nix_scribe.modules.nixos.programs.thunar import Thunar
 
 thunar = Scanner("programs.thunar")
 
-THUNARX_PLUGIN_DIRS = (
-    "/usr/lib/thunarx-3",
-    "/usr/lib64/thunarx-3",
-    "/usr/lib/x86_64-linux-gnu/thunarx-3",
-    "/usr/lib/aarch64-linux-gnu/thunarx-3",
-)
+THUNARX_PLUGIN_DIRS = lib_dirs("thunarx-3")
 
 THUNARX_PLUGINS: dict[str, str] = {
     "thunar-archive-plugin.so": "thunar-archive-plugin",

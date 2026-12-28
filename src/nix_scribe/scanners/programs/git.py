@@ -11,14 +11,13 @@ GITCONFIG_PATH = "/etc/gitconfig"
 
 def _check_prompt_enabled(context: SystemContext) -> bool:
     for shell_init in ["/etc/bashrc", "/etc/bash.bashrc", "/etc/profile"]:
-        if context.path_exists(shell_init):
-            content = context.read_file(shell_init)
-            if content is not None and (
-                "__git_ps1" in content
-                or "git-prompt.sh" in content
-                or "git-sh-prompt" in content
-            ):
-                return True
+        content = context.read_optional_file(shell_init)
+        if content is not None and (
+            "__git_ps1" in content
+            or "git-prompt.sh" in content
+            or "git-sh-prompt" in content
+        ):
+            return True
     return False
 
 

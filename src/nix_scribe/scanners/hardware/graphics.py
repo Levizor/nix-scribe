@@ -10,7 +10,13 @@ import posixpath
 
 from nix_scribe.export import nix_annotated, nix_raw, nix_with_expr
 from nix_scribe.lib.config_reader import ConfigReader
-from nix_scribe.lib.context import SystemContext
+from nix_scribe.lib.context import (
+    LIB_DIR_64_SPLIT,
+    LIB_DIR_GENERIC,
+    LIB_DIRS_32_BASE,
+    LIB_DIRS_64_BASE,
+    SystemContext,
+)
 from nix_scribe.lib.parsers.icd import parse_icd_json, parse_opencl_icd
 from nix_scribe.lib.registry import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.hardware.graphics import Graphics
@@ -20,15 +26,6 @@ graphics = Scanner("hardware.graphics", phase=ScannerPhase.NORMAL)
 VULKAN_ICD_DIRS = ("/usr/share/vulkan/icd.d", "/etc/vulkan/icd.d")
 EGL_VENDOR_DIRS = ("/usr/share/glvnd/egl_vendor.d", "/etc/glvnd/egl_vendor.d")
 OPENCL_VENDOR_DIR = "/etc/OpenCL/vendors"
-
-LIB_DIR_GENERIC = "/usr/lib"
-LIB_DIR_64_SPLIT = "/usr/lib64"
-LIB_DIRS_64_BASE = (
-    "/usr/lib/x86_64-linux-gnu",
-    "/usr/lib/aarch64-linux-gnu",
-    LIB_DIR_64_SPLIT,
-)
-LIB_DIRS_32_BASE = ("/usr/lib32", "/usr/lib/i386-linux-gnu")
 
 NVIDIA_BINARY = "nvidia-smi"
 NVIDIA_GLX_LIB = "libGLX_nvidia.so.0"

@@ -14,7 +14,7 @@ import logging
 import re
 
 from nix_scribe.export import nix_raw
-from nix_scribe.lib.context import SystemContext
+from nix_scribe.lib.context import SystemContext, lib_dirs
 from nix_scribe.lib.registry import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.services.fprintd import Fprintd, FprintdTod
 
@@ -23,11 +23,7 @@ logger = logging.getLogger(__name__)
 fprintd = Scanner("services.fprintd", phase=ScannerPhase.NORMAL)
 
 FPRINTD_UNIT = "fprintd.service"
-TOD_DRIVER_DIRS = (
-    "/usr/lib/libfprint-2/tod-1",
-    "/usr/lib64/libfprint-2/tod-1",
-    "/usr/lib/x86_64-linux-gnu/libfprint-2/tod-1",
-)
+TOD_DRIVER_DIRS = lib_dirs("libfprint-2/tod-1")
 
 # Verified against nixpkgs libfprint-2-tod1-* package.nix install phases.
 # Goodix OEM plugins include a version suffix (e.g. libfprint-tod-goodix-550a-0.0.9.so).

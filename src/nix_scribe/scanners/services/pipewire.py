@@ -31,14 +31,7 @@ ALSA_CONFIG_PATHS = [
     "/etc/alsa/conf.d/99-pipewire-default.conf",
     "/etc/alsa/conf.d/50-pipewire.conf",
 ]
-ALSA_32BIT_PLUGIN_PATHS = [
-    "/usr/lib32/alsa-lib/libasound_module_pcm_pipewire.so",
-    "/usr/lib/i386-linux-gnu/alsa-lib/libasound_module_pcm_pipewire.so",
-]
-ALSA_FEDORA_PLUGINS = (
-    "/usr/lib64/alsa-lib/libasound_module_pcm_pipewire.so",
-    "/usr/lib/alsa-lib/libasound_module_pcm_pipewire.so",
-)
+ALSA_PLUGIN_REL_PATH = "alsa-lib/libasound_module_pcm_pipewire.so"
 
 LD_SO_CONF_DIR = "/etc/ld.so.conf.d"
 LIBJACK_SONAME_PATH = "/usr/lib/libjack.so.0"
@@ -131,12 +124,7 @@ def scan(context: SystemContext) -> Pipewire | None:
     )
     if _detect_alsa_enabled(context):
         mod.alsa_enable = True
-        # Fedora splits 64-bit /usr/lib64 and 32-bit /usr/lib; check both so Arch
-        # (/usr/lib64 -> lib) and Ubuntu (loader-only /usr/lib64) do not match.
-        if any(context.is_file(p) for p in ALSA_32BIT_PLUGIN_PATHS) or (
-            context.has_separate_lib64()
-            and all(context.is_file(p) for p in ALSA_FEDORA_PLUGINS)
-        ):
+        if context.has_32bit_library(ALSA_PLUGIN_REL_PATH):
             mod.alsa_support32Bit = True
 
     spa_reader = ConfigReader(context, parse_spa_json, normalize=False)

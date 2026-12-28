@@ -34,19 +34,10 @@ CLIENT_CONF = ("/etc/pulse/client.conf", "/etc/pulse/client.conf.d")
 DEFAULT_PA = ("/etc/pulse/default.pa", "/etc/pulse/default.pa.d")
 SYSTEM_PA = ("/etc/pulse/system.pa", "/etc/pulse/system.pa.d")
 
-PULSE_32BIT_LIB_PATHS = [
-    "/usr/lib32/libpulse.so.0",
-    "/usr/lib32/alsa-lib/libasound_module_pcm_pulse.so",
-    "/usr/lib/i386-linux-gnu/libpulse.so.0",
-    "/usr/lib/i386-linux-gnu/alsa-lib/libasound_module_pcm_pulse.so",
-]
-PULSE_FEDORA_LIB_PAIRS = [
-    ("/usr/lib64/libpulse.so.0", "/usr/lib/libpulse.so.0"),
-    (
-        "/usr/lib64/alsa-lib/libasound_module_pcm_pulse.so",
-        "/usr/lib/alsa-lib/libasound_module_pcm_pulse.so",
-    ),
-]
+PULSE_32BIT_REL_PATHS = (
+    "libpulse.so.0",
+    "alsa-lib/libasound_module_pcm_pulse.so",
+)
 
 # NixOS sets these daemon.config defaults via mkDefault; omit matching values.
 NIXOS_DAEMON_DEFAULTS: dict[str, str] = {
@@ -65,18 +56,6 @@ def _detect_pulseaudio_mode(context: SystemContext) -> tuple[bool, bool]:
         if ctl.unit_activation(PULSEAUDIO_SERVICE, PULSEAUDIO_SOCKET)[0]:
             return True, system_wide
     return False, False
-
-
-def _detect_support_32bit(context: SystemContext) -> bool:
-    # Fedora splits 64-bit /usr/lib64 and 32-bit /usr/lib; require both paths so
-    # Arch (/usr/lib64 -> lib) and Ubuntu (loader-only /usr/lib64) do not match.
-    return any(context.is_file(path) for path in PULSE_32BIT_LIB_PATHS) or (
-        context.has_separate_lib64()
-        and any(
-            context.is_file(lib64) and context.is_file(lib32)
-            for lib64, lib32 in PULSE_FEDORA_LIB_PAIRS
-        )
-    )
 
 
 def _apply_tcp_args(mod: Pulseaudio, args: dict[str, str]) -> None:
@@ -109,7 +88,7 @@ def scan(context: SystemContext) -> Pulseaudio | None:
     mod = Pulseaudio(enable=True)
     if system_wide:
         mod.systemWide = True
-    if _detect_support_32bit(context):
+    if context.has_32bit_library(*PULSE_32BIT_REL_PATHS):
         mod.support32Bit = True
 
     conf_reader = ConfigReader(
