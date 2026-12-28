@@ -8,9 +8,9 @@ either a binary or registration is present.
 
 from typing import Any
 
+from nix_scribe.lib.config_reader import ConfigReader
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.binfmt import parse_binfmt
-from nix_scribe.lib.parsers.parser import ConfigReader
 from nix_scribe.lib.registry import Scanner
 from nix_scribe.modules.nixos.programs.appimage import Appimage
 

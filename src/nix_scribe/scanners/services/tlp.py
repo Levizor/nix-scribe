@@ -8,8 +8,8 @@ Follows TLP's precedence order (`/etc/tlp.d/*.conf` then `/etc/tlp.conf`) and ex
 import re
 from typing import Any
 
+from nix_scribe.lib.config_reader import ConfigReader
 from nix_scribe.lib.context import SystemContext
-from nix_scribe.lib.parsers.parser import ConfigReader
 from nix_scribe.lib.parsers.tlp import parse_tlp_config
 from nix_scribe.lib.registry import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.services.tlp import Tlp

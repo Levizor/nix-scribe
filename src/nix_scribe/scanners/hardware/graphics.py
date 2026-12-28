@@ -9,9 +9,9 @@ artifacts attach a manual-setup hint rather than emitting ``hardware.nvidia``.
 import posixpath
 
 from nix_scribe.export import nix_annotated, nix_raw, nix_with_expr
+from nix_scribe.lib.config_reader import ConfigReader
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.icd import parse_icd_json, parse_opencl_icd
-from nix_scribe.lib.parsers.parser import ConfigReader
 from nix_scribe.lib.registry import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.hardware.graphics import Graphics
 

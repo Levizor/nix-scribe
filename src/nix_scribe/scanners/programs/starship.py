@@ -6,8 +6,8 @@ Per-user `~/.config/starship.toml` files and shell init snippets are out of scop
 NixOS handles shell integration defaults when `programs.starship.enable` is true.
 """
 
+from nix_scribe.lib.config_reader import ConfigReader
 from nix_scribe.lib.context import SystemContext
-from nix_scribe.lib.parsers.parser import ConfigReader
 from nix_scribe.lib.parsers.toml import parse_toml
 from nix_scribe.lib.registry import Scanner
 from nix_scribe.modules.nixos.programs.starship import Starship

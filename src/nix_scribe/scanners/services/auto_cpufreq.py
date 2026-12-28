@@ -5,9 +5,9 @@ reads `/etc/auto-cpufreq.conf` INI sections (`charger`, `battery`) into
 `services.auto-cpufreq.settings`, matching NixOS `pkgs.formats.ini { }`.
 """
 
+from nix_scribe.lib.config_reader import ConfigReader
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.ini import parse_ini
-from nix_scribe.lib.parsers.parser import ConfigReader
 from nix_scribe.lib.registry import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.services.auto_cpufreq import AutoCpufreq
 

@@ -11,10 +11,10 @@ from typing import Any
 
 from nix_scribe.export.expr import nix_raw
 from nix_scribe.export.renderer import escape_nix_string
+from nix_scribe.lib.config_reader import ConfigReader
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.greetd import parse_cage_regreet_args, split_command_head
 from nix_scribe.lib.parsers.ini import parse_bool
-from nix_scribe.lib.parsers.parser import ConfigReader
 from nix_scribe.lib.parsers.toml import parse_toml
 from nix_scribe.lib.registry import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.services.greetd import Greetd

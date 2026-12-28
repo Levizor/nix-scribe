@@ -10,10 +10,10 @@ import posixpath
 from typing import Any
 
 from nix_scribe.lib.asset import Asset
+from nix_scribe.lib.config_reader import ConfigReader
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.ini import parse_bool, parse_ini
 from nix_scribe.lib.parsers.nsswitch import parse_nsswitch
-from nix_scribe.lib.parsers.parser import ConfigReader
 from nix_scribe.lib.registry import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.services.avahi import Avahi
 

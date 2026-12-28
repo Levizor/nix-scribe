@@ -6,6 +6,7 @@ import posixpath
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
+from nix_scribe.lib.config_reader import collect_shadowed_files
 from nix_scribe.lib.parsers.systemd import SystemdUnit, parse_systemd_unit_files
 
 if TYPE_CHECKING:
@@ -242,8 +243,6 @@ class Systemctl:
         paths: list[str] = []
         if include_base and base_path is not None:
             paths.append(base_path)
-
-        from nix_scribe.lib.parsers.parser import collect_shadowed_files
 
         if template_base != unit_name:
             paths.extend(

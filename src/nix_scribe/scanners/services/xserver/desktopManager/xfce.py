@@ -5,9 +5,9 @@ Checks for `xfce4-session`, optional desktop/wm/screensaver binaries (`xfdesktop
 experimental Wayland session and compositor settings.
 """
 
+from nix_scribe.lib.config_reader import ConfigReader
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.ini import parse_ini
-from nix_scribe.lib.parsers.parser import ConfigReader
 from nix_scribe.lib.registry import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.services.xserver.desktopManager.xfce import (
     XFCE_DESKTOP_PACKAGES,

@@ -15,9 +15,9 @@ import posixpath
 from typing import Any
 
 from nix_scribe.export.expr import nix_raw
+from nix_scribe.lib.config_reader import ConfigReader
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.gnupg import parse_gpg_conf
-from nix_scribe.lib.parsers.parser import ConfigReader
 from nix_scribe.lib.parsers.scalars import parse_int
 from nix_scribe.lib.registry import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.programs.gnupg.agent import GnupgAgent

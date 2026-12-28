@@ -12,13 +12,13 @@ import logging
 import posixpath
 from typing import Any
 
+from nix_scribe.lib.config_reader import ConfigReader
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.fail2ban import (
     coerce_fail2ban_atom,
     parse_fail2ban_ini,
     split_fail2ban_list,
 )
-from nix_scribe.lib.parsers.parser import ConfigReader
 from nix_scribe.lib.parsers.scalars import parse_bool, parse_int
 from nix_scribe.lib.registry import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.services.fail2ban import (

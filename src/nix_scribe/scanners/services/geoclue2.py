@@ -11,9 +11,9 @@ import logging
 from functools import partial
 from typing import Any
 
+from nix_scribe.lib.config_reader import ConfigReader
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.ini import parse_bool, parse_ini
-from nix_scribe.lib.parsers.parser import ConfigReader
 from nix_scribe.lib.parsers.scalars import parse_number
 from nix_scribe.lib.registry import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.services.geoclue2 import (

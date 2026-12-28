@@ -9,9 +9,9 @@ import logging
 from pathlib import Path
 
 from nix_scribe.export import escape_nix_string, nix_annotated
+from nix_scribe.lib.config_reader import ConfigReader
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.ini import parse_ini
-from nix_scribe.lib.parsers.parser import ConfigReader
 from nix_scribe.lib.parsers.scalars import parse_number
 from nix_scribe.lib.registry import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.boot.plymouth import Plymouth

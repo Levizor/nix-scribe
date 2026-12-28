@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import TypeVar, cast
+from typing import Literal, TypeVar, cast
 
 logger = logging.getLogger(__name__)
 
@@ -22,6 +22,26 @@ class PackageClaim(Claim):
     """Claims a Nixpkgs package attribute managed by a specialized module."""
 
     attribute: str
+
+
+@dataclass(frozen=True, slots=True)
+class PortClaim(Claim):
+    """Claims a global TCP/UDP port or inclusive port range opened by a NixOS module."""
+
+    proto: Literal["tcp", "udp"]
+    start: int
+    end: int | None = None
+
+    def __post_init__(self) -> None:
+        if self.end is None:
+            object.__setattr__(self, "end", self.start)
+
+
+@dataclass(frozen=True, slots=True)
+class SysctlClaim(Claim):
+    """Claims a kernel sysctl key managed by a higher-level NixOS module."""
+
+    key: str
 
 
 T = TypeVar("T", bound=Claim)

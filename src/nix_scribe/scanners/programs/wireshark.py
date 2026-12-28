@@ -11,9 +11,9 @@ the `wireshark` group access to the `usbmon` subsystem.
 """
 
 from nix_scribe.export.expr import nix_raw
+from nix_scribe.lib.config_reader import ConfigReader, collect_shadowed_files
 from nix_scribe.lib.context import COMMON_TARGET_BINARIES_PATHS, SystemContext
 from nix_scribe.lib.parsers.group import parse_group
-from nix_scribe.lib.parsers.parser import ConfigReader, collect_shadowed_files
 from nix_scribe.lib.parsers.udev import parse_udev_rule_tokens, parse_udev_rules
 from nix_scribe.lib.registry import Scanner
 from nix_scribe.modules.nixos.programs.wireshark import Wireshark

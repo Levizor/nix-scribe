@@ -8,10 +8,10 @@ Reads shadowed `/etc`, `/usr/local/lib`, and `/usr/lib` `zram-generator.conf{,.d
 import logging
 import re
 
+from nix_scribe.lib.config_reader import ConfigReader
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.ini import parse_ini
 from nix_scribe.lib.parsers.kv import parse_kv
-from nix_scribe.lib.parsers.parser import ConfigReader
 from nix_scribe.lib.parsers.scalars import parse_int
 from nix_scribe.lib.parsers.zram import parse_zram_size
 from nix_scribe.lib.registry import Scanner, ScannerPhase

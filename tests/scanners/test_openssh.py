@@ -1,5 +1,5 @@
+from nix_scribe.lib.claims import PortClaim
 from nix_scribe.lib.context import SystemContext
-from nix_scribe.modules.nixos.networking.firewall import PortClaim
 from nix_scribe.scanners.services.openssh import scan as scan_openssh
 
 

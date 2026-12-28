@@ -1,5 +1,5 @@
 import math
-import os
+import posixpath
 import re
 import shlex
 from typing import Any
@@ -274,7 +274,7 @@ def parse_xserverrc(content: str) -> dict[str, Any]:
         if idx >= len(tokens):
             continue
 
-        if os.path.basename(tokens[idx]) in XORG_SERVER_BINARIES:
+        if posixpath.basename(tokens[idx]) in XORG_SERVER_BINARIES:
             args.extend(
                 token for token in tokens[idx + 1 :] if token not in ("$@", "$*")
             )

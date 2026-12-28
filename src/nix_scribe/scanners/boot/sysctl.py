@@ -7,12 +7,12 @@ either owned by `networking.enableIPv6` or already at the default `0`.
 
 import re
 
-from nix_scribe.lib.claims import ClaimRegistry
+from nix_scribe.lib.claims import ClaimRegistry, SysctlClaim
+from nix_scribe.lib.config_reader import ConfigReader
 from nix_scribe.lib.context import SystemContext
-from nix_scribe.lib.parsers.parser import ConfigReader
 from nix_scribe.lib.parsers.sysctl import parse_sysctl
 from nix_scribe.lib.registry import Scanner, ScannerPhase
-from nix_scribe.modules.nixos.boot.sysctl import Sysctl, SysctlClaim
+from nix_scribe.modules.nixos.boot.sysctl import Sysctl
 
 sysctl = Scanner("boot.sysctl", phase=ScannerPhase.LATE)
 

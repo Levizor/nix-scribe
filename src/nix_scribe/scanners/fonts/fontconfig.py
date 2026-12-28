@@ -9,9 +9,9 @@ from `local.conf` so stock distro `conf.d` metric-alias files are not echoed.
 
 from typing import Any
 
+from nix_scribe.lib.config_reader import ConfigReader
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.fontconfig import parse_fontconfig
-from nix_scribe.lib.parsers.parser import ConfigReader
 from nix_scribe.lib.registry import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.fonts.fontconfig import (
     Fontconfig,

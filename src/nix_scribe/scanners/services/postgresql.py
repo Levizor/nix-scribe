@@ -11,8 +11,8 @@ import posixpath
 from typing import Any
 
 from nix_scribe.export.expr import nix_raw
+from nix_scribe.lib.config_reader import ConfigReader
 from nix_scribe.lib.context import SystemContext
-from nix_scribe.lib.parsers.parser import ConfigReader
 from nix_scribe.lib.parsers.postgresql import (
     parse_pg_hba_include,
     parse_pg_hba_lines,

@@ -9,9 +9,9 @@ import logging
 from typing import Any
 
 from nix_scribe.export import nix_annotated
+from nix_scribe.lib.config_reader import ConfigReader, collect_shadowed_files
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.fstab import parse_fstab, parse_mount_options
-from nix_scribe.lib.parsers.parser import ConfigReader, collect_shadowed_files
 from nix_scribe.lib.parsers.tmpfiles import parse_tmpfiles
 from nix_scribe.lib.registry import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.boot.tmp import Tmp
