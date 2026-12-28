@@ -108,11 +108,10 @@ class NixScribe:
         )
 
     def _clear_empty_results(self, system_config: SystemConfiguration) -> None:
-        """Mark scanners as skipped and drop their claims when filtering removes all output."""
+        """Mark scanners as skipped when post-scan filtering removed all of their output."""
         for scanner_name, result in list(self.state.results.items()):
             if result is not None and scanner_name not in system_config.sources:
                 self.state.record_result(scanner_name, None)
-                self.state.claims.remove_by(scanner_name)
 
     def scan(self, observer: ScanObserver | None = None) -> SystemConfiguration:
         """Runs all scheduled scanners and returns a deterministic SystemConfiguration."""
