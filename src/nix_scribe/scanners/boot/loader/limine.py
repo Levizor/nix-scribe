@@ -225,29 +225,24 @@ def _apply_style(
     mod: Limine,
 ) -> None:
     style = LimineStyle()
-    has_style = False
 
     wallpapers = _load_wallpapers(
         context, conf_path, _all_values(globals_map, "wallpaper", "term_wallpaper")
     )
     if wallpapers:
         style.wallpapers = wallpapers
-        has_style = True
 
     wallpaper_style = _last_value(
         globals_map, "wallpaper_style", "term_wallpaper_style"
     )
     if wallpaper_style and wallpaper_style.lower() in VALID_WALLPAPER_STYLES:
         style.wallpaperStyle = wallpaper_style.lower()
-        has_style = True
 
     backdrop = _last_value(globals_map, "backdrop", "term_backdrop")
     if _is_hex_color(backdrop):
         style.backdrop = backdrop
-        has_style = True
 
     iface = LimineStyleInterface()
-    has_iface = False
     for target, keys in (
         ("resolution", ("interface_resolution",)),
         ("branding", ("interface_branding",)),
@@ -255,7 +250,6 @@ def _apply_style(
         val = _last_value(globals_map, *keys)
         if val:
             setattr(iface, target, val)
-            has_iface = True
 
     # NixOS writes these colors verbatim into modern limine.conf; skip legacy ANSI indices.
     for target, keys in (
@@ -269,24 +263,19 @@ def _apply_style(
         val = _last_value(globals_map, *keys)
         if _is_hex_color(val):
             setattr(iface, target, val)
-            has_iface = True
 
     help_hidden = parse_bool(_last_value(globals_map, "interface_help_hidden"))
     if help_hidden is not None:
         iface.helpHidden = help_hidden
-        has_iface = True
 
-    if has_iface:
+    if iface.configured_fields():
         style.interface = iface
-        has_style = True
 
     term = LimineStyleGraphicalTerminal()
-    has_term = False
 
     graphics = parse_bool(_last_value(globals_map, "graphics"))
     if graphics is not None:
         term.enable = graphics
-        has_term = True
 
     for target, key in (
         ("font_scale", "term_font_scale"),
@@ -296,7 +285,6 @@ def _apply_style(
         val = _last_value(globals_map, key)
         if val:
             setattr(term, target, val)
-            has_term = True
 
     for target, key, allow_alpha in (
         ("foreground", "term_foreground", False),
@@ -307,7 +295,6 @@ def _apply_style(
         val = _last_value(globals_map, key)
         if _is_hex_color(val, allow_alpha=allow_alpha):
             setattr(term, target, val)
-            has_term = True
 
     for target, key in (
         ("font_spacing", "term_font_spacing"),
@@ -317,13 +304,11 @@ def _apply_style(
         num = parse_int(_last_value(globals_map, key))
         if num is not None:
             setattr(term, target, num)
-            has_term = True
 
-    if has_term:
+    if term.configured_fields():
         style.graphicalTerminal = term
-        has_style = True
 
-    if has_style:
+    if style.configured_fields():
         mod.style = style
 
 

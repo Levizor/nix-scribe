@@ -69,7 +69,6 @@ def _build_default_fonts(
     local_aliases: dict[str, dict[str, Any]],
 ) -> FontconfigDefaultFonts | None:
     defaults = FontconfigDefaultFonts()
-    populated = False
 
     for xml_family, attr_name in DEFAULT_FONT_FAMILIES.items():
         # local.conf (priority 51) overrides conf.d generic family preferences.
@@ -79,9 +78,8 @@ def _build_default_fonts(
         prefer = source.get("prefer")
         if isinstance(prefer, list) and prefer:
             setattr(defaults, attr_name, list(prefer))
-            populated = True
 
-    return defaults if populated else None
+    return defaults if defaults.configured_fields() else None
 
 
 def _build_custom_aliases(
@@ -92,13 +90,11 @@ def _build_custom_aliases(
         if family in DEFAULT_FONT_FAMILIES or not isinstance(entry, dict):
             continue
         alias_mod = FontconfigAliasesEntry()
-        populated = False
         for field in ("prefer", "accept", "default"):
             values = entry.get(field)
             if isinstance(values, list) and values:
                 setattr(alias_mod, field, list(values))
-                populated = True
-        if not populated:
+        if not alias_mod.configured_fields():
             continue
         binding = entry.get("binding")
         if isinstance(binding, str) and binding in BINDING_VALUES:
@@ -144,45 +140,34 @@ def scan(context: SystemContext) -> Fontconfig | None:
     ]
 
     mod = Fontconfig()
-    has_settings = False
 
     if isinstance(edits.get("antialias"), bool):
         mod.antialias = edits["antialias"]
-        has_settings = True
 
     hinting = FontconfigHinting()
-    has_hinting = False
     if isinstance(edits.get("hinting"), bool):
         hinting.enable = edits["hinting"]
-        has_hinting = True
     if isinstance(edits.get("autohint"), bool):
         hinting.autohint = edits["autohint"]
-        has_hinting = True
     hintstyle = edits.get("hintstyle")
     if isinstance(hintstyle, str) and hintstyle.lower() in HINTSTYLE_MAP:
         hinting.style = HINTSTYLE_MAP[hintstyle.lower()]
-        has_hinting = True
-    if has_hinting:
+    if hinting.configured_fields():
         mod.hinting = hinting
-        has_settings = True
 
     rgba = edits.get("rgba")
     if isinstance(rgba, str) and rgba.lower() in RGBA_VALUES:
         mod.subpixel_rgba = rgba.lower()
-        has_settings = True
 
     lcdfilter = edits.get("lcdfilter")
     if isinstance(lcdfilter, str) and lcdfilter.lower() in LCDFILTER_MAP:
         mod.subpixel_lcdfilter = LCDFILTER_MAP[lcdfilter.lower()]
-        has_settings = True
 
     if isinstance(edits.get("embeddedbitmap"), bool):
         mod.useEmbeddedBitmaps = edits["embeddedbitmap"]
-        has_settings = True
 
     if any(pat.get("scalable") is False for pat in reject_patterns):
         mod.allowBitmaps = False
-        has_settings = True
 
     default_fonts = _build_default_fonts(
         conf_d_data.get("aliases", {}),
@@ -190,14 +175,12 @@ def scan(context: SystemContext) -> Fontconfig | None:
     )
     if default_fonts is not None:
         mod.defaultFonts = default_fonts
-        has_settings = True
 
     custom_aliases = _build_custom_aliases(local_data.get("aliases", {}))
     if custom_aliases:
         mod.aliases = custom_aliases
-        has_settings = True
 
-    if not has_settings:
+    if not mod.configured_fields():
         return None
 
     mod.enable = True

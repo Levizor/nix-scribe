@@ -9,12 +9,9 @@ vim = Scanner("programs.vim")
 
 def _is_default_editor(context: SystemContext) -> bool:
     if context.path_exists("/usr/bin/editor"):
-        try:
-            editor_path = context.readlink("/usr/bin/editor", recursive=True)
-            if editor_path and ("vim" in editor_path.split("/")[-1]):
-                return True
-        except Exception:
-            pass
+        editor_path = context.readlink("/usr/bin/editor", recursive=True)
+        if editor_path and ("vim" in editor_path.split("/")[-1]):
+            return True
 
     for file_path in ["/etc/profile", "/etc/environment"]:
         if context.path_exists(file_path):

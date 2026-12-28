@@ -5,7 +5,7 @@ configs in `/etc/udisks2/*.conf`, and checks `/etc/udev/rules.d` for global
 `UDISKS_FILESYSTEM_SHARED` rules (`mountOnMedia`).
 """
 
-import os
+import posixpath
 import re
 from functools import partial
 from typing import Any
@@ -104,15 +104,8 @@ def _scan_settings(context: SystemContext) -> dict[str, Any]:
     reader = ConfigReader(context, _parse_gkeyfile, normalize=True)
     settings: dict[str, Any] = {}
 
-    for filename in context.list_directory(UDISKS2_CONFIG_DIR):
-        if not filename.endswith(".conf"):
-            continue
-        file_path = f"{UDISKS2_CONFIG_DIR}/{filename}"
-        if not context.path_exists(file_path):
-            continue
-        if os.path.isdir(context.resolve_path(file_path)):
-            continue
-
+    for file_path in context.list_files(UDISKS2_CONFIG_DIR, suffix=".conf"):
+        filename = posixpath.basename(file_path)
         parsed = reader.read_config(file_path)
 
         if filename == UDISKS2_MAIN_CONF:

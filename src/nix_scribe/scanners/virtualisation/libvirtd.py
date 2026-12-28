@@ -102,25 +102,21 @@ def scan(context: SystemContext) -> Libvirtd | None:
             mod.firewallBackend = backend
 
     qemu = LibvirtdQemu()
-    has_qemu = False
     if context.is_file(QEMU_CONF_PATH):
         qemu_conf = libvirt_reader.read_config(QEMU_CONF_PATH)
         user = qemu_conf.get("user")
         if isinstance(user, str) and user.strip():
             # NixOS defaults qemu.runAsRoot = true; any non-root user maps to qemu-libvirtd.
             qemu.runAsRoot = user.strip() in ROOT_USER_VALUES
-            has_qemu = True
 
     if context.find_executable_path("swtpm"):
         qemu.swtpm_enable = True
-        has_qemu = True
 
     if _has_virtiofsd(context):
         qemu.vhostUserPackages = nix_with_expr("pkgs", [nix_raw("virtiofsd")])
         mod.claim("virtiofsd")
-        has_qemu = True
 
-    if has_qemu:
+    if qemu.configured_fields():
         mod.qemu = qemu
 
     if context.is_file(NSSWITCH_PATH):

@@ -6,9 +6,8 @@ through `xdg.portal.wlr.enable` and `xdg-desktop-portal-lxqt` through
 `xdg.portal.lxqt.enable`.
 """
 
-import configparser
 import logging
-import os
+import posixpath
 from typing import Any
 
 from nix_scribe.export.expr import nix_raw, nix_with_expr
@@ -52,16 +51,8 @@ def _detect_installed_portals(context: SystemContext) -> set[str]:
     """Returns recognized portal backend names found in portal description directories."""
     detected: set[str] = set()
     for portals_dir in PORTALS_DIRS:
-        if not context.path_exists(portals_dir):
-            continue
-        for entry in context.list_directory(portals_dir):
-            if not entry.endswith(PORTAL_FILE_SUFFIX):
-                continue
-            entry_path = os.path.join(portals_dir, entry)
-            if not context.path_exists(entry_path):
-                continue
-            if context.is_dir(entry_path):
-                continue
+        for entry_path in context.list_files(portals_dir, suffix=PORTAL_FILE_SUFFIX):
+            entry = posixpath.basename(entry_path)
             stem = entry.removesuffix(PORTAL_FILE_SUFFIX)
             if stem in PORTAL_PACKAGES:
                 detected.add(stem)
@@ -84,7 +75,8 @@ def _scan_portals_config(
     reader = ConfigReader(context, parse_ini, normalize=False)
     result: dict[str, dict[str, list[str]]] = {}
 
-    for filename in context.list_directory(PORTAL_CONF_DIR):
+    for file_path in context.list_files(PORTAL_CONF_DIR):
+        filename = posixpath.basename(file_path)
         # NixOS links xdg.portal.config.common to portals.conf and other keys to <desktop>-portals.conf.
         if filename == PORTALS_CONF_FILENAME:
             desktop = "common"
@@ -95,17 +87,7 @@ def _scan_portals_config(
         else:
             continue
 
-        file_path = os.path.join(PORTAL_CONF_DIR, filename)
-        if not context.path_exists(file_path):
-            continue
-        if context.is_dir(file_path):
-            continue
-
-        try:
-            parsed = reader.read_config(file_path)
-        except configparser.Error as e:
-            logger.warning("Failed to parse %s: %s", file_path, e)
-            continue
+        parsed = reader.read_config(file_path)
 
         preferred = parsed.get("preferred")
         if not isinstance(preferred, dict) or not preferred:
@@ -134,11 +116,7 @@ def _scan_wlr_settings(context: SystemContext) -> dict[str, Any]:
         return {}
 
     reader = ConfigReader(context, parse_ini, normalize=True)
-    try:
-        parsed = reader.read_config(WLR_CONFIG_PATH)
-    except configparser.Error as e:
-        logger.warning("Failed to parse %s: %s", WLR_CONFIG_PATH, e)
-        return {}
+    parsed = reader.read_config(WLR_CONFIG_PATH)
 
     return {
         section: values

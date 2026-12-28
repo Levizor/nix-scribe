@@ -6,7 +6,6 @@ keepTerminfo defaults, and wheel-only binary permissions, passing remaining
 custom lines through extraConfig.
 """
 
-import logging
 import re
 
 from nix_scribe.lib.context import SystemContext
@@ -18,8 +17,6 @@ from nix_scribe.lib.parsers.sudoers import (
 )
 from nix_scribe.lib.registry import Scanner
 from nix_scribe.modules.nixos.security.sudo import Sudo
-
-logger = logging.getLogger(__name__)
 
 sudo = Scanner("security.sudo")
 

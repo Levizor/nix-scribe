@@ -56,35 +56,12 @@ def _parse_positive_int(raw: str, key: str) -> int | None:
     return value
 
 
-def _is_masked_or_broken(context: SystemContext, path: str) -> bool:
-    return context.is_masked(path) or not context.path_exists(path)
-
-
-def _collect_zram_generator_dropins(context: SystemContext) -> list[str]:
-    dropins: dict[str, str | None] = {}
-    for dropin_dir in ZRAM_GENERATOR_DROPIN_DIRS:
-        for name in context.list_directory(dropin_dir):
-            if not name.endswith(".conf") or name in dropins:
-                continue
-            path = f"{dropin_dir}/{name}"
-            if not (context.is_symlink(path) or context.path_exists(path)):
-                continue
-            dropins[name] = None if _is_masked_or_broken(context, path) else path
-
-    return [path for _, path in sorted(dropins.items()) if path is not None]
-
-
 def _scan_zram_generator(context: SystemContext) -> ZramSwap | None:
-    active_paths: list[str] = []
-    for main_path in ZRAM_GENERATOR_MAIN_PATHS:
-        if context.is_symlink(main_path) or context.path_exists(main_path):
-            if not _is_masked_or_broken(context, main_path):
-                active_paths.append(main_path)
-            break
-    active_paths.extend(_collect_zram_generator_dropins(context))
-
-    reader = ConfigReader(context, parse_ini, normalize=False)
-    config = reader.read_merge_configs_from_paths_list(active_paths)
+    reader = ConfigReader(context, parse_ini, suffix=".conf", normalize=False)
+    config = reader.read_shadowed_configs(
+        ZRAM_GENERATOR_DROPIN_DIRS,
+        base_files=ZRAM_GENERATOR_MAIN_PATHS,
+    )
 
     swap_sections: list[tuple[int, dict[str, str]]] = []
     for name, section in config.items():

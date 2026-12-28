@@ -4,8 +4,6 @@ Reads `/etc/localtime` symlinks across Ubuntu, Fedora, and Arch with fallback to
 Debian/Ubuntu `/etc/timezone`, and checks `/etc/adjtime` for local-time RTC mode.
 """
 
-import logging
-
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.time import (
     parse_adjtime,
@@ -14,8 +12,6 @@ from nix_scribe.lib.parsers.time import (
 )
 from nix_scribe.lib.registry import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.time.time import Time
-
-logger = logging.getLogger(__name__)
 
 time = Scanner("time", phase=ScannerPhase.NORMAL)
 

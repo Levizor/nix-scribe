@@ -7,7 +7,6 @@ when they differ from NixOS defaults, strips NixOS-managed or default INI keys
 and preserves remaining non-empty sections in settings.
 """
 
-import logging
 from typing import Any
 
 from nix_scribe.lib.context import SystemContext
@@ -18,8 +17,6 @@ from nix_scribe.modules.nixos.networking.networkmanager import (
     NetworkManager,
     NetworkManagerWifi,
 )
-
-logger = logging.getLogger(__name__)
 
 NETWORKMANAGER_CONFIG_PATHS = [
     "/etc/NetworkManager/NetworkManager.conf",

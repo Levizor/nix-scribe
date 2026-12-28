@@ -5,7 +5,6 @@ claims so module-managed software is not duplicated. Emits explicit user package
 keeps pre-installed distro utilities commented out for manual review.
 """
 
-import logging
 from typing import Any
 
 from nix_scribe.export.expr import (
@@ -25,8 +24,6 @@ from nix_scribe.lib.packages.models import (
 )
 from nix_scribe.lib.registry import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.environment.system_packages import SystemPackages
-
-logger = logging.getLogger(__name__)
 
 system_packages = Scanner(
     "environment.system_packages",
