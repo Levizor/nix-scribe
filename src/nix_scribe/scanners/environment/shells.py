@@ -16,6 +16,7 @@ from nix_scribe.lib.state import ScanState
 from nix_scribe.modules.nixos.environment.shells import Shells
 from nix_scribe.modules.nixos.programs.bash import Bash
 from nix_scribe.modules.nixos.programs.fish import Fish
+from nix_scribe.modules.nixos.programs.xonsh import Xonsh
 from nix_scribe.modules.nixos.programs.zsh import Zsh
 
 shells = Scanner("environment.shells", phase=ScannerPhase.LATE)
@@ -45,6 +46,7 @@ PROGRAM_SHELL_MODULES: dict[str, type[NixModule]] = {
     "bash": Bash,
     "zsh": Zsh,
     "fish": Fish,
+    "xonsh": Xonsh,
 }
 
 
@@ -58,15 +60,6 @@ def _registered_program_shells(state: ScanState | None) -> set[str]:
         mod = state.get(mod_cls)
         if mod is not None and getattr(mod, "enable", False) is True:
             registered.add(shell_name)
-
-    # programs.xonsh registers environment.shells in NixOS, though no contract exists here yet.
-    for mod in state.results.values():
-        if (
-            mod is not None
-            and mod.prefix == "programs.xonsh"
-            and getattr(mod, "enable", False) is True
-        ):
-            registered.add("xonsh")
 
     return registered
 

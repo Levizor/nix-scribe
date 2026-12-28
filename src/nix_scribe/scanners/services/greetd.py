@@ -114,9 +114,10 @@ def scan(context: SystemContext) -> Greetd | None:
                         mod.useTextGreeter = True
                     pkg = GREETER_PACKAGE_MAP.get(binary)
                     if pkg is not None:
+                        escaped_binary = escape_nix_string(binary)[1:-1]
                         escaped_rest = escape_nix_string(rest)[1:-1]
                         default_session["command"] = nix_raw(
-                            f'"${{pkgs.{pkg}}}/bin/{binary}{escaped_rest}"'
+                            f'"${{pkgs.{pkg}}}/bin/{escaped_binary}{escaped_rest}"'
                         )
                         mod.add_argument("pkgs")
                         if pkg != "greetd":

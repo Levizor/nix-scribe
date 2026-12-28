@@ -4,7 +4,7 @@ from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.registry import Scanner
 from nix_scribe.modules.nixos.programs.virt_manager import VirtManager
 
-virt_manager = Scanner("programs.virt_manager")
+virt_manager = Scanner("programs.virt-manager")
 
 
 @virt_manager.scanner()

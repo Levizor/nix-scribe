@@ -64,15 +64,19 @@ def _unique_name(base: str, used: set[str]) -> str:
     return candidate
 
 
-def _unique_aspect_name(component_key: str, used: set[str]) -> str:
+def _unique_aspect_name(
+    component_key: str,
+    used: set[str],
+    colliding_leaves: frozenset[str] = frozenset(),
+) -> str:
     """Derives a globally unique flake.nixosModules.<aspect> attribute name.
 
-    Examples:
-        ('boot.loader.grub', set())         -> 'grub'
-        ('services.ssh', {'ssh'})           -> 'services-ssh'
+    Unique leaves stay short (e.g. 'grub'), while colliding leaves qualify all
+    participating components consistently regardless of iteration order
+    (e.g. 'programs-ssh' and 'services-ssh').
     """
     leaf = component_key.split(".")[-1]
-    if leaf not in used:
+    if leaf not in colliding_leaves and leaf not in used:
         used.add(leaf)
         return leaf
 
@@ -136,7 +140,19 @@ class FlakePartsExporter:
         used_aspects: set[str] = set()
         emitted_aspects: list[str] = []
 
-        for category, cat_cfg in config.by_category().items():
+        # Pre-count leaves across all emitted components so collisions qualify both sides.
+        leaf_counts: dict[str, int] = {}
+        categories_map = config.by_category()
+        for cat_cfg in categories_map.values():
+            for comp_key, comp_cfg in cat_cfg.by_component().items():
+                if comp_cfg.options:
+                    leaf = comp_key.split(".")[-1]
+                    leaf_counts[leaf] = leaf_counts.get(leaf, 0) + 1
+        colliding_leaves = frozenset(
+            leaf for leaf, count in leaf_counts.items() if count > 1
+        )
+
+        for category, cat_cfg in categories_map.items():
             cat_dir = _unique_name(
                 _safe_tree_segment(category, fallback="default"),
                 used_categories,
@@ -149,7 +165,9 @@ class FlakePartsExporter:
                     stem = _safe_tree_segment(raw_stem, fallback="aspect")
                     if stem != raw_stem:
                         stem = _unique_name(stem, used_stems)
-                    aspect_name = _unique_aspect_name(comp_key, used_aspects)
+                    aspect_name = _unique_aspect_name(
+                        comp_key, used_aspects, colliding_leaves
+                    )
 
                     aspect_nix = self._render_aspect_file(
                         comp_cfg,

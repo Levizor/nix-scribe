@@ -8,7 +8,7 @@ from nix_scribe.modules.nixos.boot.kernel import Kernel
 
 logger = logging.getLogger(__name__)
 
-kernel = Scanner("boot.kernel")
+kernel = Scanner("boot.kernel", default_enabled=False)
 
 MODULES_PATHS = [
     "/etc/modules",

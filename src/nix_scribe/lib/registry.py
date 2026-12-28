@@ -190,7 +190,7 @@ class ScannerRegistry:
 
     def reset(self) -> None:
         """Resets default blacklist and filter state without wiping loaded scanners."""
-        self.default_blacklist: set[str] = {"boot.kernel"}
+        self.default_blacklist: set[str] = set()
 
     def register(self, module: Scanner) -> None:
         """Registers a scanner in the registry."""

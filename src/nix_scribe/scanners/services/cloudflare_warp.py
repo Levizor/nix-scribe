@@ -19,7 +19,7 @@ from nix_scribe.lib.registry import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.networking.firewall import PortClaim
 from nix_scribe.modules.nixos.services.cloudflare_warp import CloudflareWarp
 
-cloudflare_warp = Scanner("services.cloudflare_warp", phase=ScannerPhase.NORMAL)
+cloudflare_warp = Scanner("services.cloudflare-warp", phase=ScannerPhase.NORMAL)
 
 UNIT_NAME = "warp-svc.service"
 DEFAULT_ROOT_DIR = "/var/lib/cloudflare-warp"

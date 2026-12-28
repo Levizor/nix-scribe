@@ -204,8 +204,9 @@ def test_flake_parts_aspect_collisions_hosts_category_and_underscore_sanitizatio
     )
     assert 'system = "aarch64-linux";' in host_nix
     assert "modules = with self.nixosModules; [" in host_nix
-    assert "\n      ssh\n" in host_nix
+    assert "\n      services-ssh\n" in host_nix
     assert "\n      programs-ssh\n" in host_nix
+    assert "\n      ssh\n" not in host_nix
     assert "\n      custom\n" in host_nix
 
 

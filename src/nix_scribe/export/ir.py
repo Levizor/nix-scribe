@@ -24,6 +24,9 @@ UNSET: Any = _UnsetType()
 
 _VALID_IDENT_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_\-]*$")
 _UNESCAPED_QUOTE_SEGMENT_RE = re.compile(r'^"(?:[^"\\]|\\.)*"$')
+NIX_KEYWORDS: frozenset[str] = frozenset(
+    {"assert", "else", "if", "in", "inherit", "let", "or", "rec", "then", "with"}
+)
 
 
 def _split_dots_outside_quotes(raw_path: str) -> list[str]:
@@ -158,7 +161,7 @@ def format_segment(segment: str) -> str:
         'wifi.powersave' -> '"wifi.powersave"'
         '${interp}'      -> '"\\${interp}"'
     """
-    if _VALID_IDENT_RE.match(segment):
+    if _VALID_IDENT_RE.match(segment) and segment not in NIX_KEYWORDS:
         return segment
     escaped = (
         segment.replace("\\", "\\\\")
@@ -285,7 +288,7 @@ CATEGORY_ORDER: tuple[str, ...] = (
     "services",
     "xdg",
     "virtualisation",
-    "zram_swap",
+    "zramSwap",
     "fonts",
     "programs",
     "environment",
