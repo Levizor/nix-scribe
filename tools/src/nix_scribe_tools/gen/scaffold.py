@@ -7,6 +7,10 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from nix_scribe.lib.nix_module import UNSET, NixModule
+from nix_scribe_tools.gen.inspect import (
+    clean_markdown_description,
+    iter_prefix_options,
+)
 from nix_scribe_tools.gen.types import map_nix_type
 from nix_scribe_tools.nixpkgs_data import extract_option_default
 
@@ -45,35 +49,21 @@ def _to_field_name(nix_name: str) -> tuple[str, bool]:
 
 
 def _first_sentence(description: str | None) -> str | None:
-    if not description:
-        return None
-    cleaned = " ".join(
-        line.strip() for line in description.splitlines() if line.strip()
-    )
+    cleaned = clean_markdown_description(description)
     if not cleaned:
         return None
-    cleaned = re.sub(r"\{[a-z]+\}`([^`]+)`", r"\1", cleaned)
     if len(cleaned) > 100:
-        cleaned = cleaned[:97].rstrip() + "..."
+        return cleaned[:97].rstrip() + "..."
     return cleaned
 
 
 def _build_option_tree(prefix: str, options: dict[str, dict[str, Any]]) -> _OptionNode:
     root = _OptionNode(name=prefix)
-    dot_prefix = f"{prefix}."
-
-    for key, meta in sorted(options.items()):
+    for _, parts, meta in iter_prefix_options(prefix, options):
         if meta.get("readOnly"):
             continue
-        if key == prefix:
+        if not parts:
             root.option_meta = meta
-            continue
-        if not key.startswith(dot_prefix):
-            continue
-
-        rel = key[len(dot_prefix) :]
-        parts = rel.split(".")
-        if any(p == "_module" for p in parts):
             continue
 
         curr = root

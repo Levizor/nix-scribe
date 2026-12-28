@@ -9,7 +9,7 @@ from nix_scribe.lib.parsers.apt import parse_deb822
 from nix_scribe_tools.nixpkgs_data import DEFAULT_CACHE_TTL_SECONDS
 from nix_scribe_tools.probe.archives import parse_deb_archive
 from nix_scribe_tools.probe.cache import is_cache_fresh, write_atomic
-from nix_scribe_tools.probe.models import ArchiveContents
+from nix_scribe_tools.probe.models import ArchiveContents, format_truncated_list
 from nix_scribe_tools.probe.providers.base import DistroProvider, ProbeContext
 
 DEFAULT_UBUNTU_RELEASE = "noble"
@@ -111,9 +111,7 @@ class UbuntuProvider(DistroProvider):
 
         source_bins = _find_packages_for_source(loaded_indices, package)
         if source_bins:
-            preview = ", ".join(source_bins[:15])
-            if len(source_bins) > 15:
-                preview += f", ... (+{len(source_bins) - 15} more)"
+            preview = format_truncated_list(source_bins)
             raise LookupError(
                 f"'{package}' is an Ubuntu source package (not a binary .deb). "
                 f"Binary packages: {preview} (pass --ubuntu <pkg>)"

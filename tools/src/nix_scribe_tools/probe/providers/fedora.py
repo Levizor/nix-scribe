@@ -12,7 +12,7 @@ from nix_scribe_tools.nixpkgs_data import DEFAULT_CACHE_TTL_SECONDS
 from nix_scribe_tools.probe.archives import parse_rpm_archive
 from nix_scribe_tools.probe.cache import is_cache_fresh, write_atomic
 from nix_scribe_tools.probe.compression import compression_from_name, decompress_payload
-from nix_scribe_tools.probe.models import ArchiveContents
+from nix_scribe_tools.probe.models import ArchiveContents, format_truncated_list
 from nix_scribe_tools.probe.providers.base import DistroProvider, ProbeContext
 
 FEDORA_RELEASES_BASE = "https://dl.fedoraproject.org/pub/fedora/linux/releases"
@@ -146,9 +146,7 @@ class FedoraProvider(DistroProvider):
                         and not name.endswith(_RPM_NOISY_SUFFIXES)
                     ]
                     if source_bins:
-                        preview = ", ".join(source_bins[:15])
-                        if len(source_bins) > 15:
-                            preview += f", ... (+{len(source_bins) - 15} more)"
+                        preview = format_truncated_list(source_bins)
                         raise LookupError(
                             f"'{package}' is a Fedora source RPM (not a binary package). "
                             f"Binary packages: {preview} (pass --fedora <pkg>)"

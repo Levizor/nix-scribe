@@ -40,7 +40,8 @@ def _extract_declarations(meta: dict[str, Any]) -> tuple[str, ...]:
     return tuple(seen)
 
 
-def _clean_description(description: str | None) -> str | None:
+def clean_markdown_description(description: str | None) -> str | None:
+    """Collapses whitespace and strips NixOS markdown role markup from option descriptions."""
     if not description:
         return None
     cleaned = " ".join(
@@ -51,15 +52,12 @@ def _clean_description(description: str | None) -> str | None:
     return re.sub(r"\{[a-z]+\}`([^`]+)`", r"\1", cleaned)
 
 
-def inspect_prefix(
-    prefix: str,
-    options: dict[str, dict[str, Any]],
-) -> PrefixInspection:
-    """Builds a structured metadata inspection report for NixOS options under a prefix."""
+def iter_prefix_options(
+    prefix: str, options: dict[str, dict[str, Any]]
+) -> list[tuple[str, list[str], dict[str, Any]]]:
+    """Returns sorted (key, rel_parts, meta) entries under prefix, skipping _module internals."""
     dot_prefix = f"{prefix}."
-    summaries: list[OptionSummary] = []
-    all_decls: list[str] = []
-
+    entries: list[tuple[str, list[str], dict[str, Any]]] = []
     for key, meta in sorted(options.items()):
         if key != prefix and not key.startswith(dot_prefix):
             continue
@@ -68,7 +66,19 @@ def inspect_prefix(
         )
         if any(p == "_module" for p in rel_parts):
             continue
+        entries.append((key, rel_parts, meta))
+    return entries
 
+
+def inspect_prefix(
+    prefix: str,
+    options: dict[str, dict[str, Any]],
+) -> PrefixInspection:
+    """Builds a structured metadata inspection report for NixOS options under a prefix."""
+    summaries: list[OptionSummary] = []
+    all_decls: list[str] = []
+
+    for key, _, meta in iter_prefix_options(prefix, options):
         decls = _extract_declarations(meta)
         for d in decls:
             if d not in all_decls:
@@ -85,7 +95,7 @@ def inspect_prefix(
                 type=str(meta.get("type", "")),
                 default=default_text,
                 example=example_text,
-                description=_clean_description(meta.get("description")),
+                description=clean_markdown_description(meta.get("description")),
                 read_only=bool(meta.get("readOnly", False)),
                 declarations=decls,
             )

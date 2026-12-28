@@ -76,6 +76,21 @@ def build_bounded_text_preview(
     return "\n".join(lines), truncated
 
 
+def _bounded_preview_text(
+    text: str,
+    *,
+    max_lines: int,
+    max_bytes: int,
+) -> str | None:
+    bounded = build_bounded_text_preview(
+        text.encode("utf-8"), max_lines=max_lines, max_bytes=max_bytes
+    )
+    if bounded is None:
+        return None
+    preview_text, truncated = bounded
+    return f"{preview_text}\n... (truncated)" if truncated else preview_text
+
+
 def extract_script_etc_hints(
     install_script: str | None,
     ghost_files: list[str],
@@ -178,31 +193,24 @@ def analyze_archive(
         contents.install_script, contents.ghost_files, known_etc
     )
 
-    install_script_preview: str | None = None
-    if contents.install_script and (include_scripts or script_etc_hints):
-        bounded = build_bounded_text_preview(
-            contents.install_script.encode("utf-8"),
+    install_script_preview = (
+        _bounded_preview_text(
+            contents.install_script,
             max_lines=DEFAULT_MAX_SCRIPT_LINES,
             max_bytes=DEFAULT_MAX_SCRIPT_BYTES,
         )
-        if bounded is not None:
-            script_text, truncated = bounded
-            if truncated:
-                script_text += "\n... (truncated)"
-            install_script_preview = script_text
-
-    recipe_preview: str | None = None
-    if contents.recipe_text and (include_previews or include_scripts):
-        bounded_recipe = build_bounded_text_preview(
-            contents.recipe_text.encode("utf-8"),
+        if contents.install_script and (include_scripts or script_etc_hints)
+        else None
+    )
+    recipe_preview = (
+        _bounded_preview_text(
+            contents.recipe_text,
             max_lines=DEFAULT_MAX_RECIPE_LINES,
             max_bytes=DEFAULT_MAX_RECIPE_BYTES,
         )
-        if bounded_recipe is not None:
-            recipe_text, truncated = bounded_recipe
-            if truncated:
-                recipe_text += "\n... (truncated)"
-            recipe_preview = recipe_text
+        if contents.recipe_text and (include_previews or include_scripts)
+        else None
+    )
 
     is_metapackage = (
         contents.source_type == "archive"
