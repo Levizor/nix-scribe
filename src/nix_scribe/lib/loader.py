@@ -29,33 +29,58 @@ def _plugin_digest(root: Path) -> str:
     return hashlib.sha256(str(root.resolve()).encode("utf-8")).hexdigest()[:12]
 
 
-def _ensure_synthetic_packages(
-    root_name: str, root_dir: Path, module_file: Path
-) -> str:
-    """Register synthetic parent package modules so relative imports work without sys.path."""
+def _owner_matches(
+    scanner: Scanner, module_name: str, *, scope_prefix: str | None = None
+) -> bool:
+    owner = scanner.owner_module
+    if owner is None:
+        return False
+    if owner == module_name:
+        return True
+    if scope_prefix is not None and (
+        owner == scope_prefix or owner.startswith(f"{scope_prefix}.")
+    ):
+        return True
+    return False
+
+
+def _module_name_for(root_name: str, root_dir: Path, module_file: Path) -> str:
+    rel = module_file.relative_to(root_dir)
+    if module_file.name == "__init__.py":
+        parts = rel.parts[:-1]
+    else:
+        parts = (*rel.parts[:-1], module_file.stem)
+    if not parts:
+        return root_name
+    return f"{root_name}.{'.'.join(parts)}"
+
+
+def _ensure_namespace_package(name: str, directory: Path) -> None:
+    if name in sys.modules:
+        return
+    pkg = types.ModuleType(name)
+    pkg.__package__ = name
+    pkg.__path__ = [str(directory)]
+    sys.modules[name] = pkg
+
+
+def _ensure_synthetic_parents(root_name: str, root_dir: Path, module_file: Path) -> str:
+    """Register namespace stubs for parent dirs without __init__.py; return module name."""
     rel = module_file.relative_to(root_dir)
     parent_parts = rel.parts[:-1]
 
-    if root_name not in sys.modules:
-        root_pkg = types.ModuleType(root_name)
-        root_pkg.__package__ = root_name
-        root_pkg.__path__ = [str(root_dir)]
-        sys.modules[root_name] = root_pkg
+    if not (root_dir / "__init__.py").is_file():
+        _ensure_namespace_package(root_name, root_dir)
 
     current_name = root_name
     current_dir = root_dir
     for part in parent_parts:
         current_name = f"{current_name}.{part}"
         current_dir = current_dir / part
-        if current_name not in sys.modules:
-            pkg = types.ModuleType(current_name)
-            pkg.__package__ = current_name
-            pkg.__path__ = [str(current_dir)]
-            sys.modules[current_name] = pkg
+        if not (current_dir / "__init__.py").is_file():
+            _ensure_namespace_package(current_name, current_dir)
 
-    if module_file.name == "__init__.py":
-        return current_name
-    return f"{current_name}.{module_file.stem}"
+    return _module_name_for(root_name, root_dir, module_file)
 
 
 def _filter_ready_scanners(scanners: list[Scanner]) -> dict[str, Scanner]:
@@ -93,17 +118,20 @@ def _collect_module_scanners(module: types.ModuleType) -> dict[str, Scanner]:
     return _filter_ready_scanners(fallback)
 
 
-def _import_module_with_capture(module_name: str) -> list[Scanner]:
+def _import_module_with_capture(
+    module_name: str, *, scope_prefix: str | None = None
+) -> list[Scanner]:
     if module_name in _MODULE_SCANNERS:
         return _MODULE_SCANNERS[module_name]
     if module_name in sys.modules:
         module = sys.modules[module_name]
-        # Module was imported directly before discovery; filter by owner_module
+        # Module was imported directly before discovery; filter by ownership
         # instead of re-executing or pulling in re-exported scanners.
         owned = [
             v
             for v in vars(module).values()
-            if isinstance(v, Scanner) and v.owner_module == module_name
+            if isinstance(v, Scanner)
+            and _owner_matches(v, module_name, scope_prefix=scope_prefix)
         ]
         _MODULE_SCANNERS[module_name] = owned
         return owned
@@ -112,9 +140,23 @@ def _import_module_with_capture(module_name: str) -> list[Scanner]:
             importlib.import_module(module_name)
     except Exception as exc:
         raise PluginLoadError(f"Failed to load scanner '{module_name}': {exc}") from exc
-    owned = [s for s in created if s.owner_module == module_name]
+    owned = [
+        s for s in created if _owner_matches(s, module_name, scope_prefix=scope_prefix)
+    ]
     _MODULE_SCANNERS[module_name] = owned
     return owned
+
+
+def _record_entry_point_scanner(
+    discovered: dict[str, Scanner], ep_name: str, key: str, scanner: Scanner
+) -> None:
+    if key in discovered:
+        logger.warning(
+            "Entry-point scanner '%s' from '%s' overrides another entry-point scanner.",
+            key,
+            ep_name,
+        )
+    discovered[key] = scanner
 
 
 def discover_entry_point_scanners(
@@ -136,9 +178,10 @@ def discover_entry_point_scanners(
             if not loaded.scan:
                 logger.warning("Scanner '%s' skipped: No scan function.", loaded.name)
                 continue
-            discovered[loaded.name] = loaded
+            _record_entry_point_scanner(discovered, ep.name, loaded.name, loaded)
         elif isinstance(loaded, types.ModuleType):
-            discovered.update(_collect_module_scanners(loaded))
+            for name, scanner in _collect_module_scanners(loaded).items():
+                _record_entry_point_scanner(discovered, ep.name, name, scanner)
         elif isinstance(loaded, dict):
             for key, value in loaded.items():
                 if not isinstance(key, str) or not isinstance(value, Scanner):
@@ -154,7 +197,7 @@ def discover_entry_point_scanners(
                         "Scanner '%s' skipped: No scan function.", value.name
                     )
                     continue
-                discovered[key] = value
+                _record_entry_point_scanner(discovered, ep.name, key, value)
         else:
             raise PluginLoadError(
                 f"Entry point '{ep.name}' must resolve to a Scanner, module, mapping of Scanners, or factory callable"
@@ -205,14 +248,27 @@ class ScannerLoader:
         self, file_path: Path, *, root_name: str, root_dir: Path | None = None
     ) -> list[Scanner]:
         if root_dir is not None:
-            module_name = _ensure_synthetic_packages(root_name, root_dir, file_path)
+            module_name = _ensure_synthetic_parents(root_name, root_dir, file_path)
             is_pkg_init = file_path.name == "__init__.py"
+            scope_prefix: str | None = root_name
         else:
             module_name = f"{root_name}.{file_path.stem}"
             is_pkg_init = False
+            scope_prefix = None
 
-        if module_name in sys.modules and module_name in _MODULE_SCANNERS:
+        if module_name in _MODULE_SCANNERS:
             return _MODULE_SCANNERS[module_name]
+        if module_name in sys.modules:
+            # Already imported by an earlier sibling plugin file; avoid re-executing it.
+            module = sys.modules[module_name]
+            owned = [
+                v
+                for v in vars(module).values()
+                if isinstance(v, Scanner)
+                and _owner_matches(v, module_name, scope_prefix=scope_prefix)
+            ]
+            _MODULE_SCANNERS[module_name] = owned
+            return owned
 
         kwargs: dict[str, object] = {}
         if is_pkg_init:
@@ -235,7 +291,11 @@ class ScannerLoader:
                 f"Failed to load scanner file '{file_path}': {exc}"
             ) from exc
 
-        owned = [s for s in created if s.owner_module == module_name]
+        owned = [
+            s
+            for s in created
+            if _owner_matches(s, module_name, scope_prefix=scope_prefix)
+        ]
         _MODULE_SCANNERS[module_name] = owned
         return owned
 
@@ -266,9 +326,10 @@ class ScannerLoader:
                             p.as_posix(),
                         ),
                     )
-                    for py_file in py_files:
-                        _ensure_synthetic_packages(root_name, target, py_file)
-                    for py_file in py_files:
+                    # Register real __init__.py packages before siblings that may import them.
+                    init_files = [p for p in py_files if p.name == "__init__.py"]
+                    other_files = [p for p in py_files if p.name != "__init__.py"]
+                    for py_file in (*init_files, *other_files):
                         results.append(
                             self._load_file(
                                 py_file, root_name=root_name, root_dir=target
@@ -280,7 +341,11 @@ class ScannerLoader:
         search_dirs: list[str] = []
         for target in self.package_paths:
             if target.is_file():
-                results.append(_import_module_with_capture(self.scanners_package))
+                results.append(
+                    _import_module_with_capture(
+                        self.scanners_package, scope_prefix=self.scanners_package
+                    )
+                )
             else:
                 search_dirs.append(str(target))
 
@@ -288,6 +353,10 @@ class ScannerLoader:
             for info in pkgutil.walk_packages(search_dirs, prefix):
                 if info.ispkg:
                     continue
-                results.append(_import_module_with_capture(info.name))
+                results.append(
+                    _import_module_with_capture(
+                        info.name, scope_prefix=self.scanners_package
+                    )
+                )
 
         return results

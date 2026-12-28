@@ -206,3 +206,90 @@ def test_entry_point_factory_exception_wrapped(
     )
     with pytest.raises(PluginLoadError, match="factory boom"):
         discover_entry_point_scanners()
+
+
+def test_directory_plugin_does_not_reexecute_imported_sibling(
+    tmp_path: Path,
+) -> None:
+    plugin_dir = tmp_path / "no_reexec"
+    plugin_dir.mkdir()
+    counter_file = tmp_path / "count.txt"
+    (plugin_dir / "a_importer.py").write_text(
+        "from .b_helper import VALUE\n", encoding="utf-8"
+    )
+    (plugin_dir / "b_helper.py").write_text(
+        f"""from pathlib import Path
+from nix_scribe.lib.registry import Scanner
+
+p = Path({str(counter_file)!r})
+p.write_text(p.read_text() + "x" if p.exists() else "x", encoding="utf-8")
+VALUE = 1
+s = Scanner("test.plugin.b_once", register=False)
+s.scanner()(lambda: None)
+""",
+        encoding="utf-8",
+    )
+
+    found = ScannerLoader(scanners_package=None, path=plugin_dir).discover()
+    assert list(found) == ["test.plugin.b_once"]
+    assert counter_file.read_text(encoding="utf-8") == "x"
+
+
+def test_directory_plugin_loads_real_subpackage_init_and_cross_module_factory(
+    tmp_path: Path,
+) -> None:
+    plugin_dir = tmp_path / "init_and_factory"
+    sub_dir = plugin_dir / "sub"
+    sub_dir.mkdir(parents=True)
+    (sub_dir / "__init__.py").write_text('SUB_CONST = "test.plugin.sub_init"\n')
+    (sub_dir / "factory.py").write_text(
+        """from nix_scribe.lib.registry import Scanner
+
+def make_scanner(name: str) -> Scanner:
+    s = Scanner(name, register=False)
+    s.scanner()(lambda: None)
+    return s
+""",
+        encoding="utf-8",
+    )
+    (plugin_dir / "top.py").write_text(
+        """from .sub import SUB_CONST
+from .sub.factory import make_scanner
+
+make_scanner(SUB_CONST)
+""",
+        encoding="utf-8",
+    )
+
+    found = ScannerLoader(scanners_package=None, path=plugin_dir).discover()
+    assert list(found) == ["test.plugin.sub_init"]
+
+
+def test_discover_entry_point_scanners_warns_on_collision(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    s1 = Scanner("test.ep.dup", register=False)
+    s1.scanner()(lambda: None)
+    s2 = Scanner("test.ep.dup", register=False)
+    s2.scanner()(lambda: None)
+
+    class FakeEP:
+        def __init__(self, name: str, scanner: Scanner) -> None:
+            self.name = name
+            self.value = f"pkg:{name}"
+            self._scanner = scanner
+
+        def load(self) -> Scanner:
+            return self._scanner
+
+    monkeypatch.setattr(
+        importlib.metadata,
+        "entry_points",
+        lambda *, group: [FakeEP("first", s1), FakeEP("second", s2)]
+        if group == "nix_scribe.scanners"
+        else [],
+    )
+    with caplog.at_level("WARNING"):
+        found = discover_entry_point_scanners()
+    assert found == {"test.ep.dup": s2}
+    assert "overrides another entry-point scanner" in caplog.text
