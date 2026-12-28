@@ -11,7 +11,7 @@ from nix_scribe.scanners.programs.virt_manager import virt_manager
 
 
 def test_virt_manager_scanner_discovered() -> None:
-    assert "programs.virt_manager" in ScannerLoader().discover()
+    assert "programs.virt-manager" in ScannerLoader().discover()
 
 
 def test_virt_manager_scanner_empty(tmp_path: Path) -> None:
@@ -28,7 +28,7 @@ def test_virt_manager_scanner_installed(tmp_path: Path) -> None:
     assert mod.enable is True
     assert mod.resolve_claims() == {"virt-manager"}
 
-    cfg = emit_config(mod, source="programs.virt_manager", prefix=mod.prefix)
+    cfg = emit_config(mod, source="programs.virt-manager", prefix=mod.prefix)
     assert cfg.get(("programs", "virt-manager", "enable")).value is True
 
 

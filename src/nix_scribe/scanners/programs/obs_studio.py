@@ -15,7 +15,7 @@ from nix_scribe.lib.parsers.parser import ConfigReader
 from nix_scribe.lib.registry import Scanner
 from nix_scribe.modules.nixos.programs.obs_studio import ObsStudio
 
-obs_studio = Scanner("programs.obs_studio")
+obs_studio = Scanner("programs.obs-studio")
 
 MODULES_PATHS = [
     "/etc/modules",

@@ -41,7 +41,9 @@ COMMON_TARGET_BINARIES_PATHS = [
 MAX_SYMLINK_DEPTH = 40
 
 
-class ElevationRequest(Exception):
+# Inherit from BaseException so broad `except Exception` blocks in scanners/managers
+# cannot swallow sudo elevation prompts.
+class ElevationRequest(BaseException):
     def __init__(self, target: str, description: str):
         self.target = target
         self.description = description

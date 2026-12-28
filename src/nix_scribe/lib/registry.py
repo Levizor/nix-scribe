@@ -176,7 +176,7 @@ class InvalidModuleError(ValueError):
 
 class ScannerRegistry:
     """
-    Singleton registry managing registered scanners, default blacklist/whitelist states, and CLI filtering.
+    Singleton registry managing registered scanners and CLI filtering.
     """
 
     _instance: ClassVar[ScannerRegistry | None] = None
@@ -185,12 +185,7 @@ class ScannerRegistry:
         if cls._instance is None:
             cls._instance = super().__new__(cls)
             cls._instance._modules: dict[str, Scanner] = {}
-            cls._instance.reset()
         return cls._instance
-
-    def reset(self) -> None:
-        """Resets default blacklist and filter state without wiping loaded scanners."""
-        self.default_blacklist: set[str] = {"boot.kernel"}
 
     def register(self, module: Scanner) -> None:
         """Registers a scanner in the registry."""
@@ -251,7 +246,7 @@ class ScannerRegistry:
         filter_spec: ScannerFilter | None = None,
     ) -> dict[str, Scanner]:
         """
-        Filters scanners based on default_blacklist, --only, --enable-module (-e), and --disable-module (-d).
+        Filters scanners based on Scanner.default_enabled, --only, --enable-module (-e), and --disable-module (-d).
         """
         spec = filter_spec or ScannerFilter.from_raw(
             enable=enable, disable=disable, only=only
@@ -259,12 +254,8 @@ class ScannerRegistry:
         target_modules = self._modules if modules is None else modules
         self.validate_patterns(target_modules, filter_spec=spec)
 
-        blacklist = list(self.default_blacklist)
         return {
             name: mod
             for name, mod in target_modules.items()
-            if spec.is_active(
-                name,
-                not mod.default_enabled or self.is_match(name, blacklist),
-            )
+            if spec.is_active(name, not mod.default_enabled)
         }

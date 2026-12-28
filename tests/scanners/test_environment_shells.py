@@ -7,11 +7,11 @@ from nix_scribe_tools.eval import NixEvalResult
 from nix_scribe.export.expr import nix_raw, nix_with_expr
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.emitter import emit_config
-from nix_scribe.lib.nix_module import NixModule, option
 from nix_scribe.lib.state import ScanState
 from nix_scribe.modules.nixos.environment.shells import Shells
 from nix_scribe.modules.nixos.programs.bash import Bash
 from nix_scribe.modules.nixos.programs.fish import Fish
+from nix_scribe.modules.nixos.programs.xonsh import Xonsh
 from nix_scribe.modules.nixos.programs.zsh import Zsh
 from nix_scribe.nixscribe import NixScribe
 from nix_scribe.scanners.environment.shells import SHELL_PACKAGES, shells
@@ -121,15 +121,12 @@ def test_shells_scanner_skips_registered_program_shells(tmp_path: Path) -> None:
 """,
     )
 
-    class _XonshStub(NixModule, prefix="programs.xonsh"):
-        enable: bool = option(nix_default=False)
-
     state = ScanState(
         results=[
             Bash(enable=True),
             Zsh(enable=True),
             Fish(enable=True),
-            _XonshStub(enable=True),
+            Xonsh(enable=True),
         ]
     )
 

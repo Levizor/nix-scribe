@@ -76,7 +76,7 @@ def test_zram_swap_fedora_vendor_default(tmp_path: Path) -> None:
     assert mod.swapDevices is None
     assert mod.resolve_claims() == {"zram-generator"}
 
-    cfg = emit_config(mod, source="zram_swap", prefix=mod.prefix)
+    cfg = emit_config(mod, source="zramSwap", prefix=mod.prefix)
     assert cfg.get(("zramSwap", "enable")).value is True
     assert cfg.get(("zramSwap", "memoryPercent")).value == 100
     assert cfg.get(("zramSwap", "memoryMax")).value == 8192 * 1024 * 1024

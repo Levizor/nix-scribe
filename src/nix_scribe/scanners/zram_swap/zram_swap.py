@@ -19,7 +19,7 @@ from nix_scribe.modules.nixos.zram_swap.zram_swap import ZramSwap
 
 logger = logging.getLogger(__name__)
 
-zram_swap = Scanner("zram_swap", phase=ScannerPhase.NORMAL)
+zram_swap = Scanner("zramSwap", phase=ScannerPhase.NORMAL)
 
 ZRAM_GENERATOR_MAIN_PATHS = [
     "/etc/systemd/zram-generator.conf",

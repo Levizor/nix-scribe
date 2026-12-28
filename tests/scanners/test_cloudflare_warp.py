@@ -50,7 +50,7 @@ def test_cloudflare_warp_enabled_defaults(tmp_path: Path) -> None:
     assert mod.udpPort is None
     assert mod.resolve_claims() == {"cloudflare-warp", PortClaim("udp", 2408)}
 
-    cfg = emit_config(mod, source="services.cloudflare_warp", prefix=mod.prefix)
+    cfg = emit_config(mod, source="services.cloudflare-warp", prefix=mod.prefix)
     assert cfg.get(("services", "cloudflare-warp", "enable")).value is True
 
 
@@ -84,7 +84,7 @@ def test_cloudflare_warp_dropin_root_dir_and_mdm_port(tmp_path: Path) -> None:
     assert mod.udpPort == 500
     assert mod.resolve_claims() == {"cloudflare-warp", PortClaim("udp", 500)}
 
-    cfg = emit_config(mod, source="services.cloudflare_warp", prefix=mod.prefix)
+    cfg = emit_config(mod, source="services.cloudflare-warp", prefix=mod.prefix)
     assert (
         cfg.get(("services", "cloudflare-warp", "rootDir")).value
         == "/srv/cloudflare-warp"

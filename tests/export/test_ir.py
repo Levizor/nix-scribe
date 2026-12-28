@@ -449,3 +449,22 @@ def test_deterministic_asset_order_and_subtree_asset_scoping():
     assert cfg.subtree(("environment",)).all_assets() == [pkg_log]
     assert cfg.subtree(("networking",)).all_assets() == []
     assert cfg.subtree(("boot", "loader", "grub")).all_assets() == [a_a, a_z]
+
+
+def test_format_segment_quotes_nix_keywords():
+    from nix_scribe.export.ir import format_segment
+
+    for kw in (
+        "assert",
+        "else",
+        "if",
+        "in",
+        "inherit",
+        "let",
+        "or",
+        "rec",
+        "then",
+        "with",
+    ):
+        assert format_segment(kw) == f'"{kw}"'
+    assert format_segment("enable") == "enable"

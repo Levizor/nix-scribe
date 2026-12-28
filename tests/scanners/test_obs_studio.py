@@ -12,7 +12,7 @@ from nix_scribe.scanners.programs.obs_studio import obs_studio
 
 
 def test_obs_studio_scanner_is_discovered() -> None:
-    assert "programs.obs_studio" in ScannerLoader().discover()
+    assert "programs.obs-studio" in ScannerLoader().discover()
 
 
 def test_obs_studio_empty_root(tmp_path: Path) -> None:
@@ -39,7 +39,7 @@ def test_obs_studio_binary_only(tmp_path: Path) -> None:
     assert mod.plugins is None
     assert mod.resolve_claims() == {"obs-studio"}
 
-    cfg = emit_config(mod, source="programs.obs_studio", prefix=mod.prefix)
+    cfg = emit_config(mod, source="programs.obs-studio", prefix=mod.prefix)
     assert cfg.get(("programs", "obs-studio", "enable")).value is True
     assert cfg.get(("programs", "obs-studio", "enableVirtualCamera")) is None
     assert cfg.get(("programs", "obs-studio", "plugins")) is None
@@ -63,7 +63,7 @@ def test_obs_studio_virtual_camera_from_modules_load_d(tmp_path: Path) -> None:
     assert mod.enableVirtualCamera is True
     assert mod.resolve_claims() == {"obs-studio"}
 
-    cfg = emit_config(mod, source="programs.obs_studio", prefix=mod.prefix)
+    cfg = emit_config(mod, source="programs.obs-studio", prefix=mod.prefix)
     assert cfg.get(("programs", "obs-studio", "enable")).value is True
     assert cfg.get(("programs", "obs-studio", "enableVirtualCamera")).value is True
 
@@ -152,7 +152,7 @@ def test_obs_studio_plugins_detection_and_claims(tmp_path: Path) -> None:
         "obs-studio-plugins.wlrobs",
     }
 
-    cfg = emit_config(mod, source="programs.obs_studio", prefix=mod.prefix)
+    cfg = emit_config(mod, source="programs.obs-studio", prefix=mod.prefix)
     assert cfg.get(("programs", "obs-studio", "plugins")).value == expected_plugins
 
 

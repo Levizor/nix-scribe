@@ -11,7 +11,7 @@ from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.registry import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.services.mullvad_vpn import MullvadVpn
 
-mullvad_vpn = Scanner("services.mullvad_vpn", phase=ScannerPhase.NORMAL)
+mullvad_vpn = Scanner("services.mullvad-vpn", phase=ScannerPhase.NORMAL)
 
 DAEMON_UNIT = "mullvad-daemon.service"
 EARLY_BOOT_UNIT = "mullvad-early-boot-blocking.service"

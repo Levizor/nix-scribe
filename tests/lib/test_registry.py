@@ -8,9 +8,9 @@ from nix_scribe.lib.state import ScanState
 
 @pytest.fixture(autouse=True)
 def reset_registry():
-    ScannerRegistry().reset()
+    saved = dict(ScannerRegistry()._modules)
     yield
-    ScannerRegistry().reset()
+    ScannerRegistry()._modules = saved
 
 
 def test_singleton_instance():
@@ -62,10 +62,8 @@ def test_filter_modules_default_and_disable():
     mock_modules = {
         "boot.loader.grub": Scanner("boot.loader.grub"),
         "security.pam": Scanner("security.pam"),
-        "experimental.feature": Scanner("experimental.feature"),
+        "experimental.feature": Scanner("experimental.feature", default_enabled=False),
     }
-
-    registry.default_blacklist = {"experimental.*"}
 
     filtered = registry.filter(modules=mock_modules)
     assert "boot.loader.grub" in filtered

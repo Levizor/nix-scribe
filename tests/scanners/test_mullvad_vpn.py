@@ -44,7 +44,7 @@ def test_mullvad_vpn_scanner_headless_daemon_only(tmp_path: Path) -> None:
     assert mod.gui_enable is False
     assert mod.resolve_claims() == {"mullvad"}
 
-    cfg = emit_config(mod, source="services.mullvad_vpn", prefix=mod.prefix)
+    cfg = emit_config(mod, source="services.mullvad-vpn", prefix=mod.prefix)
     assert cfg.get(("services", "mullvad-vpn", "enable")).value is True
     assert (
         cfg.get(("services", "mullvad-vpn", "enableEarlyBootBlocking")).value is False
