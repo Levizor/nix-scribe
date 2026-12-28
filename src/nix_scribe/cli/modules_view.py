@@ -33,15 +33,11 @@ def _prepare_module_statuses(
     spec = filter_spec or ScannerFilter.from_raw(
         enable=enable, disable=disable, only=only
     )
-    blacklist = list(registry.default_blacklist)
 
     registry.validate_patterns(target_modules, filter_spec=spec)
 
     statuses = {
-        name: spec.get_status(
-            name,
-            not mod.default_enabled or registry.is_match(name, blacklist),
-        )
+        name: spec.get_status(name, not mod.default_enabled)
         for name, mod in target_modules.items()
     }
     return target_modules, statuses
