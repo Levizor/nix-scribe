@@ -270,6 +270,37 @@ def _dedupe_list(items: list[Any]) -> list[Any]:
     return deduped
 
 
+# Human-oriented output order decoupled from scanner execution phases so LATE
+# scanners (e.g. boot.sysctl, networking.firewall) sit with their category.
+CATEGORY_ORDER: tuple[str, ...] = (
+    "nix",
+    "boot",
+    "console",
+    "time",
+    "i18n",
+    "hardware",
+    "networking",
+    "users",
+    "security",
+    "services",
+    "xdg",
+    "virtualisation",
+    "zram_swap",
+    "fonts",
+    "programs",
+    "environment",
+)
+
+_CATEGORY_RANK: dict[str, int] = {name: idx for idx, name in enumerate(CATEGORY_ORDER)}
+
+
+def _category_sort_key(category: str) -> tuple[int, str]:
+    rank = _CATEGORY_RANK.get(category)
+    if rank is not None:
+        return (rank, "")
+    return (len(CATEGORY_ORDER), category)
+
+
 def _infer_category(path: OptionPath, source: str | None) -> str:
     if source:
         return source.split(".")[0]
@@ -525,14 +556,19 @@ class SystemConfiguration:
         return sub
 
     def by_source(self) -> list[tuple[str | None, list[OptionRecord]]]:
-        """Groups options by provenance source while preserving first-seen source order."""
+        """Groups options by provenance source, sorted by CATEGORY_ORDER."""
         grouped: dict[str | None, list[OptionRecord]] = {}
         for record in self.options.values():
             grouped.setdefault(record.source, []).append(record)
-        return list(grouped.items())
+        return sorted(
+            grouped.items(),
+            key=lambda item: _category_sort_key(
+                _infer_category(item[1][0].path if item[1] else (), item[0])
+            ),
+        )
 
     def by_category(self) -> dict[str, SystemConfiguration]:
-        """Partitions configuration by top-level category (from source or option path)."""
+        """Partitions configuration by top-level category, sorted by CATEGORY_ORDER."""
         opt_buckets: dict[str, list[OptionRecord]] = {}
         asset_buckets: dict[str, list[AssetRecord]] = {}
 
@@ -547,7 +583,7 @@ class SystemConfiguration:
 
         return {
             cat: self._subset_from_records(opt_buckets[cat], asset_buckets.get(cat, []))
-            for cat in opt_buckets
+            for cat in sorted(opt_buckets, key=_category_sort_key)
         }
 
     def by_component(self) -> dict[str, SystemConfiguration]:

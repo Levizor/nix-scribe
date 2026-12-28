@@ -178,6 +178,57 @@ def test_system_configuration_from_dict_sourceless_and_subtree_merge():
     assert raw_cfg.get(("services", "openssh", "ports")).value == [22, 2222]
 
 
+def test_system_configuration_orders_by_category_order_and_groups_late_scanners():
+    cfg = SystemConfiguration()
+    # Simulate NORMAL phase alphabetical order followed by LATE phase scanners.
+    cfg.set_option(
+        ("boot", "loader", "grub", "enable"), True, source="boot.loader.grub"
+    )
+    cfg.set_option(
+        ("networking", "networkmanager", "enable"),
+        True,
+        source="networking.networkmanager",
+    )
+    cfg.set_option(("system", "stateVersion"), "26.11", source="nix.defaults")
+    cfg.set_option(("programs", "git", "enable"), True, source="programs.git")
+    cfg.set_option(("services", "openssh", "enable"), True, source="services.openssh")
+    cfg.set_option(("custom", "zeta"), True, source="zeta.plugin")
+    cfg.set_option(("custom", "alpha"), True, source="alpha.plugin")
+    # LATE phase scanners inserted last still land with their own category.
+    cfg.set_option(
+        ("boot", "kernel", "sysctl", "vm.swappiness"), 10, source="boot.sysctl"
+    )
+    cfg.set_option(
+        ("environment", "systemPackages"), [], source="environment.system_packages"
+    )
+    cfg.set_option(
+        ("networking", "firewall", "enable"), True, source="networking.firewall"
+    )
+
+    assert [src for src, _ in cfg.by_source()] == [
+        "nix.defaults",
+        "boot.loader.grub",
+        "boot.sysctl",
+        "networking.networkmanager",
+        "networking.firewall",
+        "services.openssh",
+        "programs.git",
+        "environment.system_packages",
+        "alpha.plugin",
+        "zeta.plugin",
+    ]
+    assert list(cfg.by_category().keys()) == [
+        "nix",
+        "boot",
+        "networking",
+        "services",
+        "programs",
+        "environment",
+        "alpha",
+        "zeta",
+    ]
+
+
 def test_emit_config_networkmanager_preserves_literal_dotted_keys():
     mod = NetworkManager(
         enable=True,
