@@ -60,6 +60,9 @@ class FlatpakManager(PackageManager):
         if context.is_dir(f"{SYSTEM_FLATPAK_DIR}/app"):
             bases.append(SYSTEM_FLATPAK_DIR)
 
+        # Intentional /home exception: GUI stores frequently install Flatpaks with --user,
+        # so check per-user trees even though results emit as system-wide packages today
+        # (can trigger sudo elevation on mode-0700 home directories).
         for user in context.list_directory(USER_HOME_DIR):
             user_base = f"{USER_HOME_DIR}/{user}/{USER_FLATPAK_SUBDIR}"
             if context.is_dir(f"{user_base}/app"):

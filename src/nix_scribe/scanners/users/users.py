@@ -96,6 +96,8 @@ def scan(context: SystemContext) -> Users | None:
         )
         expires = shadow.expires if shadow is not None else None
 
+        # Intentional /home exception: authorized_keys maps directly to the NixOS
+        # per-user option users.users.<name>.openssh.authorizedKeys.keys.
         ssh_content = context.read_optional_file(f"{user.home}/.ssh/authorized_keys")
         auth_keys = parse_lines(ssh_content) if ssh_content is not None else []
 
