@@ -108,6 +108,21 @@ def scan(context: SystemContext) -> MyService | None:
 
 ### Scanner Rules
 - **100% pure filesystem**: Inspect target state strictly through `SystemContext` (`path_exists`, `is_dir`, `is_file`, `is_masked`, `is_setuid`, `has_separate_lib64`, `stat`, `read_file`, `read_file_bytes`, `list_directory`, `list_files`, `find_executable_path`, `systemctl.exists`, `systemctl.is_enabled`, `systemctl.read_unit`). Never execute host binaries (`systemctl`, `mount`, `stat`), never call `context.resolve_path()` or `import os` for directory walks (use `posixpath` + `context.list_files(dir, suffix=...)`), and never hand-roll systemd unit/drop-in loaders (use `context.systemctl.read_unit()`). `systemctl.is_enabled()` already handles masked units, so do not add a redundant `is_masked()` guard before it.
+- **Presence-only scanners**: When a scanner only checks markers (binaries, systemd system/user units, files, dirs, masks, or conflicting units) and returns `Contract(enable=True)`, use `presence_scanner(...)` from `nix_scribe.lib.registry` instead of writing boilerplate `scan()`:
+  ```python
+  from nix_scribe.lib.registry import presence_scanner
+  from nix_scribe.modules.nixos.services.my_service import MyService
+
+  my_service = presence_scanner(
+      "services.my_service",
+      MyService,
+      binaries=("my-service",),
+      units=("my-service.service",),
+      unit_mode="exists",  # or "enabled" (default)
+      mask_units=("my-service.service",),
+      conflict_units=("other.service",),
+  )
+  ```
 - **Path constants at module top**: Define all scanned paths and unit names as top-level constants.
 - **Reuse parsers and `ConfigReader`**:
   - Use `ConfigReader.read_merge_configs_from_paths_list` for ordered paths, `ConfigReader.read_shadowed_configs` for systemd-style shadowed base files + drop-in directories, and `collect_shadowed_files` when you need the resolved drop-in paths directly.

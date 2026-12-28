@@ -7,11 +7,12 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from enum import IntEnum
-from typing import Any, TypeVar
+from typing import Any, Literal, TypeVar
 
 from nix_scribe.lib.claims import ClaimRegistry
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.di import ScannerSignature, analyze_signature
+from nix_scribe.lib.nix_module import NixModule
 from nix_scribe.lib.state import ScanState
 
 FuncT = TypeVar("FuncT", bound=Callable[..., Any])
@@ -185,3 +186,56 @@ class Scanner:
 
 class InvalidModuleError(ValueError):
     """Raised when a user-specified module pattern does not match any available module."""
+
+
+def presence_scanner(
+    name: str,
+    contract: type[NixModule],
+    *,
+    phase: ScannerPhase = ScannerPhase.NORMAL,
+    default_enabled: bool = True,
+    binaries: Sequence[str] = (),
+    units: Sequence[str] = (),
+    unit_mode: Literal["enabled", "exists"] = "enabled",
+    user_units: Sequence[str] = (),
+    files: Sequence[str] = (),
+    dirs: Sequence[str] = (),
+    conflict_units: Sequence[str] = (),
+    mask_units: Sequence[str] = (),
+    mask_user_units: Sequence[str] = (),
+) -> Scanner:
+    """Builds a Scanner that emits ``contract(enable=True)`` when any marker is present.
+
+    Returns ``None`` if any unit in ``mask_units`` / ``mask_user_units`` is masked or
+    any unit in ``conflict_units`` is enabled.
+    """
+    sc = Scanner(name, phase=phase, default_enabled=default_enabled)
+    # Credit the caller module (not lib.registry) so ScannerLoader recognizes ownership.
+    sc.owner_module = sys._getframe(1).f_globals.get("__name__")
+
+    @sc.scanner()
+    def scan(context: SystemContext) -> NixModule | None:
+        if any(context.systemctl.is_masked(u) for u in mask_units):
+            return None
+        if any(context.user_systemctl.is_masked(u) for u in mask_user_units):
+            return None
+        if any(context.systemctl.is_enabled(u) for u in conflict_units):
+            return None
+
+        unit_check = (
+            context.systemctl.exists
+            if unit_mode == "exists"
+            else context.systemctl.is_enabled
+        )
+        matched = (
+            any(context.find_executable_path(b) is not None for b in binaries)
+            or any(unit_check(u) for u in units)
+            or any(context.user_systemctl.exists(u) for u in user_units)
+            or any(context.is_file(p) for p in files)
+            or any(context.is_dir(p) for p in dirs)
+        )
+        if not matched:
+            return None
+        return contract(enable=True)
+
+    return sc

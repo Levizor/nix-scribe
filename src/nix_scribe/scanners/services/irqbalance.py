@@ -6,18 +6,11 @@ only exposes `enable` and `package`, so distro environment files
 corresponding module options and are intentionally omitted.
 """
 
-from nix_scribe.lib.context import SystemContext
-from nix_scribe.lib.registry import Scanner, ScannerPhase
+from nix_scribe.lib.registry import presence_scanner
 from nix_scribe.modules.nixos.services.irqbalance import Irqbalance
 
-irqbalance = Scanner("services.irqbalance", phase=ScannerPhase.NORMAL)
-
-IRQBALANCE_UNIT = "irqbalance.service"
-
-
-@irqbalance.scanner()
-def scan(context: SystemContext) -> Irqbalance | None:
-    if not context.systemctl.is_enabled(IRQBALANCE_UNIT):
-        return None
-
-    return Irqbalance(enable=True)
+irqbalance = presence_scanner(
+    "services.irqbalance",
+    Irqbalance,
+    units=("irqbalance.service",),
+)
