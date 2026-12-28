@@ -19,6 +19,7 @@ from nix_scribe.export.expr import (
     CallExpr,
     WithExpr,
     collect_expr_assets,
+    unwrap_annotated,
 )
 from nix_scribe.export.ir import UNSET
 from nix_scribe.lib.asset import Asset
@@ -37,9 +38,9 @@ class OptionMetadata:
     # Static comment rendered above the option in the generated Nix file.
     comment: str | None = None
     # Package attribute names or typed resource claims active with this option.
-    claims: set[ClaimLike] = field(default_factory=set)
+    claims: frozenset[ClaimLike] = frozenset()
     # Nix function arguments (e.g. 'pkgs') required when this option is active.
-    arguments: set[str] = field(default_factory=set)
+    arguments: frozenset[str] = frozenset()
     # Emits option at top level instead of under the schema prefix.
     root: bool = False
     # Inlines dictionary fields directly under the parent prefix.
@@ -75,8 +76,8 @@ def option(
     metadata["nix_option"] = OptionMetadata(
         path=path,
         comment=comment,
-        claims=set(claims) if claims else set(),
-        arguments=set(arguments) if arguments else set(),
+        claims=frozenset(claims) if claims else frozenset(),
+        arguments=frozenset(arguments) if arguments else frozenset(),
         root=root,
         inline=inline,
         nix_default=nix_default,
@@ -117,9 +118,8 @@ def is_configured(f: Field[Any], instance: NixModule) -> bool:
 
 
 def _unwrap_annotated(val: Any) -> Any:
-    if isinstance(val, AnnotatedExpr) and not val.inline:
-        return val.value
-    return val
+    inner, _, _, _ = unwrap_annotated(val)
+    return inner
 
 
 def _freeze_value(val: Any) -> Any:
@@ -325,12 +325,6 @@ class NixModule:
             for sub in _collect_submodules(val):
                 collected.update(sub.resolve_assets())
         return collected
-
-    def to_dict(self) -> dict[str, Any]:
-        """Serializes active module options into a plain dictionary."""
-        from nix_scribe.lib.emitter import emit_dict
-
-        return emit_dict(cast(Any, self))
 
     def to_config(
         self,

@@ -26,7 +26,7 @@ def test_kernel_scanner_empty(tmp_path):
     context = SystemContext(tmp_path)
     mod = kernel.scan(context)
     assert isinstance(mod, Kernel)
-    assert not mod.to_dict()
+    assert not mod.configured_fields()
 
 
 def test_kernel_scanner_with_files(tmp_path):

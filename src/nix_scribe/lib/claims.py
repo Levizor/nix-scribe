@@ -59,6 +59,23 @@ class ClaimRegistry:
         """Returns the set of scanner names that claimed the given item."""
         return frozenset(self._claims.get(type(item), {}).get(item, ()))
 
+    def remove_by(self, scanner_name: str) -> None:
+        """Removes claims attributed solely to scanner_name (used after post-scan filtering)."""
+        empty_types: list[type[Claim]] = []
+        for claim_type, bucket in self._claims.items():
+            to_drop = [
+                item
+                for item, owners in bucket.items()
+                if scanner_name in owners
+                and (owners.discard(scanner_name) or not owners)
+            ]
+            for item in to_drop:
+                del bucket[item]
+            if not bucket:
+                empty_types.append(claim_type)
+        for claim_type in empty_types:
+            del self._claims[claim_type]
+
     def clear(self) -> None:
         """Removes all recorded claims."""
         self._claims.clear()

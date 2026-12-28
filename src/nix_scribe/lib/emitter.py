@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from dataclasses import replace
 from typing import Any
 
-from nix_scribe.export.expr import AnnotatedExpr
+from nix_scribe.export.expr import unwrap_annotated
 from nix_scribe.export.ir import (
     OptionPath,
     OptionRecord,
@@ -26,105 +26,44 @@ def _combine_comments(*parts: str | None) -> str | None:
     return " | ".join(dict.fromkeys(valid))
 
 
-def _serialize_value(
+def _serialize_list_item(
     val: Any,
-    root_opts: dict[str, Any] | None = None,
-    collected_args: set[str] | None = None,
+    collected_args: set[str],
 ) -> Any:
-    """Serializes a module option value recursively into plain dicts/lists for emit_dict."""
-    if isinstance(val, AnnotatedExpr) and not val.inline:
-        inner = _serialize_value(
-            val.value,
-            root_opts=root_opts,
-            collected_args=collected_args,
+    """Converts a value inside a list into plain Nix-renderable structures."""
+    inner, _, _, _ = unwrap_annotated(val)
+    if isinstance(inner, NixModule):
+        records: list[OptionRecord] = []
+        root_records: list[OptionRecord] = []
+        _collect_module_records(
+            inner, (), source=None, records=records, root_records=root_records
         )
-        if inner is None or (isinstance(inner, dict) and not inner):
-            return None
-        return inner
+        nested: dict[str, Any] = {}
+        for rec in (*records, *root_records):
+            collected_args.update(rec.arguments)
+            target = nested
+            for seg in rec.path[:-1]:
+                target = target.setdefault(seg, {})
+            if rec.path:
+                target[rec.path[-1]] = rec.value
+        return nested or None
 
-    if isinstance(val, NixModule):
-        scoped, child_root, child_args = _serialize_fields(val)
-        if root_opts is not None:
-            root_opts.update(child_root)
-        if collected_args is not None:
-            collected_args.update(child_args)
-        return scoped if scoped else None
+    if isinstance(inner, Mapping):
+        result: dict[str, Any] = {}
+        for k, v in inner.items():
+            s = _serialize_list_item(v, collected_args)
+            if s is not None:
+                result[k] = s
+        return result
 
-    if isinstance(val, Mapping):
-        return {
-            k: s
-            for k, v in val.items()
-            if (
-                s := _serialize_value(
-                    v,
-                    root_opts=root_opts,
-                    collected_args=collected_args,
-                )
-            )
-            is not None
-        }
-
-    if isinstance(val, (list, tuple, set, frozenset)):
+    if isinstance(inner, (list, tuple, set, frozenset)):
         return [
             s
-            for item in val
-            if (
-                s := _serialize_value(
-                    item,
-                    root_opts=root_opts,
-                    collected_args=collected_args,
-                )
-            )
-            is not None
+            for item in inner
+            if (s := _serialize_list_item(item, collected_args)) is not None
         ]
 
-    return val
-
-
-def _serialize_fields(
-    module: NixModule,
-) -> tuple[dict[str, Any], dict[str, Any], set[str]]:
-    """Serializes active module fields into scoped options, root options, and arguments."""
-    scoped: dict[str, Any] = {}
-    root_opts: dict[str, Any] = {}
-    active_args: set[str] = set(module._declared_arguments) | set(
-        getattr(module, "_extra_arguments", ())
-    )
-
-    for f, val in module.configured_fields():
-        serialized_val = _serialize_value(
-            val,
-            root_opts=root_opts,
-            collected_args=active_args,
-        )
-        if serialized_val is None or (
-            isinstance(serialized_val, (dict, list)) and not serialized_val
-        ):
-            continue
-
-        meta = get_option_metadata(f)
-        if meta.arguments:
-            active_args.update(meta.arguments)
-
-        nix_path: str = meta.path if meta.path is not None else f.name
-        is_inline: bool = meta.inline or nix_path == ""
-
-        target = root_opts if meta.root else scoped
-        if is_inline:
-            if isinstance(serialized_val, dict):
-                target.update(serialized_val)
-        else:
-            target[nix_path] = serialized_val
-
-    return scoped, root_opts, active_args
-
-
-def emit_dict(module: NixModule) -> dict[str, Any]:
-    """Serializes active module options into a plain dictionary."""
-    scoped, root_opts, _ = _serialize_fields(module)
-    if root_opts:
-        return {**scoped, **root_opts}
-    return scoped
+    return inner
 
 
 def _emit_value_records(
@@ -140,18 +79,19 @@ def _emit_value_records(
     commented: bool = False,
 ) -> None:
     """Recursively collects leaf OptionRecord instances from a configured option value."""
-    if isinstance(val, AnnotatedExpr) and not val.inline:
+    inner, block_comments, _, inner_commented = unwrap_annotated(val)
+    if inner is not val:
         _emit_value_records(
-            val.value,
+            inner,
             path,
-            _combine_comments(comment, val.comment),
+            _combine_comments(comment, *block_comments),
             field_args,
             source,
             records,
             root_records,
             nix_default=nix_default,
             secret=secret,
-            commented=commented or val.commented,
+            commented=commented or inner_commented,
         )
         return
 
@@ -208,10 +148,7 @@ def _emit_value_records(
 
     if isinstance(val, (list, tuple, set, frozenset)):
         list_args: set[str] = set()
-        serialized_list = _serialize_value(
-            val,
-            collected_args=list_args,
-        )
+        serialized_list = _serialize_list_item(val, list_args)
         if not serialized_list:
             return
         records.append(
@@ -264,12 +201,10 @@ def _collect_module_records(
 
     for f, val in module.configured_fields():
         raw_val = getattr(module, f.name)
-        is_block_ann = isinstance(raw_val, AnnotatedExpr) and not raw_val.inline
-        dyn_comment = raw_val.comment if is_block_ann else None
-        dyn_commented = raw_val.commented if is_block_ann else False
+        _, block_comments, _, dyn_commented = unwrap_annotated(raw_val)
 
         meta = get_option_metadata(f)
-        merged_comment = _combine_comments(meta.comment, dyn_comment)
+        merged_comment = _combine_comments(meta.comment, *block_comments)
         field_args = module_args | frozenset(meta.arguments)
         field_secret = inherited_secret or meta.secret
         field_commented = inherited_commented or dyn_commented

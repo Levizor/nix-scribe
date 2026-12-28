@@ -55,5 +55,5 @@ def test_pam_scanner_default_files_emit_no_false_options(tmp_path):
 
     assert isinstance(mod, Pam)
     assert mod.services == {}
-    assert mod.to_dict() == {}
+    assert not mod.configured_fields()
     assert not mod.to_config()

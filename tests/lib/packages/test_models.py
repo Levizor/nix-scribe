@@ -66,11 +66,13 @@ def test_package_state_query_and_claim():
         unmapped=[internal_tool],
     )
 
-    assert state.unmapped == [internal_tool]
-    assert state.resolved == [bat, font, rg]
+    assert state.unmapped == (internal_tool,)
+    assert state.resolved == (bat, font, rg)
     assert state.has("bat")
     assert state.has("fira-code")
     assert not state.has("unknown")
+    with pytest.raises(TypeError):
+        state.by_attribute["extra"] = bat  # type: ignore[index]
 
 
 def test_package_state_by_attribute_prefers_higher_install_reason():
@@ -109,8 +111,8 @@ def test_package_state_by_attribute_prefers_higher_install_reason():
 
 def test_package_state_empty():
     state = PackageState.empty()
-    assert state.resolved == []
-    assert state.unmapped == []
+    assert state.resolved == ()
+    assert state.unmapped == ()
     assert state.by_attribute == {}
 
 

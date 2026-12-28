@@ -44,6 +44,23 @@ def test_claim_registry_add_and_query_by_type():
     assert registry.claimed_by(DummyPortClaim("tcp", 80)) == frozenset()
 
 
+def test_claim_registry_remove_by():
+    registry = ClaimRegistry()
+    shared = DummyPortClaim("tcp", 80)
+    exclusive = DummyKeyClaim("only.a")
+
+    registry.add(shared, exclusive, by="mod.a")
+    registry.add(shared, by="mod.b")
+
+    registry.remove_by("mod.a")
+    assert not registry.is_claimed(exclusive)
+    assert registry.is_claimed(shared)
+    assert registry.claimed_by(shared) == frozenset({"mod.b"})
+
+    registry.remove_by("mod.b")
+    assert not registry
+
+
 def test_claim_registry_clear():
     registry = ClaimRegistry()
     claim = DummyKeyClaim("k")

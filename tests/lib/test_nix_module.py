@@ -71,7 +71,7 @@ class Users(NixModule, prefix="users.users"):
 
 def test_nix_module_defaults_and_omission():
     sudo = Sudo(enable=True)
-    assert sudo.to_dict() == {"enable": True}
+    assert {f.name: v for f, v in sudo.configured_fields()} == {"enable": True}
 
     sudo_custom = Sudo(
         enable=True,
@@ -79,7 +79,7 @@ def test_nix_module_defaults_and_omission():
         wheelNeedsPassword=False,
         extraConfig="Defaults timestamp_timeout=15",
     )
-    assert sudo_custom.to_dict() == {
+    assert {f.name: v for f, v in sudo_custom.configured_fields()} == {
         "enable": True,
         "execWheelOnly": True,
         "wheelNeedsPassword": False,
@@ -90,7 +90,7 @@ def test_nix_module_defaults_and_omission():
 def test_nix_module_nested_and_claims():
     git_basic = Git(enable=True)
     assert git_basic.resolve_claims() == {"git"}
-    assert git_basic.to_dict() == {"enable": True}
+    assert {f.name: v for f, v in git_basic.configured_fields()} == {"enable": True}
 
     git_full = Git(
         enable=True,
@@ -99,15 +99,12 @@ def test_nix_module_nested_and_claims():
         lfs=GitLfs(enable=True, enablePureSSHTransfer=True),
     )
     assert git_full.resolve_claims() == {"git", "git-lfs"}
-    assert git_full.to_dict() == {
-        "enable": True,
-        "prompt.enable": True,
-        "config": {"user": {"name": "Alice"}},
-        "lfs": {
-            "enable": True,
-            "enablePureSSHTransfer": True,
-        },
-    }
+    cfg = git_full.to_config(source="programs.git")
+    assert cfg.get(("programs", "git", "enable")).value is True
+    assert cfg.get(("programs", "git", "prompt", "enable")).value is True
+    assert cfg.get(("programs", "git", "config", "user", "name")).value == "Alice"
+    assert cfg.get(("programs", "git", "lfs", "enable")).value is True
+    assert cfg.get(("programs", "git", "lfs", "enablePureSSHTransfer")).value is True
 
 
 def test_nix_module_field_level_claims():
@@ -285,10 +282,11 @@ def test_nix_module_sets_and_tuples_serialization():
         allowed_users={"alice", "bob"},
         dimensions=(1920, 1080),
     )
-    data = policy.to_dict()
-    assert isinstance(data["allowed_users"], list)
-    assert set(data["allowed_users"]) == {"alice", "bob"}
-    assert data["dimensions"] == [1920, 1080]
+    cfg = policy.to_config(source="security.policy")
+    users = cfg.get(("security", "policy", "allowed_users")).value
+    assert isinstance(users, list)
+    assert set(users) == {"alice", "bob"}
+    assert cfg.get(("security", "policy", "dimensions")).value == [1920, 1080]
 
 
 def test_nix_module_int_and_bool_type_safety():
@@ -298,10 +296,10 @@ def test_nix_module_int_and_bool_type_safety():
         flag: bool = option()
 
     empty = Numeric()
-    assert empty.to_dict() == {}
+    assert empty.configured_fields() == []
 
     populated = Numeric(zero_val=0, false_val=False, flag=True)
-    assert populated.to_dict() == {
+    assert {f.name: v for f, v in populated.configured_fields()} == {
         "zero_val": 0,
         "false_val": False,
         "flag": True,
@@ -374,7 +372,7 @@ def test_nix_module_inferred_defaults_from_type_annotations():
     assert mod.tags == set()
     assert mod.nullable_text is None
     assert mod.nullable_list is None
-    assert mod.to_dict() == {}
+    assert mod.configured_fields() == []
 
     # Ensure mutable defaults are isolated per instance
     mod.items.append("a")
@@ -521,10 +519,29 @@ def test_nix_module_freeze_is_deep_and_idempotent():
 
     assert mod.resolve_package_claims() == {"parent-pkg", "child-pkg"}
     assert dict_asset in mod.resolve_assets()
-    assert mod.to_dict()["enable"] is True
 
     cfg = mod.to_config(source="services.frozen")
     assert cfg.get(("services", "frozen", "enable")).value is True
     assert dict_asset in cfg.all_assets()
     rendered = NixRenderer().render_configuration(cfg)
     assert "a = 1;" in rendered
+
+
+def test_nested_annotated_expr_and_dotted_list_module():
+    class Entry(NixModule):
+        nested_opt: bool = option("a.b")
+
+    class Holder(NixModule, prefix="services.holder"):
+        flag: bool = option()
+        entries: list[Entry] = option()
+
+    mod = Holder(
+        flag=nix_annotated(nix_annotated(True, "inner"), "outer"),
+        entries=[Entry(nested_opt=True)],
+    )
+    assert mod.is_configured("flag") is True
+    cfg = mod.to_config(source="services.holder")
+    rec = cfg.get(("services", "holder", "flag"))
+    assert rec.value is True
+    assert rec.comment == "outer | inner"
+    assert cfg.get(("services", "holder", "entries")).value == [{"a": {"b": True}}]

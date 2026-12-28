@@ -417,10 +417,6 @@ def test_serialize_value_unwraps_nested_annotated_expr():
         extra={"k": nix_annotated("v", "val note")},
     )
 
-    assert mod.to_dict() == {
-        "items": [{"name": "one"}],
-        "extra": {"k": "v"},
-    }
     cfg = emit_config(mod, source="services.container")
     assert cfg.get(("services", "container", "items")).value == [{"name": "one"}]
     assert cfg.get(("services", "container", "extra", "k")).value == "v"

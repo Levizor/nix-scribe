@@ -102,7 +102,7 @@ def scan(context: SystemContext) -> NetworkManager | None:
         if backend != DEFAULT_WIFI_BACKEND:
             wifi.backend = backend
 
-    if wifi.to_dict():
+    if wifi.configured_fields():
         mod.wifi = wifi
 
     if clean_settings := {s: opts for s, opts in settings.items() if opts}:
