@@ -1,8 +1,9 @@
-import math
 import posixpath
 import re
 import shlex
 from typing import Any
+
+from nix_scribe.lib.parsers.scalars import parse_bool, parse_int, parse_number
 
 XORG_SERVER_BINARIES = frozenset({"X", "Xorg"})
 _DPI_RE = re.compile(r"^\s*(\d+)(?:\s*[xX\s]\s*(\d+))?\s*$")
@@ -22,40 +23,17 @@ def parse_xorg_bool(value: str | None) -> bool | None:
     """Parses an xorg.conf(5) boolean value; bare options (None) default to True."""
     if value is None:
         return True
-    normalized = value.strip().lower()
-    if normalized in ("1", "on", "true", "yes"):
-        return True
-    if normalized in ("0", "off", "false", "no"):
-        return False
-    return None
+    return parse_bool(value)
 
 
 def parse_xorg_int(value: str | None) -> int | None:
     """Parses an integer value from an xorg.conf directive or Xorg CLI flag."""
-    if value is None:
-        return None
-    try:
-        return int(value.strip())
-    except ValueError:
-        return None
+    return parse_int(value)
 
 
 def parse_xorg_number(value: str | None) -> int | float | None:
     """Parses a finite numeric value from an xorg.conf option."""
-    if value is None:
-        return None
-    cleaned = value.strip()
-    if not cleaned:
-        return None
-    try:
-        return int(cleaned)
-    except ValueError:
-        pass
-    try:
-        parsed = float(cleaned)
-    except ValueError:
-        return None
-    return parsed if math.isfinite(parsed) else None
+    return parse_number(value)
 
 
 def parse_xorg_number_list(value: str | None) -> list[int | float] | None:

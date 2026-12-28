@@ -1,27 +1,12 @@
 import re
-import shlex
+
+from nix_scribe.lib.parsers.text import (
+    split_shell_tokens,
+    strip_inline_comment,
+    strip_quotes,
+)
 
 _ASSIGN_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)(\+?=)(.*)$")
-
-
-def _strip_comment(line: str) -> str:
-    in_single = False
-    in_double = False
-    for idx, ch in enumerate(line):
-        if ch == "'" and not in_double:
-            in_single = not in_single
-        elif ch == '"' and not in_single:
-            in_double = not in_double
-        elif ch == "#" and not in_single and not in_double:
-            return line[:idx]
-    return line
-
-
-def _split_tokens(raw: str) -> list[str]:
-    try:
-        return shlex.split(raw)
-    except ValueError:
-        return raw.split()
 
 
 def parse_mkinitcpio(content: str) -> dict[str, list[str]]:
@@ -31,7 +16,7 @@ def parse_mkinitcpio(content: str) -> dict[str, list[str]]:
     idx = 0
 
     while idx < len(lines):
-        line = _strip_comment(lines[idx]).strip()
+        line = strip_inline_comment(lines[idx])
         idx += 1
         if not line:
             continue
@@ -44,17 +29,12 @@ def parse_mkinitcpio(content: str) -> dict[str, list[str]]:
         if rhs.startswith("("):
             body = rhs[1:]
             while ")" not in body and idx < len(lines):
-                body += " " + _strip_comment(lines[idx]).strip()
+                body += " " + strip_inline_comment(lines[idx])
                 idx += 1
             body = body.split(")", 1)[0]
-            tokens = _split_tokens(body)
+            tokens = split_shell_tokens(body)
         else:
-            if len(rhs) >= 2 and (
-                (rhs.startswith('"') and rhs.endswith('"'))
-                or (rhs.startswith("'") and rhs.endswith("'"))
-            ):
-                rhs = rhs[1:-1]
-            tokens = _split_tokens(rhs)
+            tokens = split_shell_tokens(strip_quotes(rhs))
 
         if op == "+=":
             result.setdefault(key, []).extend(tokens)
