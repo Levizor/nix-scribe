@@ -22,7 +22,6 @@ class Zsh(NixModule, prefix="programs.zsh", claims={"zsh"}):
     shellAliases: dict[str, str] = option()
     histSize: int = option(nix_default=2000)
     histFile: str = option(nix_default="$HOME/.zsh_history")
-    enableCompletion: bool = option(nix_default=True)
     enableBashCompletion: bool = option(nix_default=False)
     setOptions: list[str] = option(
         nix_default=["HIST_IGNORE_DUPS", "SHARE_HISTORY", "HIST_FCNTL_LOCK"]

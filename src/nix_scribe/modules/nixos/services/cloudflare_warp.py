@@ -9,6 +9,5 @@ class CloudflareWarp(
     """Cloudflare Zero Trust client daemon."""
 
     enable: bool = option(nix_default=False)
-    openFirewall: bool = option(nix_default=True)
     rootDir: str = option(nix_default="/var/lib/cloudflare-warp")
     udpPort: int = option(nix_default=2408)

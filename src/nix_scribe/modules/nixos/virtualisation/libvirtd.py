@@ -6,7 +6,7 @@ from nix_scribe.lib.nix_module import NixModule, option
 class LibvirtdQemu(NixModule):
     runAsRoot: bool = option(nix_default=True)
     swtpm_enable: bool = option("swtpm.enable", claims={"swtpm"}, nix_default=False)
-    vhostUserPackages: list[Any] = option(arguments={"pkgs"})
+    vhostUserPackages: Any = option(arguments={"pkgs"})
 
 
 class Libvirtd(

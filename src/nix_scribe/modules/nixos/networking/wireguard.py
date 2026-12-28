@@ -19,8 +19,8 @@ class WireGuardInterface(NixModule):
     listenPort: int = option()
     mtu: int = option()
     fwMark: str = option()
-    table: str = option()
-    allowedIPsAsRoutes: bool = option()
+    table: str = option(nix_default="main")
+    allowedIPsAsRoutes: bool = option(nix_default=True)
     metric: int = option()
     peers: list[WireGuardPeer] = option()
 

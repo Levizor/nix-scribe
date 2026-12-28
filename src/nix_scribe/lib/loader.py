@@ -247,13 +247,11 @@ class ScannerLoader:
     ):
         self.scanners_package = scanners_package
         self.package_paths: list[Path] = []
-        self.package_path: Path | None = None
 
         if path is not None:
             resolved = Path(path)
             if not resolved.exists():
                 raise FileNotFoundError(f"Plugin path does not exist: '{resolved}'")
-            self.package_path = resolved
             self.package_paths = [resolved]
         elif scanners_package:
             spec = importlib.util.find_spec(scanners_package)
@@ -261,11 +259,8 @@ class ScannerLoader:
                 raise ImportError(f"Could not find package {scanners_package}")
             if spec.submodule_search_locations:
                 self.package_paths = [Path(p) for p in spec.submodule_search_locations]
-                self.package_path = self.package_paths[0]
             elif spec.origin and spec.origin != "built-in":
-                origin_path = Path(spec.origin)
-                self.package_path = origin_path
-                self.package_paths = [origin_path]
+                self.package_paths = [Path(spec.origin)]
             else:
                 raise ImportError(
                     f"Package '{scanners_package}' has no discoverable source locations"

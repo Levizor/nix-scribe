@@ -249,7 +249,6 @@ class DnfManager(PackageManager):
                         FROM trans_item ti
                         JOIN rpm r ON ti.item_id = r.item_id
                         JOIN pkg_name pn ON r.name_id = pn.id
-                        JOIN trans t ON ti.trans_id = t.id
                         ORDER BY ti.trans_id ASC, ti.id ASC
                         """
                     )
@@ -269,7 +268,6 @@ class DnfManager(PackageManager):
                         SELECT r.name, ti.action, ti.reason, ti.trans_id
                         FROM trans_item ti
                         JOIN rpm r ON ti.item_id = r.id
-                        JOIN trans t ON ti.trans_id = t.id
                         ORDER BY ti.trans_id ASC, ti.id ASC
                         """
                     )

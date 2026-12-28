@@ -35,12 +35,9 @@ class FlakeExporter:
         self,
         *,
         nixpkgs_channel: str = DEFAULT_NIXPKGS_CHANNEL,
-        default_hostname: str = DEFAULT_HOSTNAME,
-        classic: ClassicExporter | None = None,
     ) -> None:
         self.nixpkgs_channel = nixpkgs_channel
-        self.default_hostname = default_hostname
-        self._classic = classic or ClassicExporter(reserved_root_stems=("flake",))
+        self._classic = ClassicExporter(reserved_root_stems=("flake",))
 
     def export(
         self,
@@ -59,7 +56,7 @@ class FlakeExporter:
         config: SystemConfiguration,
         options: ExportOptions,
     ) -> str:
-        hostname = (config.metadata.hostname or "").strip() or self.default_hostname
+        hostname = (config.metadata.hostname or "").strip() or DEFAULT_HOSTNAME
         system = (config.metadata.system or "").strip() or DEFAULT_SYSTEM
 
         modules_list: list[Any] = [

@@ -7,7 +7,6 @@ class LightdmGreetersGtkCursorTheme(NixModule):
 
 
 class LightdmGreetersGtk(NixModule):
-    enable: bool = option(nix_default=True)
     theme_name: str = option("theme.name", nix_default="Adwaita")
     iconTheme_name: str = option("iconTheme.name", nix_default="Adwaita")
     cursorTheme: LightdmGreetersGtkCursorTheme = option()

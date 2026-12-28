@@ -186,13 +186,6 @@ class AptManager(PackageManager):
                     records.extend(parse_apt_history(content))
             except Exception:
                 pass
-        elif context.path_exists(APT_HISTORY_LOG_PATH):
-            try:
-                content = context.read_file(APT_HISTORY_LOG_PATH)
-                if content is not None:
-                    records.extend(parse_apt_history(content))
-            except Exception:
-                pass
 
         return self._extract_explicit_packages(records)
 

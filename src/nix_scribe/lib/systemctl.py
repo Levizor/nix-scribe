@@ -65,9 +65,6 @@ class Systemctl:
             len(self._masked),
         )
 
-    def _is_masked(self, path: str) -> bool:
-        return self.context.is_masked(path)
-
     def _target_exists(self, path: str, guest_parent: str) -> bool:
         if not self.context.is_symlink(path):
             return True
@@ -83,7 +80,7 @@ class Systemctl:
 
     def _process_unit(self, path: str, guest_parent: str) -> None:
         name = os.path.basename(path)
-        if self._is_masked(path):
+        if self.context.is_masked(path):
             self._masked.add(name)
             self._existing.discard(name)
             logger.debug("Systemd unit %s is masked", name)
@@ -110,7 +107,7 @@ class Systemctl:
 
     def _process_dependency(self, path: str, guest_parent: str) -> None:
         name = os.path.basename(path)
-        if self._is_masked(path):
+        if self.context.is_masked(path):
             self._enabled.discard(name)
         elif self._target_exists(path, guest_parent):
             self._enabled.add(name)
@@ -210,9 +207,6 @@ class Systemctl:
             return None, False
         return None, False
 
-    def _read_unit_file(self, path: str) -> str | None:
-        return self.context.read_file(path)
-
     def read_unit(
         self,
         unit: str,
@@ -272,7 +266,7 @@ class Systemctl:
 
         contents: list[str] = []
         for path in paths:
-            text = self._read_unit_file(path)
+            text = self.context.read_file(path)
             if text is not None:
                 contents.append(text)
 

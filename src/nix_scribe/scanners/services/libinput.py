@@ -21,8 +21,7 @@ from nix_scribe.lib.parsers.xorg import (
 from nix_scribe.lib.registry import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.services.libinput import (
     Libinput,
-    LibinputMouse,
-    LibinputTouchpad,
+    LibinputDevice,
 )
 
 libinput = Scanner("services.libinput", phase=ScannerPhase.NORMAL)
@@ -124,7 +123,7 @@ def _classify_input_class(section: dict[str, Any]) -> tuple[list[str], str | Non
 
 
 def _apply_options(
-    target: LibinputMouse | LibinputTouchpad,
+    target: LibinputDevice,
     options: list[dict[str, Any]],
     device_path: str | None,
 ) -> None:
@@ -176,8 +175,8 @@ def scan(context: SystemContext) -> Libinput | None:
         .get("sections", [])
     )
 
-    mouse = LibinputMouse()
-    touchpad = LibinputTouchpad()
+    mouse = LibinputDevice()
+    touchpad = LibinputDevice()
 
     for section in sections:
         targets, device_path = _classify_input_class(section)

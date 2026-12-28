@@ -108,11 +108,9 @@ class FlakePartsExporter:
         self,
         *,
         nixpkgs_channel: str = DEFAULT_NIXPKGS_CHANNEL,
-        default_hostname: str = DEFAULT_HOSTNAME,
         module_namespace: str | OptionPath = DEFAULT_MODULE_NAMESPACE,
     ) -> None:
         self.nixpkgs_channel = nixpkgs_channel
-        self.default_hostname = default_hostname
         ns = (
             parse_option_path(module_namespace)
             if isinstance(module_namespace, str)
@@ -133,7 +131,7 @@ class FlakePartsExporter:
         folder = NixAttrFolder()
         tree = FileTree()
 
-        hostname = (config.metadata.hostname or "").strip() or self.default_hostname
+        hostname = (config.metadata.hostname or "").strip() or DEFAULT_HOSTNAME
         system = (config.metadata.system or "").strip() or DEFAULT_SYSTEM
 
         used_categories: set[str] = {"hosts"}
@@ -183,7 +181,7 @@ class FlakePartsExporter:
                 for asset in comp_cfg.all_assets():
                     tree.add_asset(asset, directory=Path("modules") / cat_dir)
 
-        host_stem = _safe_tree_segment(hostname, fallback=self.default_hostname)
+        host_stem = _safe_tree_segment(hostname, fallback=DEFAULT_HOSTNAME)
         host_nix = self._render_host_file(
             hostname=hostname,
             system=system,

@@ -4,7 +4,7 @@ from nix_scribe.lib.nix_module import NixModule, option
 
 
 class NginxUpstreamsEntry(NixModule):
-    extraConfig: str = option()
+    extraConfig: str = option(nix_default="")
     servers: dict[str, Any] = option()
 
 
@@ -12,18 +12,18 @@ class NginxVirtualHostsEntryListenItem(NixModule):
     addr: str = option()
     extraParameters: list[str] = option()
     port: int = option()
-    proxyProtocol: bool = option()
-    ssl: bool = option()
+    proxyProtocol: bool = option(nix_default=False)
+    ssl: bool = option(nix_default=False)
 
 
 class NginxVirtualHostsEntryLocationsEntry(NixModule):
     alias: str = option()
     basicAuthFile: str = option()
-    extraConfig: str = option()
+    extraConfig: str = option(nix_default="")
     index: str = option()
     priority: int = option(nix_default=1000)
     proxyPass: str = option()
-    proxyWebsockets: bool = option()
+    proxyWebsockets: bool = option(nix_default=False)
     return_: str | int = option("return")
     root: str = option()
     tryFiles: str = option()
@@ -31,17 +31,17 @@ class NginxVirtualHostsEntryLocationsEntry(NixModule):
 
 
 class NginxVirtualHostsEntry(NixModule):
-    addSSL: bool = option()
+    addSSL: bool = option(nix_default=False)
     basicAuthFile: str = option()
-    default: bool = option()
-    extraConfig: str = option()
-    http2: bool = option()
+    default: bool = option(nix_default=False)
+    extraConfig: str = option(nix_default="")
+    http2: bool = option(nix_default=True)
     listen: list[NginxVirtualHostsEntryListenItem] = option()
     locations: dict[str, NginxVirtualHostsEntryLocationsEntry] = option()
-    onlySSL: bool = option()
-    quic: bool = option()
-    rejectSSL: bool = option()
-    reuseport: bool = option()
+    onlySSL: bool = option(nix_default=False)
+    quic: bool = option(nix_default=False)
+    rejectSSL: bool = option(nix_default=False)
+    reuseport: bool = option(nix_default=False)
     root: str = option()
     serverAliases: list[str] = option()
     serverName: str = option()

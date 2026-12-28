@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable, Iterator
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from typing import Any
 
 from nix_scribe.export.expr import AnnotatedExpr, collect_expr_assets
@@ -226,7 +226,6 @@ class SystemMetadata:
 
     hostname: str | None = None
     system: str = "x86_64-linux"
-    os_info: dict[str, str] = field(default_factory=dict)
 
 
 def _merge_comments(*comments: str | None) -> str | None:

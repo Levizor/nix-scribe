@@ -23,10 +23,7 @@ def parse_ini(
     if preserve_case:
         parser.optionxform = str
 
-    try:
-        parser.read_string(content)
-    except configparser.Error:
-        raise
+    parser.read_string(content)
 
     return {section: dict(parser.items(section)) for section in parser.sections()}
 
