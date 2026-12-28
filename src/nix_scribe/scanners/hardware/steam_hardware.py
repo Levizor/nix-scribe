@@ -9,8 +9,8 @@ masks. Enabling `hardware.steam-hardware` in NixOS adds
 
 import posixpath
 
+from nix_scribe.lib.config_reader import collect_shadowed_files
 from nix_scribe.lib.context import SystemContext
-from nix_scribe.lib.parsers.parser import collect_shadowed_files
 from nix_scribe.lib.registry import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.hardware.steam_hardware import SteamHardware
 

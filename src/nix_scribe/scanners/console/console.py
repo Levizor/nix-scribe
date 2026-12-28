@@ -7,10 +7,10 @@ Emits `console.packages` and package claims when `console.font` needs a non-`kbd
 """
 
 from nix_scribe.export.expr import nix_raw, nix_with_expr
+from nix_scribe.lib.config_reader import ConfigReader
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.kv import parse_kv
 from nix_scribe.lib.parsers.mkinitcpio import parse_mkinitcpio
-from nix_scribe.lib.parsers.parser import ConfigReader
 from nix_scribe.lib.registry import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.console.console import Console
 

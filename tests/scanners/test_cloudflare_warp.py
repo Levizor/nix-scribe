@@ -4,9 +4,9 @@ from pathlib import Path
 import pytest
 from nix_scribe_tools.eval import NixEvalResult
 
+from nix_scribe.lib.claims import PortClaim
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.emitter import emit_config
-from nix_scribe.modules.nixos.networking.firewall import PortClaim
 from nix_scribe.scanners.services.cloudflare_warp import cloudflare_warp
 
 MOCK_UNIT = """\

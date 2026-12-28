@@ -1,5 +1,5 @@
+from nix_scribe.lib.claims import SysctlClaim
 from nix_scribe.lib.context import SystemContext
-from nix_scribe.modules.nixos.boot.sysctl import SysctlClaim
 from nix_scribe.modules.nixos.networking.networking import Networking
 from nix_scribe.scanners.networking.networking import networking
 

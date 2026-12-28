@@ -8,9 +8,9 @@ still allowing compositor-only PipeWire to coexist with PulseAudio.
 
 import logging
 
+from nix_scribe.lib.config_reader import ConfigReader
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.kv import is_truthy
-from nix_scribe.lib.parsers.parser import ConfigReader
 from nix_scribe.lib.parsers.pulseaudio import (
     format_pulse_conf,
     parse_pulse_conf,

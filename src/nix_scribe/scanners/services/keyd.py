@@ -9,9 +9,9 @@ NixOS ``toINI`` sorts ``settings`` keys alphabetically.
 
 import posixpath
 
+from nix_scribe.lib.config_reader import ConfigReader
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.keyd import parse_keyd
-from nix_scribe.lib.parsers.parser import ConfigReader
 from nix_scribe.lib.registry import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.services.keyd import Keyd, KeydKeyboardsEntry
 

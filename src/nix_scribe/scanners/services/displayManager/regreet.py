@@ -8,13 +8,13 @@ unconditionally in `services.displayManager.regreet.settings.GTK`.
 
 from typing import Any
 
+from nix_scribe.lib.config_reader import ConfigReader
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.greetd import (
     command_mentions_binary,
     parse_cage_regreet_args,
     parse_gtk_font,
 )
-from nix_scribe.lib.parsers.parser import ConfigReader
 from nix_scribe.lib.parsers.toml import parse_toml
 from nix_scribe.lib.registry import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.services.displayManager.regreet import (

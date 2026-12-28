@@ -9,9 +9,9 @@ known `pkgs.obs-studio-plugins.*` plugins.
 """
 
 from nix_scribe.export.expr import nix_raw, nix_with_expr
+from nix_scribe.lib.config_reader import ConfigReader
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.kernel import parse_modules
-from nix_scribe.lib.parsers.parser import ConfigReader
 from nix_scribe.lib.registry import Scanner
 from nix_scribe.modules.nixos.programs.obs_studio import ObsStudio
 

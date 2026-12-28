@@ -8,9 +8,9 @@ because NixOS shares XKB options with Wayland compositors.
 
 from typing import Any
 
+from nix_scribe.lib.config_reader import ConfigReader
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.kv import parse_kv
-from nix_scribe.lib.parsers.parser import ConfigReader
 from nix_scribe.lib.parsers.xorg import (
     normalize_xorg_identifier,
     parse_xorg_bool,

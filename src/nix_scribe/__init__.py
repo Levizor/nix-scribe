@@ -11,7 +11,13 @@ from nix_scribe.export import (
     nix_with_expr,
 )
 from nix_scribe.lib.asset import Asset
-from nix_scribe.lib.claims import Claim, ClaimRegistry, PackageClaim
+from nix_scribe.lib.claims import (
+    Claim,
+    ClaimRegistry,
+    PackageClaim,
+    PortClaim,
+    SysctlClaim,
+)
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.loader import (
     PluginLoadError,
@@ -45,10 +51,12 @@ __all__ = [
     "PackageResolver",
     "PkgmapPackageResolver",
     "PluginLoadError",
+    "PortClaim",
     "ScanState",
     "Scanner",
     "ScannerLoader",
     "ScannerPhase",
+    "SysctlClaim",
     "SystemConfiguration",
     "SystemContext",
     "discover_entry_point_scanners",

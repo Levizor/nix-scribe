@@ -8,8 +8,8 @@ sections using the `libinput` driver (`MatchIsPointer` -> `mouse`, `MatchIsTouch
 
 from typing import Any
 
+from nix_scribe.lib.config_reader import ConfigReader
 from nix_scribe.lib.context import SystemContext
-from nix_scribe.lib.parsers.parser import ConfigReader
 from nix_scribe.lib.parsers.xorg import (
     normalize_xorg_identifier,
     parse_xorg_bool,

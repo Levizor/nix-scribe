@@ -8,8 +8,8 @@ custom lines through extraConfig.
 
 import re
 
+from nix_scribe.lib.config_reader import ConfigReader
 from nix_scribe.lib.context import SystemContext
-from nix_scribe.lib.parsers.parser import ConfigReader
 from nix_scribe.lib.parsers.sudoers import (
     SudoersRule,
     parse_sudoers,

@@ -1,5 +1,5 @@
+from nix_scribe.lib.claims import PortClaim
 from nix_scribe.lib.nix_module import NixModule, option
-from nix_scribe.modules.nixos.networking.firewall import PortClaim
 
 
 class Localsend(

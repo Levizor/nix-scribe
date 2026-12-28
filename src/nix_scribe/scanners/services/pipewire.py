@@ -9,9 +9,9 @@ PipeWire serves system audio while still allowing compositor-only coexistence.
 import posixpath
 from typing import Any
 
+from nix_scribe.lib.config_reader import ConfigReader
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.ld_so_conf import parse_ld_so_conf
-from nix_scribe.lib.parsers.parser import ConfigReader
 from nix_scribe.lib.parsers.spa_json import parse_spa_json
 from nix_scribe.lib.registry import Scanner, ScannerPhase
 from nix_scribe.lib.systemctl import Systemctl

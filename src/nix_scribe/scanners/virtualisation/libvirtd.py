@@ -10,11 +10,11 @@ of `libvirtd.conf` / `qemu.conf` because NixOS manages auth and namespaces.
 from functools import partial
 
 from nix_scribe.export.expr import nix_raw, nix_with_expr
+from nix_scribe.lib.config_reader import ConfigReader
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.kv import parse_kv
 from nix_scribe.lib.parsers.libvirt import parse_qemu_bridge_conf
 from nix_scribe.lib.parsers.nsswitch import parse_nsswitch
-from nix_scribe.lib.parsers.parser import ConfigReader
 from nix_scribe.lib.parsers.scalars import parse_int
 from nix_scribe.lib.registry import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.virtualisation.libvirtd import Libvirtd, LibvirtdQemu

@@ -1,21 +1,24 @@
+"""Filesystem-backed configuration reader with drop-in shadowing and deep merging."""
+
+from __future__ import annotations
+
 import logging
 import math
 import os
 import posixpath
 from collections.abc import Callable
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from deepmerge import always_merger
 
-from nix_scribe.lib.context import SystemContext
+if TYPE_CHECKING:
+    from nix_scribe.lib.context import SystemContext
 
 logger = logging.getLogger(__name__)
 
 
 def normalize_config(config: dict[str, Any]) -> dict[str, Any]:
-    """
-    Traverses a dictionary and normalizes all string values.
-    """
+    """Traverses a dictionary and normalizes all string values."""
     normalized = {}
     for k, v in config.items():
         if isinstance(v, dict):
@@ -29,10 +32,7 @@ def normalize_config(config: dict[str, Any]) -> dict[str, Any]:
 
 
 def normalize_value(value: Any) -> bool | int | float | str | None:
-    """
-    Infers the real type of a string value
-    """
-
+    """Infers bool, int, or finite float types from a string value."""
     if not isinstance(value, str):
         return value
 
@@ -149,10 +149,7 @@ class ConfigReader:
         return self._finalize(merged)
 
     def read_merge_configs_from_paths_list(self, paths: list[str]) -> dict:
-        """
-        Filters existing paths, parses configs and merges in the order of the list of path supplied.
-        If one of the paths is a directory, all the files inside directory are treated as configs and also merged.
-        """
+        """Filters existing paths, parses configs, and merges them in order."""
         merged = {}
 
         for path in paths:

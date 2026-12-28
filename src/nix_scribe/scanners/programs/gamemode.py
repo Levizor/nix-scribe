@@ -7,9 +7,9 @@ into programs.gamemode.settings. Leaves enableRenice at its NixOS default (true)
 
 from functools import partial
 
+from nix_scribe.lib.config_reader import ConfigReader
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.ini import parse_ini
-from nix_scribe.lib.parsers.parser import ConfigReader
 from nix_scribe.lib.registry import Scanner
 from nix_scribe.modules.nixos.programs.gamemode import Gamemode
 

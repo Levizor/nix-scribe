@@ -10,13 +10,13 @@ NixOS via `programs.ssh.systemd-ssh-proxy.enable`, default `true`) are skipped.
 import posixpath
 import re
 
+from nix_scribe.lib.config_reader import ConfigReader
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.openssh import (
     OpenSshBlock,
     OpenSshDirective,
     parse_openssh_blocks,
 )
-from nix_scribe.lib.parsers.parser import ConfigReader
 from nix_scribe.lib.registry import Scanner
 from nix_scribe.modules.nixos.programs.ssh import Ssh
 

@@ -8,9 +8,9 @@ Checks `cron.service` (Ubuntu), `crond.service` (Fedora), and `cronie.service`
 
 import posixpath
 
+from nix_scribe.lib.config_reader import ConfigReader
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.cron import parse_crontab
-from nix_scribe.lib.parsers.parser import ConfigReader
 from nix_scribe.lib.registry import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.services.cron import Cron
 

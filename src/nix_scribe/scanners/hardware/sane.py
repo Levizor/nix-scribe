@@ -13,8 +13,8 @@ NixOS asserts at build time that every listed backend exists in sane-backends.
 """
 
 from nix_scribe.export import nix_raw, nix_with_expr
+from nix_scribe.lib.config_reader import ConfigReader
 from nix_scribe.lib.context import SystemContext
-from nix_scribe.lib.parsers.parser import ConfigReader
 from nix_scribe.lib.parsers.sane import parse_sane_net_conf
 from nix_scribe.lib.registry import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.hardware.sane import Sane

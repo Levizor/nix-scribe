@@ -10,20 +10,19 @@ nftables/iptables units return None rather than misrepresenting custom rulesets.
 import posixpath
 from typing import Any
 
-from nix_scribe.lib.claims import ClaimRegistry
+from nix_scribe.lib.claims import ClaimRegistry, PortClaim
+from nix_scribe.lib.config_reader import ConfigReader
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.firewalld import (
     parse_firewalld_service,
     parse_firewalld_zone,
 )
 from nix_scribe.lib.parsers.kv import is_truthy, parse_kv
-from nix_scribe.lib.parsers.parser import ConfigReader
 from nix_scribe.lib.parsers.ufw import parse_ufw_rules
 from nix_scribe.lib.registry import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.networking.firewall import (
     Firewall,
     FirewallInterface,
-    PortClaim,
 )
 
 firewall = Scanner("networking.firewall", phase=ScannerPhase.LATE)

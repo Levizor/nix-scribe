@@ -8,10 +8,10 @@ options and preserving unrecognized daemon flags in `extraDaemonFlags`.
 import logging
 import shlex
 
+from nix_scribe.lib.config_reader import ConfigReader
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.environment import parse_environment
 from nix_scribe.lib.parsers.kv import is_truthy
-from nix_scribe.lib.parsers.parser import ConfigReader
 from nix_scribe.lib.parsers.scalars import parse_int
 from nix_scribe.lib.registry import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.services.tailscale import Tailscale

@@ -3,10 +3,10 @@ from pathlib import Path
 
 import pytest
 
+from nix_scribe.lib.config_reader import ConfigReader, collect_shadowed_files
 from nix_scribe.lib.context import ElevationRequest, SystemContext
 from nix_scribe.lib.parsers.ini import parse_ini
 from nix_scribe.lib.parsers.kv import parse_kv
-from nix_scribe.lib.parsers.parser import ConfigReader, collect_shadowed_files
 
 
 def test_read_config_skips_non_utf8_single_file(tmp_path: Path) -> None:

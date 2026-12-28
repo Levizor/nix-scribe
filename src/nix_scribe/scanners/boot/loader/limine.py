@@ -13,13 +13,13 @@ from pathlib import Path
 from typing import Any
 
 from nix_scribe.lib.asset import Asset
+from nix_scribe.lib.config_reader import ConfigReader
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.limine import (
     parse_limine_cfg,
     parse_limine_conf,
     parse_limine_uri,
 )
-from nix_scribe.lib.parsers.parser import ConfigReader
 from nix_scribe.lib.parsers.scalars import parse_bool, parse_int
 from nix_scribe.lib.registry import Scanner
 from nix_scribe.modules.nixos.boot.loader.limine import (

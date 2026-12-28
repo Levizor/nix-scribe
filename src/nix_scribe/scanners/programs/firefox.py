@@ -6,9 +6,9 @@ NixOS auto-sets `DisableAppUpdate = true` inside `programs.firefox.policies`
 and wraps the attribute set in a top-level `policies` JSON key.
 """
 
+from nix_scribe.lib.config_reader import ConfigReader
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.json import parse_json
-from nix_scribe.lib.parsers.parser import ConfigReader
 from nix_scribe.lib.registry import Scanner
 from nix_scribe.modules.nixos.programs.firefox import Firefox
 

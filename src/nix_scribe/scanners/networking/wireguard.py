@@ -12,8 +12,8 @@ world-readable Nix store while satisfying ``wireguard.nix`` assertions.
 import logging
 import posixpath
 
+from nix_scribe.lib.config_reader import collect_shadowed_files
 from nix_scribe.lib.context import SystemContext
-from nix_scribe.lib.parsers.parser import collect_shadowed_files
 from nix_scribe.lib.parsers.scalars import parse_int
 from nix_scribe.lib.parsers.systemd import parse_systemd_unit
 from nix_scribe.lib.parsers.wireguard import (

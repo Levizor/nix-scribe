@@ -5,9 +5,9 @@ Checks `cups.{service,socket}` (plus legacy Arch `org.cups.cupsd.*` unit names) 
 `cups-browsed.conf`, and `snmp.conf` while omitting NixOS defaults.
 """
 
+from nix_scribe.lib.config_reader import ConfigReader
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.cups import parse_cups_config
-from nix_scribe.lib.parsers.parser import ConfigReader
 from nix_scribe.lib.parsers.scalars import parse_bool
 from nix_scribe.lib.registry import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.services.printing import Printing

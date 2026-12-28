@@ -8,9 +8,9 @@ Normalizes list and boolean options while preserving systemd tri-state strings.
 import posixpath
 from typing import Any
 
+from nix_scribe.lib.config_reader import ConfigReader
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.ini import parse_bool, parse_ini
-from nix_scribe.lib.parsers.parser import ConfigReader
 from nix_scribe.lib.registry import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.services.resolved import Resolved
 

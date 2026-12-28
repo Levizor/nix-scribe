@@ -10,8 +10,8 @@ replaces removed `services.scx` and asserts both kernel >= 6.12 and that
 
 from typing import Any
 
+from nix_scribe.lib.config_reader import ConfigReader
 from nix_scribe.lib.context import SystemContext
-from nix_scribe.lib.parsers.parser import ConfigReader
 from nix_scribe.lib.parsers.toml import parse_toml
 from nix_scribe.lib.registry import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.services.scx_loader import ScxLoader
