@@ -37,28 +37,21 @@ EFI_ROOT_PATHS = (
     "/boot/EFI",
     "/efi/EFI",
 )
+CONFIG_FILENAMES = ("limine.conf", "limine.cfg")
+CONFIG_SEARCH_DIRS = (
+    "/boot/limine",
+    "/boot",
+    "/boot/efi/limine",
+    "/boot/efi",
+    "/efi/limine",
+    "/efi",
+    "/limine",
+    "/",
+)
 # Ordered to match Limine CONFIG.md search precedence after EFI app/BOOT dirs.
 CONFIG_SEARCH_PATHS_BY_NAME: dict[str, tuple[str, ...]] = {
-    "limine.conf": (
-        "/boot/limine/limine.conf",
-        "/boot/limine.conf",
-        "/boot/efi/limine/limine.conf",
-        "/boot/efi/limine.conf",
-        "/efi/limine/limine.conf",
-        "/efi/limine.conf",
-        "/limine/limine.conf",
-        "/limine.conf",
-    ),
-    "limine.cfg": (
-        "/boot/limine/limine.cfg",
-        "/boot/limine.cfg",
-        "/boot/efi/limine/limine.cfg",
-        "/boot/efi/limine.cfg",
-        "/efi/limine/limine.cfg",
-        "/efi/limine.cfg",
-        "/limine/limine.cfg",
-        "/limine.cfg",
-    ),
+    name: tuple(posixpath.join(d, name) for d in CONFIG_SEARCH_DIRS)
+    for name in CONFIG_FILENAMES
 }
 BIOS_STAGE2_PATHS = (
     "/boot/limine/limine-bios.sys",
@@ -68,7 +61,6 @@ BIOS_STAGE2_PATHS = (
     "/boot/limine/limine.sys",
     "/boot/limine.sys",
 )
-CONFIG_FILENAMES = ("limine.conf", "limine.cfg")
 VALID_WALLPAPER_STYLES = frozenset({"centered", "stretched", "tiled"})
 _HEX_RGB_RE = re.compile(r"^[0-9a-fA-F]{6}$")
 _HEX_ARGB_RE = re.compile(r"^[0-9a-fA-F]{8}$")
@@ -83,27 +75,29 @@ EXTRA_CONFIG_KEYS = (
 )
 
 
-def _find_efi_config(context: SystemContext, target_name: str) -> str | None:
-    # Match Limine CONFIG.md: vendor/app dirs take precedence over fallback EFI/BOOT.
-    fallback_match: str | None = None
+def _iter_efi_entries(context: SystemContext):
     for efi_root in EFI_ROOT_PATHS:
         if not context.is_dir(efi_root):
             continue
         for vendor_dir in sorted(context.list_directory(efi_root, full_paths=True)):
             if not context.is_dir(vendor_dir):
                 continue
-            is_boot_dir = posixpath.basename(vendor_dir).lower() == "boot"
+            vendor_name = posixpath.basename(vendor_dir).lower()
             for entry in context.list_directory(vendor_dir):
-                if entry.lower() != target_name:
-                    continue
-                candidate = f"{vendor_dir}/{entry}"
-                if not context.is_file(candidate):
-                    continue
-                if is_boot_dir:
-                    if fallback_match is None:
-                        fallback_match = candidate
-                else:
-                    return candidate
+                yield vendor_name, entry, f"{vendor_dir}/{entry}"
+
+
+def _find_efi_config(context: SystemContext, target_name: str) -> str | None:
+    # Match Limine CONFIG.md: vendor/app dirs take precedence over fallback EFI/BOOT.
+    fallback_match: str | None = None
+    for vendor_name, entry, candidate in _iter_efi_entries(context):
+        if entry.lower() != target_name or not context.is_file(candidate):
+            continue
+        if vendor_name == "boot":
+            if fallback_match is None:
+                fallback_match = candidate
+        else:
+            return candidate
     return fallback_match
 
 
@@ -119,22 +113,13 @@ def _find_config_path(context: SystemContext) -> str | None:
 
 
 def _has_limine_efi_binary(context: SystemContext) -> bool:
-    for efi_root in EFI_ROOT_PATHS:
-        if not context.is_dir(efi_root):
+    for vendor_name, entry, candidate in _iter_efi_entries(context):
+        lower = entry.lower()
+        if not lower.endswith(".efi"):
             continue
-        for vendor_dir in context.list_directory(efi_root, full_paths=True):
-            if not context.is_dir(vendor_dir):
-                continue
-            vendor_name = posixpath.basename(vendor_dir).lower()
-            is_limine_dir = vendor_name == "limine" or vendor_name.endswith("-limine")
-            for entry in context.list_directory(vendor_dir):
-                lower = entry.lower()
-                if not lower.endswith(".efi"):
-                    continue
-                if (lower.startswith("limine") or is_limine_dir) and context.is_file(
-                    f"{vendor_dir}/{entry}"
-                ):
-                    return True
+        is_limine_dir = vendor_name == "limine" or vendor_name.endswith("-limine")
+        if (lower.startswith("limine") or is_limine_dir) and context.is_file(candidate):
+            return True
     return False
 
 
