@@ -21,6 +21,26 @@ DEFAULT_HOSTNAME = "nixos"
 DEFAULT_SYSTEM = "x86_64-linux"
 
 
+def _resolve_host_and_system(config: SystemConfiguration) -> tuple[str, str]:
+    hostname = (config.metadata.hostname or "").strip() or DEFAULT_HOSTNAME
+    system = (config.metadata.system or "").strip() or DEFAULT_SYSTEM
+    return hostname, system
+
+
+def _nixos_system_call(func: str, system: str, modules: Any) -> CallExpr:
+    return CallExpr(
+        func=func,
+        args=(
+            AttrSetNode(
+                (
+                    BindingNode(path=("system",), value=system),
+                    BindingNode(path=("modules",), value=modules),
+                )
+            ),
+        ),
+    )
+
+
 class FlakeExporter:
     """Exports a SystemConfiguration as a standard NixOS flake repository.
 
@@ -56,8 +76,7 @@ class FlakeExporter:
         config: SystemConfiguration,
         options: ExportOptions,
     ) -> str:
-        hostname = (config.metadata.hostname or "").strip() or DEFAULT_HOSTNAME
-        system = (config.metadata.system or "").strip() or DEFAULT_SYSTEM
+        hostname, system = _resolve_host_and_system(config)
 
         modules_list: list[Any] = [
             InlineComment("Include your generated hardware configuration:"),
@@ -65,16 +84,8 @@ class FlakeExporter:
             nix_raw("./configuration.nix"),
         ]
 
-        nixos_system_call = CallExpr(
-            func="nixpkgs.lib.nixosSystem",
-            args=(
-                AttrSetNode(
-                    (
-                        BindingNode(path=("system",), value=system),
-                        BindingNode(path=("modules",), value=modules_list),
-                    )
-                ),
-            ),
+        nixos_system_call = _nixos_system_call(
+            "nixpkgs.lib.nixosSystem", system, modules_list
         )
 
         flake_nodes: list[NixNode] = [
