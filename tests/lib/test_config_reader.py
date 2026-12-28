@@ -246,6 +246,24 @@ def test_read_shadowed_configs_skips_malformed_dropin(
     assert "Failed to parse /etc/app.d/20-bad.conf" in caplog.text
 
 
+def test_read_first_returns_highest_precedence_file(tmp_path: Path) -> None:
+    usr = tmp_path / "usr/lib"
+    etc = tmp_path / "etc"
+    usr.mkdir(parents=True)
+    etc.mkdir(parents=True)
+    (usr / "app.conf").write_text("MODE=vendor\n")
+    (etc / "app.conf").write_text("MODE=local\n")
+
+    reader = ConfigReader(SystemContext(tmp_path), parse_kv)
+    assert reader.read_first(["/etc/app.conf", "/usr/lib/app.conf"]) == {
+        "MODE": "local"
+    }
+    assert reader.read_first(["/etc/missing.conf", "/usr/lib/app.conf"]) == {
+        "MODE": "vendor"
+    }
+    assert reader.read_first(["/etc/missing.conf"]) == {}
+
+
 def test_read_shadowed_configs_broken_base_symlink_and_missing_dirs(
     tmp_path: Path,
 ) -> None:

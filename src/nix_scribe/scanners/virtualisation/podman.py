@@ -51,13 +51,6 @@ NIXOS_DEFAULT_NETWORK_CONFIG: dict[str, Any] = {
 }
 
 
-def _docker_is_active(context: SystemContext) -> bool:
-    return context.systemctl.exists(DOCKER_SERVICE_UNIT) and (
-        context.systemctl.is_enabled(DOCKER_SERVICE_UNIT)
-        or context.systemctl.is_enabled(DOCKER_SOCKET_UNIT)
-    )
-
-
 def _has_docker_compat(context: SystemContext) -> bool:
     for profile_path in DOCKER_COMPAT_PROFILE_PATHS:
         if not context.is_masked(profile_path) and context.is_file(profile_path):
@@ -127,7 +120,9 @@ def scan(context: SystemContext) -> Podman | None:
     mod = Podman(enable=True)
 
     # NixOS asserts dockerCompat and dockerSocket.enable cannot coexist with virtualisation.docker.enable.
-    if not _docker_is_active(context):
+    if not context.systemctl.unit_activation(DOCKER_SERVICE_UNIT, DOCKER_SOCKET_UNIT)[
+        0
+    ]:
         docker_compat = _has_docker_compat(context)
         if docker_compat:
             mod.dockerCompat = True

@@ -62,9 +62,7 @@ def _detect_pulseaudio_mode(context: SystemContext) -> tuple[bool, bool]:
         (True, context.systemctl),
         (False, context.user_systemctl),
     ):
-        if ctl.is_enabled(PULSEAUDIO_SERVICE) or (
-            ctl.exists(PULSEAUDIO_SERVICE) and ctl.is_enabled(PULSEAUDIO_SOCKET)
-        ):
+        if ctl.unit_activation(PULSEAUDIO_SERVICE, PULSEAUDIO_SOCKET)[0]:
             return True, system_wide
     return False, False
 

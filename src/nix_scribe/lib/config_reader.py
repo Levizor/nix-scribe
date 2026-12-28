@@ -161,6 +161,10 @@ class ConfigReader:
 
         return merged
 
+    def read_first(self, paths: list[str]) -> dict[str, Any]:
+        """Reads and returns the first surviving non-masked regular file from paths."""
+        return self.read_shadowed_configs([], base_files=paths)
+
     def read_shadowed_configs(
         self,
         dropin_dirs: list[str],

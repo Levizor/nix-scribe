@@ -160,6 +160,12 @@ class Systemctl:
         logger.debug("systemctl.is_enabled(%s) -> %s", unit, res)
         return res
 
+    def unit_activation(self, service: str, socket: str) -> tuple[bool, bool, bool]:
+        """Returns (active, service_enabled, socket_enabled) for a socket-activated service."""
+        service_enabled = self.is_enabled(service)
+        socket_enabled = self.exists(service) and self.is_enabled(socket)
+        return (service_enabled or socket_enabled), service_enabled, socket_enabled
+
     def enabled_instances(self, template: str) -> list[str]:
         """Return sorted enabled, non-masked instances of a template unit."""
         base = self._get_template_base(self._normalize_unit_name(template))

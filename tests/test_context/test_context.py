@@ -662,6 +662,40 @@ def test_list_files_missing_or_not_directory(tmp_path):
     assert ctx.list_files("/etc/regular.conf") == []
 
 
+def test_read_optional_file(tmp_path):
+    etc = tmp_path / "etc"
+    etc.mkdir()
+    (etc / "present.conf").write_text("hello", encoding="utf-8")
+    (etc / "subdir").mkdir()
+
+    ctx = SystemContext(tmp_path)
+    assert ctx.read_optional_file("/etc/present.conf") == "hello"
+    assert ctx.read_optional_file("/etc/missing.conf") is None
+    assert ctx.read_optional_file("/etc/subdir") is None
+
+
+def test_systemctl_unit_activation(tmp_path):
+    unit_dir = tmp_path / "usr/lib/systemd/system"
+    wants_dir = tmp_path / "etc/systemd/system/sockets.target.wants"
+    unit_dir.mkdir(parents=True)
+    wants_dir.mkdir(parents=True)
+    (unit_dir / "svc.service").write_text("[Unit]\n")
+    (unit_dir / "svc.socket").write_text("[Unit]\n")
+    (wants_dir / "svc.socket").symlink_to("/usr/lib/systemd/system/svc.socket")
+
+    ctx = SystemContext(tmp_path)
+    assert ctx.systemctl.unit_activation("svc.service", "svc.socket") == (
+        True,
+        False,
+        True,
+    )
+    assert ctx.systemctl.unit_activation("missing.service", "svc.socket") == (
+        False,
+        False,
+        False,
+    )
+
+
 def test_has_separate_lib64_fedora_layout(tmp_path):
     (tmp_path / "usr/lib").mkdir(parents=True)
     (tmp_path / "usr/lib64").mkdir(parents=True)

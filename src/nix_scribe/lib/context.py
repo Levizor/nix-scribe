@@ -421,6 +421,12 @@ class SystemContext:
 
         return self.use_sudo
 
+    def read_optional_file(self, path: str) -> str | None:
+        """Returns file contents if path is a readable regular file, else None."""
+        if not self.is_file(path):
+            return None
+        return self.read_file(path)
+
     def read_file(self, path: str) -> str | None:
         try:
             rpath = self.resolve_path(path)
