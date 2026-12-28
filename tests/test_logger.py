@@ -4,8 +4,8 @@ from unittest.mock import patch
 
 from typer.testing import CliRunner
 
-from nix_scribe.cli.arguments import CLIArguments
-from nix_scribe.cli.logger import setup_logging
+from nix_scribe.cli.arguments import validate_paths
+from nix_scribe.cli.logger import attach_log_file, setup_logging
 from nix_scribe.cli.main import app
 
 runner = CliRunner()
@@ -133,15 +133,12 @@ def test_args_check_prompts_on_existing_log_file(tmp_path: Path):
     out_dir.mkdir(parents=True)
     (out_dir / "nix-scribe.log").write_text("dummy")
 
-    args = CLIArguments(
-        output_path=out_dir, log_file=out_dir / "nix-scribe.log", confirm=False
-    )
     with patch("nix_scribe.cli.arguments.confirm", return_value=False):
         with pytest.raises(typer.Exit):
-            args.check()
+            validate_paths(tmp_path, out_dir, auto_confirm=False)
 
     with patch("nix_scribe.cli.arguments.confirm", return_value=True):
-        args.check()
+        validate_paths(tmp_path, out_dir, auto_confirm=False)
 
 
 def test_args_check_unwritable_output_directory(tmp_path: Path, monkeypatch):
@@ -160,9 +157,8 @@ def test_args_check_unwritable_output_directory(tmp_path: Path, monkeypatch):
 
     monkeypatch.setattr(os, "access", mock_access)
 
-    args = CLIArguments(output_path=out_dir)
     with pytest.raises(typer.BadParameter) as exc_info:
-        args.check()
+        validate_paths(tmp_path, out_dir)
 
     assert "Output directory" in str(exc_info.value)
     assert str(out_dir) in str(exc_info.value)
@@ -189,9 +185,8 @@ def test_args_check_unwritable_parent_directory(tmp_path: Path, monkeypatch):
 
     monkeypatch.setattr(os, "access", mock_access)
 
-    args = CLIArguments(output_path=out_dir)
     with pytest.raises(typer.BadParameter) as exc_info:
-        args.check()
+        validate_paths(tmp_path, out_dir)
 
     assert "Output directory" in str(exc_info.value)
     assert str(out_dir) in str(exc_info.value)
@@ -227,13 +222,12 @@ def test_args_check_prompts_on_existing_files(tmp_path: Path):
     out_dir.mkdir(parents=True)
     (out_dir / "configuration.nix").write_text("# nix config")
 
-    args = CLIArguments(output_path=out_dir, confirm=False)
     with patch("nix_scribe.cli.arguments.confirm", return_value=False):
         import pytest
         import typer
 
         with pytest.raises(typer.Exit):
-            args.check()
+            validate_paths(tmp_path, out_dir, auto_confirm=False)
 
 
 def test_cli_aborted_run_does_not_create_log_file(tmp_path: Path):
@@ -334,13 +328,13 @@ def test_args_check_invalid_root_path(tmp_path: Path):
 
     missing = tmp_path / "does-not-exist"
     with pytest.raises(typer.BadParameter) as exc_info:
-        CLIArguments(root_path=missing, output_path=tmp_path / "out").check()
+        validate_paths(missing, tmp_path / "out")
     assert "does not exist" in str(exc_info.value)
 
     not_a_dir = tmp_path / "file"
     not_a_dir.write_text("x", encoding="utf-8")
     with pytest.raises(typer.BadParameter) as exc_info:
-        CLIArguments(root_path=not_a_dir, output_path=tmp_path / "out").check()
+        validate_paths(not_a_dir, tmp_path / "out")
     assert "not a directory" in str(exc_info.value)
 
 
@@ -371,20 +365,25 @@ def test_core_console_filters_scanner_and_module_records():
     assert bool(core_handler.filter(module_rec)) is False
 
 
-def test_args_check_honors_self_confirm_over_global(tmp_path: Path):
-    from nix_scribe.cli import arguments
-
+def test_validate_paths_honors_auto_confirm(tmp_path: Path):
     out_dir = tmp_path / "output"
     out_dir.mkdir(parents=True)
     (out_dir / "configuration.nix").write_text("# preexisting", encoding="utf-8")
 
-    saved = arguments.args.confirm
-    arguments.args.confirm = False
-    try:
-        with patch(
-            "nix_scribe.cli.arguments.confirm",
-            side_effect=AssertionError("must not prompt when self.confirm is True"),
-        ):
-            CLIArguments(output_path=out_dir, confirm=True).check()
-    finally:
-        arguments.args.confirm = saved
+    with patch(
+        "nix_scribe.cli.arguments.confirm",
+        side_effect=AssertionError("must not prompt when auto_confirm is True"),
+    ):
+        validate_paths(tmp_path, out_dir, auto_confirm=True)
+
+
+def test_setup_logging_closes_previous_handlers_and_attach_log_file(tmp_path: Path):
+    first_log = tmp_path / "first.log"
+    second_log = tmp_path / "second.log"
+    setup_logging(verbosity=1, mod_verbosity=1, log_file=None)
+    handler = attach_log_file(first_log)
+    assert handler in logging.root.handlers
+
+    setup_logging(verbosity=1, mod_verbosity=1, log_file=second_log)
+    assert handler.stream is None or handler.stream.closed
+    assert len(logging.root.handlers) == 1

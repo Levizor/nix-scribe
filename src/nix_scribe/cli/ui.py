@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import platform
+from collections.abc import Callable, Iterable
 from pathlib import Path
 
 from rich import box
@@ -20,7 +20,7 @@ from rich.tree import Tree
 
 from nix_scribe.cli.arguments import confirm
 from nix_scribe.lib.claims import ClaimRegistry, PackageClaim
-from nix_scribe.lib.context import SystemContext
+from nix_scribe.lib.context import SystemContext, format_os_display
 
 
 def create_scan_progress(console: Console) -> Progress:
@@ -59,16 +59,53 @@ class RichScanObserver:
         self._progress.start()
 
 
-def prompt_for_sudo(console: Console, scanner_name: str, path: str) -> bool:
+def prompt_for_sudo(
+    console: Console,
+    scanner_name: str,
+    path: str,
+    *,
+    auto_confirm: bool = False,
+) -> bool:
     """Prompts the user interactively to retry a restricted scan with sudo."""
     try:
         return confirm(
             f"[bold yellow]Permission required[/] by [cyan]{scanner_name}[/] to read [dim]{path}[/]. Retry with sudo?",
             console=console,
             default=True,
+            auto_confirm=auto_confirm,
         )
     except EOFError:
         return False
+
+
+def build_prefix_tree(
+    title: str,
+    items: Iterable[str],
+    *,
+    split: Callable[[str], tuple[str, ...]],
+    join_key: Callable[[tuple[str, ...]], str] = ".".join,
+    format_branch: Callable[[str, str], str] = lambda part, _key: (
+        f"[bold blue]{part}[/bold blue]"
+    ),
+    format_leaf: Callable[[str, str], str] = lambda part, _key: part,
+    guide_style: str = "dim",
+) -> Tree:
+    """Builds a sorted Rich Tree by merging items that share leading path segments."""
+    tree = Tree(title, guide_style=guide_style)
+    nodes: dict[str, Tree] = {}
+
+    for item in sorted(items):
+        parts = split(item)
+        curr = tree
+        for i in range(len(parts) - 1):
+            key = join_key(parts[: i + 1])
+            if key not in nodes:
+                nodes[key] = curr.add(format_branch(parts[i], key))
+            curr = nodes[key]
+        if item not in nodes:
+            nodes[item] = curr.add(format_leaf(parts[-1], item))
+
+    return tree
 
 
 def build_artifacts_tree(artifact_paths: list[str]) -> Tree | str:
@@ -76,24 +113,12 @@ def build_artifacts_tree(artifact_paths: list[str]) -> Tree | str:
     if not artifact_paths:
         return "[dim]None[/dim]"
 
-    tree = Tree(
+    return build_prefix_tree(
         f"[bold]{len(artifact_paths)} files generated[/bold]",
-        guide_style="dim",
+        artifact_paths,
+        split=lambda p: Path(p).parts,
+        join_key="/".join,
     )
-    nodes: dict[str, Tree] = {}
-
-    for path_str in sorted(artifact_paths):
-        parts = Path(path_str).parts
-        curr = tree
-        for i in range(len(parts) - 1):
-            dir_path = "/".join(parts[: i + 1])
-            if dir_path not in nodes:
-                nodes[dir_path] = curr.add(f"[bold blue]{parts[i]}[/bold blue]")
-            curr = nodes[dir_path]
-
-        curr.add(parts[-1])
-
-    return tree
 
 
 def build_modules_tree(configured_names: list[str]) -> Tree | str:
@@ -101,29 +126,18 @@ def build_modules_tree(configured_names: list[str]) -> Tree | str:
     if not configured_names:
         return "[yellow]0 configured[/yellow]"
 
-    tree = Tree(
-        f"[bold green]{len(configured_names)} configured[/bold green]",
-        guide_style="dim",
-    )
-    nodes: dict[str, Tree] = {}
     configured_set = set(configured_names)
-
-    for name in sorted(configured_names):
-        parts = name.split(".")
-        curr = tree
-        for i in range(len(parts) - 1):
-            path = ".".join(parts[: i + 1])
-            if path not in nodes:
-                style = "bold blue" if path not in configured_set else "green"
-                nodes[path] = curr.add(f"[{style}]{parts[i]}[/{style}]")
-            curr = nodes[path]
-
-        full_path = name
-        if full_path not in nodes:
-            node = curr.add(f"[green]{parts[-1]}[/green]")
-            nodes[full_path] = node
-
-    return tree
+    return build_prefix_tree(
+        f"[bold green]{len(configured_names)} configured[/bold green]",
+        configured_names,
+        split=lambda name: tuple(name.split(".")),
+        format_branch=lambda part, key: (
+            f"[green]{part}[/green]"
+            if key in configured_set
+            else f"[bold blue]{part}[/bold blue]"
+        ),
+        format_leaf=lambda part, _key: f"[green]{part}[/green]",
+    )
 
 
 def print_summary(
@@ -146,15 +160,7 @@ def print_summary(
     grid.add_column(style="bold cyan")
     grid.add_column()
 
-    os_info = context.os_info
-    pretty_name = os_info.get("PRETTY_NAME") or os_info.get("NAME")
-    version = os_info.get("VERSION_ID") or os_info.get("VERSION")
-    arch = platform.machine()
-    if pretty_name:
-        version_str = f" {version}" if version and version not in pretty_name else ""
-        os_display = f"{pretty_name}{version_str} ({arch})"
-    else:
-        os_display = arch
+    os_display = format_os_display(context.os_info)
 
     pms = context.package_managers
     if pms:
@@ -203,7 +209,7 @@ def print_summary(
             msg = f"[dim]{secrets_count} {noun} handled by '{secrets_handler}'[/dim]"
         grid.add_row("", msg)
 
-    pkg_state = context._packages
+    pkg_state = context.cached_packages
     if pkg_state is not None and (pkg_state.resolved or pkg_state.unmapped):
         grid.add_row("", "")
         explicit = sum(1 for p in pkg_state.resolved if p.is_explicit)

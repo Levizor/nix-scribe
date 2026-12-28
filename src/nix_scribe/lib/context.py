@@ -39,6 +39,17 @@ COMMON_TARGET_BINARIES_PATHS = [
 MAX_SYMLINK_DEPTH = 40
 
 
+def format_os_display(os_info: dict[str, str], arch: str | None = None) -> str:
+    """Formats os-release metadata and architecture into a single display string."""
+    resolved_arch = arch or platform.machine()
+    pretty_name = os_info.get("PRETTY_NAME") or os_info.get("NAME")
+    version = os_info.get("VERSION_ID") or os_info.get("VERSION")
+    if not pretty_name:
+        return resolved_arch
+    version_str = f" {version}" if version and version not in pretty_name else ""
+    return f"{pretty_name}{version_str} ({resolved_arch})"
+
+
 # Inherit from BaseException so broad `except Exception` blocks in scanners/managers
 # cannot swallow sudo elevation prompts.
 class ElevationRequest(BaseException):
@@ -91,18 +102,12 @@ class SystemContext:
         """Logs the target root path, detected OS, and host architecture."""
         logger.info("Target root: %s", self.root)
 
-        os_info = self.os_info
-        pretty_name = os_info.get("PRETTY_NAME") or os_info.get("NAME")
-        version = os_info.get("VERSION_ID") or os_info.get("VERSION")
-        arch = platform.machine()
-        if pretty_name:
-            version_str = (
-                f" {version}" if version and version not in pretty_name else ""
-            )
-            logger.info("Detected target OS: %s%s (%s)", pretty_name, version_str, arch)
+        if self.os_info:
+            logger.info("Detected target OS: %s", format_os_display(self.os_info))
         else:
             logger.info(
-                "Detected target system architecture: %s (os-release not found)", arch
+                "Detected target system architecture: %s (os-release not found)",
+                platform.machine(),
             )
 
     @property
@@ -146,6 +151,11 @@ class SystemContext:
         if not detected:
             logger.warning("No supported package manager detected")
         return detected
+
+    @property
+    def cached_packages(self) -> PackageState | None:
+        """Returns already-resolved package state without triggering discovery."""
+        return self._packages
 
     @property
     def packages(self) -> PackageState:
