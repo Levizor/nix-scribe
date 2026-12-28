@@ -56,7 +56,7 @@ class MyService(
 ### Contract Rules
 - **Slim, scanner-scoped contracts (current convention)**: Only keep options that the scanner actually populates (plus `enable`), pruning dead/unpopulated scaffolded fields and NixOS-only plumbing (`package`, `user`, `group` unless scanned). This keeps contracts clean and avoids `pytest -m meta` breakage when upstream nixpkgs removes unused options. Never use "slim contracts" as an excuse to skip straightforward, filesystem-detectable options (plugins, OEM drivers, WSI layers, structured config keys) — map those options first, then trim the remaining unused fields.
 - **Natural Python types only**: Use `bool`, `int`, `str`, `list[str]`, `dict[str, Any]`. Never use `| None` in option annotations — all options are presence-driven and default implicitly until set.
-- **Contract `nix_default` metadata**: Declare static upstream NixOS defaults directly on options via `option(..., nix_default=...)` (or a nested dict for freeform `settings` options, e.g. `nix_default={"KillUserProcesses": False}`). `nix-scribe-gen` scaffolds static defaults automatically from `options.json`, `pytest -m meta` cross-checks them against nixpkgs, and `--defaults keep-enable|strip|comment|keep` filters matching defaults post-scan. Never populate Python attributes from `nix_default`, and skip dynamic `<name>` submodule options or options using `defaultText`.
+- **Contract `nix_default` metadata**: Declare static upstream NixOS defaults directly on options via `option(..., nix_default=...)` (or a nested dict for freeform `settings` options, e.g. `nix_default={"KillUserProcesses": False}`). `nix-scribe-gen` scaffolds static defaults automatically from `options.json`, `pytest -m meta` cross-checks them against nixpkgs, and `--defaults keep-enable|strip|comment|keep` filters matching defaults post-scan. Never populate Python attributes from `nix_default`. Skip dynamic `<name>` submodule options, `defaultText`, and expression defaults (e.g. `config.security.pam.u2f.enable`) — `pytest -m meta` skips non-literal defaults silently, so confirm the default in `options.json` / `--inspect` is a literal.
 - **Package & resource claims**: Declare claimed nixpkgs package names via `claims={"<pkg>"}` (`str` sugar for `PackageClaim("<pkg>")`), typed `Claim` subclasses such as `PortClaim` (`modules/nixos/networking/firewall.py`) or `SysctlClaim` (`modules/nixos/boot/sysctl.py`), conditionally on an option (`option(..., claims={...})`), or dynamically via `mod.claim(...)`. Only claim ports/sysctls that NixOS opens/manages by default when the module's emitted config is active (e.g. `openFirewall` defaulting to `true`/`cfg.enable`). Determine exact claim names from multiple sources (never guess or rely on a single heuristic):
   1. **Upstream NixOS module source (primary)**: Check `<prefix>.package`, `openFirewall`, and sysctl definitions in `nix-scribe-gen <prefix> --inspect` and `$NIX_SCRIBE_NIXPKGS_PATH/<declaration>` to see which nixpkgs package(s), ports, or sysctl keys the NixOS module manages by default.
   2. **`pkgmap` CLI (cross-check against host resolution)**: Run `pkgmap resolve <distro-pkg> --from <ubuntu|fedora|arch> --to nixpkgs --fallback` (available on `PATH` in the devShell) to check what nixpkgs name `nix-scribe`'s package resolver emits for the host package(s). Treat `pkgmap` as a supplementary hint — it can occasionally miss or mis-map split packages.
@@ -64,7 +64,7 @@ class MyService(
   4. **Empirical validation**: Run `NIX_SCRIBE_META_MODULES=<contract.py> pytest -m meta -v` to confirm every `str`/`PackageClaim` exists in upstream nixpkgs `packages.json` (non-package `Claim` subclasses are ignored by the metatest).
   - **Interpreter package-set claims**: Prefer unversioned nixpkgs aliases (`python3Packages.<pkg>`, `perlPackages.<pkg>`, `phpExtensions.<pkg>`, `rubyPackages.<pkg>`) instead of versioned sets (`python313Packages.*`, `python314Packages.*`) so claims stay valid across stable/unstable interpreter transitions. Keep standalone versioned packages (`python314`, `openjdk21`, `postgresql_16`, `qt5.*`/`qt6.*`) and incompatible Lua sets (`lua51Packages.*` vs `lua54Packages.*`) versioned. Note that `packages.json` / `search.nixos.org` omits `python3Packages.*` because nixpkgs defines it with `dontRecurseIntoAttrs`; `pytest -m meta` resolves unversioned aliases against `packages.json` and rejects versioned interpreter package-set claims.
 - **Module arguments**: Declare `arguments={"pkgs"}` (or `{"lib"}`, `{"config"}`) on any option that emits a `nix_raw(...)` / `nix_call(...)` / `nix_with_expr(...)` referencing those NixOS module arguments.
-- **Package lists use `nix_with_expr`**: Whenever emitting a list of Nix packages (e.g. `plugins`, `extraPackages`, `shells`, `systemPackages`), annotate the option as `Any = option(arguments={"pkgs"})` and emit `nix_with_expr("pkgs", [nix_raw(pkg) for pkg in ...])` — or a narrower scope like `nix_with_expr("pkgs.obs-studio-plugins", ...)` / `nix_with_expr("pkgs.tmuxPlugins", ...)` when all items come from one package set — rather than repeating `pkgs.` inside `[nix_raw("pkgs.foo"), ...]`.
+- **Package lists use `nix_with_expr`**: Whenever emitting a list of Nix packages (e.g. `plugins`, `extraPackages`, `shells`, `systemPackages`), annotate the option as `Any = option(arguments={"pkgs"})` (not `list[Any]`, so unset defaults to `None` instead of `[]`) and emit `nix_with_expr("pkgs", [nix_raw(pkg) for pkg in ...])` — or a narrower scope like `nix_with_expr("pkgs.obs-studio-plugins", ...)` / `nix_with_expr("pkgs.tmuxPlugins", ...)` when all items come from one package set — rather than repeating `pkgs.` inside `[nix_raw("pkgs.foo"), ...]`.
 - **Companion assets**: Emit raw files via `Asset("filename", content)` (or `nix_call("builtins.readFile", Asset(...))`). Do not hand-write relative file paths.
 
 ## Single-Stage `Scanner`
@@ -74,15 +74,12 @@ Place scanners in `src/nix_scribe/scanners/<category>/<name>.py`:
 - **Package `__init__.py` required**: Any new directory under `src/nix_scribe/scanners/` must include an empty `__init__.py` so `ScannerLoader` (`pkgutil.walk_packages`) discovers the scanner.
 
 ```python
-import logging
-
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.kv import parse_kv
 from nix_scribe.lib.parsers.parser import ConfigReader
+from nix_scribe.lib.parsers.scalars import parse_int
 from nix_scribe.lib.registry import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.services.my_service import MyService
-
-logger = logging.getLogger(__name__)
 
 my_service = Scanner("services.my_service", phase=ScannerPhase.NORMAL)
 
@@ -101,19 +98,24 @@ def scan(context: SystemContext) -> MyService | None:
     config = reader.read_merge_configs_from_paths_list(CONFIG_PATHS)
 
     mod = MyService(enable=True)
-    if "port" in config:
-        mod.port = int(config["port"])
+    port = parse_int(config.get("port"))
+    if port is not None:
+        mod.port = port
     return mod
 ```
 
+*(Only add `import logging` and `logger = logging.getLogger(__name__)` when actually logging a warning — `ruff` does not flag unused module-level `logger` assignments.)*
+
 ### Scanner Rules
-- **100% pure filesystem**: Inspect target state strictly through `SystemContext` (`path_exists`, `is_dir`, `is_file`, `is_masked`, `is_setuid`, `has_separate_lib64`, `stat`, `read_file`, `read_file_bytes`, `list_directory`, `list_files`, `find_executable_path`, `systemctl.is_enabled`). Never execute host binaries (`systemctl`, `mount`, `stat`).
+- **100% pure filesystem**: Inspect target state strictly through `SystemContext` (`path_exists`, `is_dir`, `is_file`, `is_masked`, `is_setuid`, `has_separate_lib64`, `stat`, `read_file`, `read_file_bytes`, `list_directory`, `list_files`, `find_executable_path`, `systemctl.exists`, `systemctl.is_enabled`, `systemctl.read_unit`). Never execute host binaries (`systemctl`, `mount`, `stat`), never call `context.resolve_path()` or `import os` for directory walks (use `posixpath` + `context.list_files(dir, suffix=...)`), and never hand-roll systemd unit/drop-in loaders (use `context.systemctl.read_unit()`). `systemctl.is_enabled()` already handles masked units, so do not add a redundant `is_masked()` guard before it.
 - **Path constants at module top**: Define all scanned paths and unit names as top-level constants.
 - **Reuse parsers and `ConfigReader`**:
   - Use `ConfigReader.read_merge_configs_from_paths_list` for ordered paths, `ConfigReader.read_shadowed_configs` for systemd-style shadowed base files + drop-in directories, and `collect_shadowed_files` when you need the resolved drop-in paths directly.
+  - `ConfigReader` defaults to `normalize=False`. Keep that default for typed or string options (hex colors, numeric IDs, versions), and pass `normalize=True` only when feeding freeform INI/KV dicts straight into NixOS `settings`.
   - `ConfigReader` handles both I/O and parse errors internally, so scanners must never `import configparser` or catch parse/I/O errors around config reads.
-  - Existing general parsers include `parse_kv` (`KEY=VALUE`), `parse_space_kv` (`KEY VALUE`), `parse_ini` (INI), `parse_pam` (PAM), `parse_sudoers` (Sudoers), and `scalars` (`parse_int`, `parse_number`, `parse_bool`).
+  - Existing general parsers include `parse_kv` (`KEY=VALUE`), `parse_space_kv` (`KEY VALUE`), `parse_ini` (INI), `parse_pam` (PAM), `parse_sudoers` (Sudoers), and `scalars` (`parse_int`, `parse_number`, `parse_bool`). Always reuse `scalars.parse_bool`/`parse_int`/`parse_number` instead of writing per-scanner equivalents or chaining `parse_int` before `parse_number`.
   - Reusable new parsers belong in `src/nix_scribe/lib/parsers/<name>.py` with unit tests in `tests/lib/test_<name>_parser.py`.
+- **Use `configured_fields()` instead of flag variables**: When building an optional sub-module (e.g. `style = LimineStyle()`), check `if style.configured_fields():` instead of tracking parallel `has_*` / `populated` booleans.
 - **Format-pure parsers**: Parsers must represent the file format's own schema (e.g. `"LOCAL"` / `"UTC"`, structured dicts, dataclasses) and must never encode NixOS option semantics or scanner-specific booleans (e.g. don't return `True`/`False` for `"LOCAL"`/`"UTC"` in `parse_adjtime`). Translate parsed values to NixOS options inside the scanner.
 - **Concise Scanners & Parser Separation**:
   - Always check `src/nix_scribe/lib/` and `src/nix_scribe/lib/parsers/` before writing new helpers.
