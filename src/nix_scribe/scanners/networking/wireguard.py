@@ -97,6 +97,29 @@ def _apply_table(mod: WireGuardInterface, raw_table: str | None) -> None:
         mod.table = raw_table
 
 
+def _populate_common_interface(
+    mod: WireGuardInterface,
+    *,
+    ips: list[str] | None,
+    raw_port: str | None,
+    raw_mtu: str | None,
+    raw_fwmark: str | None,
+    raw_table: str | None,
+    peers: list[WireGuardPeer],
+) -> None:
+    if ips:
+        mod.ips = ips
+    if (port := parse_int(raw_port, minimum=1, maximum=65535)) is not None:
+        mod.listenPort = port
+    if (mtu := parse_int(raw_mtu, minimum=1)) is not None:
+        mod.mtu = mtu
+    if raw_fwmark and raw_fwmark.lower() != "off":
+        mod.fwMark = raw_fwmark
+    _apply_table(mod, raw_table)
+    if peers:
+        mod.peers = peers
+
+
 def _scan_wg_quick(context: SystemContext) -> dict[str, WireGuardInterface]:
     interfaces: dict[str, WireGuardInterface] = {}
     for unit in context.systemctl.enabled_instances(WG_QUICK_TEMPLATE):
@@ -105,7 +128,7 @@ def _scan_wg_quick(context: SystemContext) -> dict[str, WireGuardInterface]:
             continue
 
         conf_path = posixpath.join(WIREGUARD_CONFIG_DIR, f"{iface}.conf")
-        content = context.read_file(conf_path)
+        content = context.read_optional_file(conf_path)
         if content is None:
             logger.debug("Skipping %s: %s not readable", unit, conf_path)
             continue
@@ -117,27 +140,15 @@ def _scan_wg_quick(context: SystemContext) -> dict[str, WireGuardInterface]:
         mod = WireGuardInterface(
             privateKeyFile=posixpath.join(WIREGUARD_CONFIG_DIR, f"{iface}.key")
         )
-
-        if ips := split_wireguard_list(cfg.get("address", [])):
-            mod.ips = ips
-
-        if (
-            port := parse_int(_last(cfg, "listenport"), minimum=1, maximum=65535)
-        ) is not None:
-            mod.listenPort = port
-
-        if (mtu := parse_int(_last(cfg, "mtu"), minimum=1)) is not None:
-            mod.mtu = mtu
-
-        raw_fwmark = _last(cfg, "fwmark")
-        if raw_fwmark and raw_fwmark.lower() != "off":
-            mod.fwMark = raw_fwmark
-
-        _apply_table(mod, _last(cfg, "table"))
-
-        if peers := _build_peers(iface, parsed.peers):
-            mod.peers = peers
-
+        _populate_common_interface(
+            mod,
+            ips=split_wireguard_list(cfg.get("address", [])),
+            raw_port=_last(cfg, "listenport"),
+            raw_mtu=_last(cfg, "mtu"),
+            raw_fwmark=_last(cfg, "fwmark"),
+            raw_table=_last(cfg, "table"),
+            peers=_build_peers(iface, parsed.peers),
+        )
         interfaces[iface] = mod
     return interfaces
 
@@ -145,7 +156,7 @@ def _scan_wg_quick(context: SystemContext) -> dict[str, WireGuardInterface]:
 def _collect_networkd_ips(context: SystemContext) -> dict[str, list[str]]:
     addresses: dict[str, list[str]] = {}
     for path in collect_shadowed_files(context, NETWORKD_DIRS, suffix=".network"):
-        content = context.read_file(path)
+        content = context.read_optional_file(path)
         if content is None:
             continue
         unit = parse_systemd_unit(content)
@@ -166,7 +177,7 @@ def _scan_networkd(
     network_ips = _collect_networkd_ips(context)
 
     for path in collect_shadowed_files(context, NETWORKD_DIRS, suffix=".netdev"):
-        content = context.read_file(path)
+        content = context.read_optional_file(path)
         if content is None:
             continue
         parsed = parse_wireguard_netdev(content)
@@ -181,28 +192,17 @@ def _scan_networkd(
             WIREGUARD_CONFIG_DIR, f"{iface}.key"
         )
         mod = WireGuardInterface(privateKeyFile=key_file)
-
-        if ips := network_ips.get(iface):
-            mod.ips = ips
-
-        if (mtu := parse_int(_last(parsed.netdev, "mtubytes"), minimum=1)) is not None:
-            mod.mtu = mtu
-
-        if (
-            port := parse_int(_last(wg, "listenport"), minimum=1, maximum=65535)
-        ) is not None:
-            mod.listenPort = port
-
-        if fwmark := _last(wg, "firewallmark"):
-            mod.fwMark = fwmark
-
-        _apply_table(mod, _last(wg, "routetable"))
-
+        _populate_common_interface(
+            mod,
+            ips=network_ips.get(iface),
+            raw_port=_last(wg, "listenport"),
+            raw_mtu=_last(parsed.netdev, "mtubytes"),
+            raw_fwmark=_last(wg, "firewallmark"),
+            raw_table=_last(wg, "routetable"),
+            peers=_build_peers(iface, parsed.peers, psk_key_file=True),
+        )
         if (metric := parse_int(_last(wg, "routemetric"), minimum=0)) is not None:
             mod.metric = metric
-
-        if peers := _build_peers(iface, parsed.peers, psk_key_file=True):
-            mod.peers = peers
 
         interfaces[iface] = mod
     return interfaces

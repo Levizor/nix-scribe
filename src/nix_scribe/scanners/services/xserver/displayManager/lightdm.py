@@ -48,6 +48,12 @@ GREETER_SESSION_MAP = {
     "lightdm-mini-greeter": "mini",
 }
 
+GREETER_FALLBACKS = (
+    ("gtk", "/etc/lightdm/lightdm-gtk-greeter.conf", "lightdm-gtk-greeter"),
+    ("slick", "/etc/lightdm/slick-greeter.conf", "slick-greeter"),
+    ("mini", "/etc/lightdm/lightdm-mini-greeter.conf", "lightdm-mini-greeter"),
+)
+
 HEX_COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
 
 
@@ -64,19 +70,39 @@ def _detect_greeter(context: SystemContext, seat: dict[str, Any]) -> str | None:
         return GREETER_SESSION_MAP.get(session)
 
     # NixOS enables only one LightDM greeter at a time; fall back to installed greeter artifacts.
-    if context.is_file(
-        "/etc/lightdm/lightdm-gtk-greeter.conf"
-    ) or context.find_executable_path("lightdm-gtk-greeter"):
-        return "gtk"
-    if context.is_file(
-        "/etc/lightdm/slick-greeter.conf"
-    ) or context.find_executable_path("slick-greeter"):
-        return "slick"
-    if context.is_file(
-        "/etc/lightdm/lightdm-mini-greeter.conf"
-    ) or context.find_executable_path("lightdm-mini-greeter"):
-        return "mini"
+    for key, conf_path, binary in GREETER_FALLBACKS:
+        if context.is_file(conf_path) or context.find_executable_path(binary):
+            return key
     return None
+
+
+def _populate_common_greeter(
+    greeter: LightdmGreetersGtk | LightdmGreetersSlick,
+    cursor_cls: type[LightdmGreetersGtkCursorTheme | LightdmGreetersSlickCursorTheme],
+    section: dict[str, Any],
+    mod: Lightdm,
+    *,
+    fallback_bg_color: bool = False,
+) -> None:
+    raw_bg = section.get("background")
+    if fallback_bg_color and not raw_bg:
+        raw_bg = section.get("background-color")
+    if bg := _extract_hex_color(raw_bg):
+        mod.background = bg
+    if theme := str(section.get("theme-name", "")).strip():
+        greeter.theme_name = theme
+    if icon_theme := str(section.get("icon-theme-name", "")).strip():
+        greeter.iconTheme_name = icon_theme
+
+    cursor = cursor_cls()
+    if cursor_name := str(section.get("cursor-theme-name", "")).strip():
+        cursor.name = cursor_name
+    if (
+        cursor_size := parse_int(section.get("cursor-theme-size"), minimum=1)
+    ) is not None:
+        cursor.size = cursor_size
+    if cursor.configured_fields():
+        greeter.cursorTheme = cursor
 
 
 def _populate_gtk_greeter(
@@ -89,24 +115,8 @@ def _populate_gtk_greeter(
     if not section:
         return None
 
-    if bg := _extract_hex_color(section.get("background")):
-        mod.background = bg
-
     gtk = LightdmGreetersGtk()
-    if theme := str(section.get("theme-name", "")).strip():
-        gtk.theme_name = theme
-    if icon_theme := str(section.get("icon-theme-name", "")).strip():
-        gtk.iconTheme_name = icon_theme
-
-    cursor = LightdmGreetersGtkCursorTheme()
-    if cursor_name := str(section.get("cursor-theme-name", "")).strip():
-        cursor.name = cursor_name
-    if (
-        cursor_size := parse_int(section.get("cursor-theme-size"), minimum=1)
-    ) is not None:
-        cursor.size = cursor_size
-    if cursor.configured_fields():
-        gtk.cursorTheme = cursor
+    _populate_common_greeter(gtk, LightdmGreetersGtkCursorTheme, section, mod)
 
     if clock_format := str(section.get("clock-format", "")).strip():
         gtk.clock_format = clock_format
@@ -126,29 +136,12 @@ def _populate_slick_greeter(reader: ConfigReader, mod: Lightdm) -> LightdmGreete
         "Greeter", {}
     )
 
-    if bg := _extract_hex_color(
-        section.get("background") or section.get("background-color")
-    ):
-        mod.background = bg
-
     slick = LightdmGreetersSlick(enable=True)
-    if theme := str(section.get("theme-name", "")).strip():
-        slick.theme_name = theme
-    if icon_theme := str(section.get("icon-theme-name", "")).strip():
-        slick.iconTheme_name = icon_theme
+    _populate_common_greeter(
+        slick, LightdmGreetersSlickCursorTheme, section, mod, fallback_bg_color=True
+    )
     if font_name := str(section.get("font-name", "")).strip():
         slick.font_name = font_name
-
-    cursor = LightdmGreetersSlickCursorTheme()
-    if cursor_name := str(section.get("cursor-theme-name", "")).strip():
-        cursor.name = cursor_name
-    if (
-        cursor_size := parse_int(section.get("cursor-theme-size"), minimum=1)
-    ) is not None:
-        cursor.size = cursor_size
-    if cursor.configured_fields():
-        slick.cursorTheme = cursor
-
     if (draw_user_bg := parse_bool(section.get("draw-user-backgrounds"))) is not None:
         slick.draw_user_backgrounds = draw_user_bg
 

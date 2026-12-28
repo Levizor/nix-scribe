@@ -23,6 +23,12 @@ RUN_COMMANDS = frozenset({"run", "run-shell"})
 NEW_SESSION_COMMANDS = frozenset({"new", "new-session"})
 UNSUPPORTED_SET_FLAGS = frozenset({"a", "u", "o", "F"})
 VALID_KEY_MODES = frozenset({"emacs", "vi"})
+INT_OPTIONS: dict[str, str] = {
+    "base-index": "baseIndex",
+    "pane-base-index": "baseIndex",
+    "escape-time": "escapeTime",
+    "history-limit": "historyLimit",
+}
 
 # Verified derivations under pkgs.tmuxPlugins in nixpkgs.
 KNOWN_TMUX_PLUGINS: frozenset[str] = frozenset(
@@ -146,23 +152,11 @@ def _apply_set_option(directive: TmuxDirective, mod: Tmux, plugins: set[str]) ->
         return False
 
     name, value = directive.args
-    if name in ("base-index", "pane-base-index"):
+    if name in INT_OPTIONS:
         parsed = parse_int(value, minimum=0)
         if parsed is None:
             return False
-        mod.baseIndex = parsed
-        return True
-    if name == "escape-time":
-        parsed = parse_int(value, minimum=0)
-        if parsed is None:
-            return False
-        mod.escapeTime = parsed
-        return True
-    if name == "history-limit":
-        parsed = parse_int(value, minimum=0)
-        if parsed is None:
-            return False
-        mod.historyLimit = parsed
+        setattr(mod, INT_OPTIONS[name], parsed)
         return True
     if name in ("mode-keys", "status-keys"):
         if value not in VALID_KEY_MODES:
@@ -229,10 +223,7 @@ def scan(context: SystemContext) -> Tmux | None:
         return None
 
     mod = Tmux(enable=True)
-    if not context.is_file(TMUX_CONF_PATH):
-        return mod
-
-    content = context.read_file(TMUX_CONF_PATH)
+    content = context.read_optional_file(TMUX_CONF_PATH)
     if content is None:
         return mod
 
