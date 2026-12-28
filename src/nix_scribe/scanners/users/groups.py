@@ -1,47 +1,26 @@
+"""Scan normal (non-system) groups from ``/etc/group``."""
+
 from nix_scribe.lib.context import SystemContext
+from nix_scribe.lib.parsers.group import parse_group
 from nix_scribe.lib.registry import Scanner
 from nix_scribe.modules.nixos.users.groups import GroupEntry, Groups
 
 groups = Scanner("users.groups")
 
+IGNORED_GROUPS = frozenset({"nogroup", "nobody", "nixbld"})
+
 
 @groups.scanner()
 def scan(context: SystemContext) -> Groups | None:
-    if not context.path_exists("/etc/group"):
-        return None
-
-    content = context.read_file("/etc/group")
+    content = context.read_optional_file("/etc/group")
     if content is None:
         return None
+
     mod = Groups()
-
-    for line in content.splitlines():
-        line = line.strip()
-        if not line or line.startswith("#"):
+    for group_name, entry in parse_group(content).items():
+        gid = entry["gid"]
+        if gid < 1000 or gid == 65534 or group_name in IGNORED_GROUPS:
             continue
+        mod.groups[group_name] = GroupEntry(gid=gid, members=entry["members"])
 
-        parts = line.split(":")
-        if len(parts) < 3:
-            continue
-
-        group_name = parts[0]
-        try:
-            gid = int(parts[2])
-        except ValueError:
-            continue
-
-        members_str = parts[3] if len(parts) > 3 else ""
-        members = [m.strip() for m in members_str.split(",") if m.strip()]
-
-        if gid < 1000 or gid == 65534 or group_name in ["nogroup", "nobody"]:
-            continue
-
-        if group_name == "nixbld":
-            continue
-
-        mod.groups[group_name] = GroupEntry(gid=gid, members=members)
-
-    if not mod.groups:
-        return None
-
-    return mod
+    return mod if mod.groups else None

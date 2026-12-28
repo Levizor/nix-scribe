@@ -11,6 +11,8 @@ from pathlib import PurePosixPath
 from nix_scribe.export.expr import nix_raw, nix_with_expr
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.nix_module import NixModule
+from nix_scribe.lib.parsers.passwd import parse_passwd
+from nix_scribe.lib.parsers.text import parse_lines
 from nix_scribe.lib.registry import Scanner, ScannerPhase
 from nix_scribe.lib.state import ScanState
 from nix_scribe.modules.nixos.environment.shells import Shells
@@ -69,27 +71,16 @@ def _passwd_shell_basenames(context: SystemContext) -> set[str]:
     content = context.read_optional_file(PASSWD_PATH)
     if content is None:
         return set()
-
-    assigned: set[str] = set()
-    for raw_line in content.splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith("#"):
-            continue
-        fields = line.split(":")
-        if len(fields) >= 7 and fields[6]:
-            assigned.add(PurePosixPath(fields[6]).name)
-    return assigned
+    return {
+        PurePosixPath(entry.shell).name
+        for entry in parse_passwd(content)
+        if entry.shell
+    }
 
 
 def _parse_shells_entries(content: str) -> list[str]:
     """Extract absolute shell paths from `/etc/shells`, skipping comments and blanks."""
-    entries: list[str] = []
-    for raw_line in content.splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith("#") or not line.startswith("/"):
-            continue
-        entries.append(line)
-    return entries
+    return [line for line in parse_lines(content) if line.startswith("/")]
 
 
 @shells.scanner()

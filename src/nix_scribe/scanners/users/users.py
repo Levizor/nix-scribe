@@ -1,7 +1,10 @@
-from typing import Any
+"""Scan normal user accounts from ``/etc/passwd``, ``/etc/shadow``, ``/etc/group``, and subid files."""
 
 from nix_scribe.export import nix_annotated, nix_raw
 from nix_scribe.lib.context import SystemContext
+from nix_scribe.lib.parsers.group import parse_group
+from nix_scribe.lib.parsers.passwd import parse_passwd, parse_shadow, parse_subid
+from nix_scribe.lib.parsers.text import parse_lines
 from nix_scribe.lib.registry import Scanner
 from nix_scribe.modules.nixos.users.users import (
     SubGidRange,
@@ -13,198 +16,112 @@ from nix_scribe.modules.nixos.users.users import (
 users_module = Scanner("users.users")
 
 SHADOW_HASH_WARNING = "Warning: password hash from /etc/shadow; do not commit publicly"
+LOCKED_PASSWORDS = frozenset({"!", "*", "!!", ""})
+KNOWN_SHELLS = ("bash", "zsh", "fish")
 
 
-def _parse_passwd_normal_users(text: str) -> dict[str, dict[str, Any]]:
-    """Parses /etc/passwd and filters for normal users."""
-    users: dict[str, dict[str, Any]] = {}
-    for line in text.splitlines():
-        if not line or line.startswith("#"):
-            continue
-        parts = line.split(":")
-        if len(parts) < 7:
-            continue
-
-        username, _, uid_str, gid_str, gecos, home, shell = parts[:7]
-        uid, gid = int(uid_str), int(gid_str)
-
-        if uid < 1000 or uid == 65534 or username == "nobody":
-            continue
-
-        if "nixbld" in username:
-            continue
-
-        users[username] = {
-            "uid": uid,
-            "gid": gid,
-            "description": gecos.split(",")[0].strip() or None,
-            "home": home,
-            "shell": shell,
-            "hashedPassword": None,
-            "expires": None,
-            "subUidRanges": [],
-            "subGidRanges": [],
-        }
-    return users
+def _is_normal_user(name: str, uid: int) -> bool:
+    return uid >= 1000 and uid != 65534 and name != "nobody" and "nixbld" not in name
 
 
-def _add_shadow_hashes_and_expirations(text: str, users_ir: dict[str, dict[str, Any]]):
-    """Parses /etc/shadow for password hashes and account expiration."""
-    for line in text.splitlines():
-        parts = line.split(":")
-        if len(parts) < 2:
-            continue
-        name, pwd = parts[0], parts[1]
-
-        if name in users_ir:
-            if pwd not in ["!", "*", "!!", ""]:
-                users_ir[name]["hashedPassword"] = pwd
-
-            if len(parts) > 7 and parts[7]:
-                users_ir[name]["expires"] = parts[7]
-
-
-def _parse_groups(text: str) -> tuple[dict[int, str], dict[str, list[str]]]:
-    """Parses /etc/group into primary GID map and secondary group map."""
+def _group_maps(content: str) -> tuple[dict[int, str], dict[str, list[str]]]:
     gid_map: dict[int, str] = {}
     secondary_map: dict[str, list[str]] = {}
-
-    for line in text.splitlines():
-        parts = line.split(":")
-        if len(parts) < 4:
-            continue
-
-        group_name = parts[0]
-        gid = int(parts[2])
-        members = parts[3].split(",") if parts[3] else []
-
-        gid_map[gid] = group_name
-
-        for user in members:
-            if user:
-                if user not in secondary_map:
-                    secondary_map[user] = []
-                secondary_map[user].append(group_name)
-
+    for group_name, entry in parse_group(content).items():
+        gid_map[entry["gid"]] = group_name
+        for member in entry["members"]:
+            secondary_map.setdefault(member, []).append(group_name)
     return gid_map, secondary_map
 
 
-def _add_sub_ids(text: str, users_ir: dict[str, dict[str, Any]], key: str):
-    """Parses subordinate ID files (subuid/subgid)."""
-    for line in text.splitlines():
-        parts = line.split(":")
-        if len(parts) == 3 and parts[0] in users_ir:
-            users_ir[parts[0]][key].append(
-                {"start": int(parts[1]), "count": int(parts[2])}
-            )
-
-
-def _is_default_subid_ranges(ranges: list[dict[str, int]]) -> bool:
+def _is_default_subid_ranges(ranges: list[tuple[int, int]]) -> bool:
     # useradd allocates a 65536-ID range starting at >=100000 by default across distros;
     # NixOS handles this via autoSubUidGidRange = mkDefault true when subUidRanges/subGidRanges are omitted.
-    return (
-        len(ranges) == 1
-        and ranges[0]["start"] >= 100000
-        and ranges[0]["count"] == 65536
-    )
+    return len(ranges) == 1 and ranges[0][0] >= 100000 and ranges[0][1] == 65536
+
+
+def _read_subid_map(
+    context: SystemContext, path: str
+) -> dict[str, list[tuple[int, int]]]:
+    content = context.read_optional_file(path)
+    if content is None:
+        return {}
+    by_user: dict[str, list[tuple[int, int]]] = {}
+    for entry in parse_subid(content):
+        by_user.setdefault(entry.name, []).append((entry.start, entry.count))
+    return by_user
+
+
+def _shell_package(shell_path: str):
+    for name in KNOWN_SHELLS:
+        if name in shell_path:
+            return nix_raw(f"pkgs.{name}")
+    return None
 
 
 @users_module.scanner()
 def scan(context: SystemContext) -> Users | None:
-    if not context.path_exists("/etc/passwd"):
-        return None
-
-    passwd_content = context.read_file("/etc/passwd")
+    passwd_content = context.read_optional_file("/etc/passwd")
     if passwd_content is None:
         return None
-    users_ir = _parse_passwd_normal_users(passwd_content)
-    if not users_ir:
+    normal_users = [
+        entry
+        for entry in parse_passwd(passwd_content)
+        if _is_normal_user(entry.name, entry.uid)
+    ]
+    if not normal_users:
         return None
 
-    if context.path_exists("/etc/shadow"):
-        shadow_content = context.read_file("/etc/shadow")
-        if shadow_content is not None:
-            _add_shadow_hashes_and_expirations(shadow_content, users_ir)
+    shadow_content = context.read_optional_file("/etc/shadow")
+    shadow_map = parse_shadow(shadow_content) if shadow_content is not None else {}
 
-    gid_map: dict[int, str] = {}
-    secondary_map: dict[str, list[str]] = {}
-    if context.path_exists("/etc/group"):
-        group_content = context.read_file("/etc/group")
-        if group_content is not None:
-            gid_map, secondary_map = _parse_groups(group_content)
+    group_content = context.read_optional_file("/etc/group")
+    gid_map, secondary_map = (
+        _group_maps(group_content) if group_content is not None else ({}, {})
+    )
 
-    for file_path, key in [
-        ("/etc/subuid", "subUidRanges"),
-        ("/etc/subgid", "subGidRanges"),
-    ]:
-        if context.path_exists(file_path):
-            sub_content = context.read_file(file_path)
-            if sub_content is not None:
-                _add_sub_ids(sub_content, users_ir, key)
+    subuid_map = _read_subid_map(context, "/etc/subuid")
+    subgid_map = _read_subid_map(context, "/etc/subgid")
 
     mod = Users()
+    for user in normal_users:
+        primary_group = gid_map.get(user.gid, "users")
+        extras = [g for g in secondary_map.get(user.name, []) if g != primary_group]
 
-    for username, info in users_ir.items():
-        primary_group = gid_map.get(info["gid"], "users")
-        extras = list(secondary_map.get(username, []))
-        if primary_group in extras:
-            extras.remove(primary_group)
-
-        shell_val = None
-        shell_path = info.get("shell", "")
-        if "bash" in shell_path:
-            shell_val = nix_raw("pkgs.bash")
-        elif "zsh" in shell_path:
-            shell_val = nix_raw("pkgs.zsh")
-        elif "fish" in shell_path:
-            shell_val = nix_raw("pkgs.fish")
-
-        auth_keys: list[str] = []
-        ssh_keys_path = f"{info['home']}/.ssh/authorized_keys"
-        if context.path_exists(ssh_keys_path):
-            ssh_content = context.read_file(ssh_keys_path)
-            if ssh_content is not None:
-                keys = ssh_content.splitlines()
-                auth_keys = [
-                    k.strip() for k in keys if k.strip() and not k.startswith("#")
-                ]
-
-        hashed_pw = info.get("hashedPassword")
-        hashed_pw_val = (
-            nix_annotated(hashed_pw, comment=SHADOW_HASH_WARNING)
-            if hashed_pw is not None
+        shadow = shadow_map.get(user.name)
+        hashed_pw = (
+            nix_annotated(shadow.password, comment=SHADOW_HASH_WARNING)
+            if shadow is not None and shadow.password not in LOCKED_PASSWORDS
             else None
         )
+        expires = shadow.expires if shadow is not None else None
 
+        ssh_content = context.read_optional_file(f"{user.home}/.ssh/authorized_keys")
+        auth_keys = parse_lines(ssh_content) if ssh_content is not None else []
+
+        raw_subuids = subuid_map.get(user.name, [])
+        raw_subgids = subgid_map.get(user.name, [])
         sub_uid_ranges = (
-            [
-                SubUidRange(startUid=r["start"], count=r["count"])
-                for r in info["subUidRanges"]
-            ]
-            if info["subUidRanges"]
-            and not _is_default_subid_ranges(info["subUidRanges"])
+            [SubUidRange(startUid=start, count=count) for start, count in raw_subuids]
+            if raw_subuids and not _is_default_subid_ranges(raw_subuids)
             else []
         )
         sub_gid_ranges = (
-            [
-                SubGidRange(startGid=r["start"], count=r["count"])
-                for r in info["subGidRanges"]
-            ]
-            if info["subGidRanges"]
-            and not _is_default_subid_ranges(info["subGidRanges"])
+            [SubGidRange(startGid=start, count=count) for start, count in raw_subgids]
+            if raw_subgids and not _is_default_subid_ranges(raw_subgids)
             else []
         )
 
-        mod.users[username] = UserEntry(
+        mod.users[user.name] = UserEntry(
             isNormalUser=True,
-            uid=info["uid"],
-            description=info["description"],
-            home=info["home"],
+            uid=user.uid,
+            description=user.gecos.split(",")[0].strip() or None,
+            home=user.home,
             group=primary_group,
             extraGroups=extras,
-            hashedPassword=hashed_pw_val,
-            expires=info.get("expires"),
-            shell=shell_val,
+            hashedPassword=hashed_pw,
+            expires=expires,
+            shell=_shell_package(user.shell),
             authorized_keys=auth_keys,
             subUidRanges=sub_uid_ranges,
             subGidRanges=sub_gid_ranges,
