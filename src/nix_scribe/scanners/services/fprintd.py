@@ -11,7 +11,6 @@ NixOS `fprintd.nix` accesses `cfg.tod.driver.driverPath` without a default when
 """
 
 import logging
-import posixpath
 import re
 
 from nix_scribe.export import nix_raw
@@ -73,8 +72,7 @@ def _detect_tod_driver(context: SystemContext) -> str | None:
     unknown: list[str] = []
 
     for directory in TOD_DRIVER_DIRS:
-        for path in context.list_files(directory, suffix=".so"):
-            filename = posixpath.basename(path)
+        for filename in context.list_files(directory, suffix=".so", full_paths=False):
             pkg_attr = _match_tod_driver(filename)
             if pkg_attr is None:
                 if filename not in unknown:

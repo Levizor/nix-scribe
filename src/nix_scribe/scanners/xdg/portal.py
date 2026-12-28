@@ -51,8 +51,9 @@ def _detect_installed_portals(context: SystemContext) -> set[str]:
     """Returns recognized portal backend names found in portal description directories."""
     detected: set[str] = set()
     for portals_dir in PORTALS_DIRS:
-        for entry_path in context.list_files(portals_dir, suffix=PORTAL_FILE_SUFFIX):
-            entry = posixpath.basename(entry_path)
+        for entry in context.list_files(
+            portals_dir, suffix=PORTAL_FILE_SUFFIX, full_paths=False
+        ):
             stem = entry.removesuffix(PORTAL_FILE_SUFFIX)
             if stem in PORTAL_PACKAGES:
                 detected.add(stem)

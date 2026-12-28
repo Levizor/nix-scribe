@@ -437,15 +437,17 @@ def _detect_extensions(
     found: set[str] = set()
 
     for ext_dir in _discover_extension_dirs(context, major_version):
-        for file_path in context.list_files(ext_dir, suffix=".control"):
-            stem = posixpath.basename(file_path).removesuffix(".control")
+        for filename in context.list_files(
+            ext_dir, suffix=".control", full_paths=False
+        ):
+            stem = filename.removesuffix(".control")
             attr = EXTENSION_CONTROL_MAP.get(stem)
             if attr is not None:
                 found.add(attr)
 
     for lib_dir in _discover_lib_dirs(context, major_version):
-        for file_path in context.list_files(lib_dir, suffix=".so"):
-            stem = posixpath.basename(file_path).removesuffix(".so")
+        for filename in context.list_files(lib_dir, suffix=".so", full_paths=False):
+            stem = filename.removesuffix(".so")
             attr = EXTENSION_LIB_MAP.get(stem)
             if attr is not None:
                 found.add(attr)

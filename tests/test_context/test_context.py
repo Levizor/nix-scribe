@@ -639,6 +639,17 @@ def test_list_files_filters_and_sorts(tmp_path):
         "/etc/foo.d/15-link.conf",
         "/etc/foo.d/20-b.conf",
     ]
+    assert ctx.list_files("/etc/foo.d", full_paths=False) == [
+        "10-a.conf",
+        "15-link.conf",
+        "20-b.conf",
+        "30-readme.txt",
+    ]
+    assert ctx.list_files("/etc/foo.d", suffix=".conf", full_paths=False) == [
+        "10-a.conf",
+        "15-link.conf",
+        "20-b.conf",
+    ]
 
 
 def test_list_files_missing_or_not_directory(tmp_path):

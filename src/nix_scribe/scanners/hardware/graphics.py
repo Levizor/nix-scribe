@@ -82,9 +82,11 @@ def _resolve_lib_dirs(
     # GPU libs under /usr/lib64 (e.g. /usr/lib64/dri) to treat /usr/lib as 32-bit.
     split_lib64 = context.has_separate_lib64() and (
         any(
-            _is_shared_lib(posixpath.basename(p))
+            _is_shared_lib(name)
             for sub in ("dri", "vdpau")
-            for p in context.list_files(posixpath.join(LIB_DIR_64_SPLIT, sub))
+            for name in context.list_files(
+                posixpath.join(LIB_DIR_64_SPLIT, sub), full_paths=False
+            )
         )
         or context.is_file(posixpath.join(LIB_DIR_64_SPLIT, NVIDIA_GLX_LIB))
     )
@@ -146,8 +148,7 @@ def _scan_lib_dirs(
             if not active:
                 continue
             target = posixpath.join(base_dir, subdir) if subdir else base_dir
-            for path in context.list_files(target):
-                name = posixpath.basename(path)
+            for name in context.list_files(target, full_paths=False):
                 if subdir == "dri" and _is_shared_lib(name):
                     has_dri = True
                 for prefix, pkg_attr in active:

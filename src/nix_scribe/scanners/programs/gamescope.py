@@ -9,8 +9,6 @@ or shared libraries across Arch, Fedora, and Debian/Ubuntu multiarch paths.
 `/etc` config file and only exist as a NixOS `makeWrapper`.
 """
 
-import posixpath
-
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.registry import Scanner
 from nix_scribe.modules.nixos.programs.gamescope import Gamescope
@@ -32,8 +30,8 @@ WSI_LIBRARY_PATHS = (
 
 def _has_wsi_layer(context: SystemContext) -> bool:
     for layer_dir in WSI_LAYER_DIRS:
-        for path in context.list_files(layer_dir, suffix=".json"):
-            if posixpath.basename(path).startswith(WSI_LAYER_PREFIX):
+        for name in context.list_files(layer_dir, suffix=".json", full_paths=False):
+            if name.startswith(WSI_LAYER_PREFIX):
                 return True
     return any(context.is_file(path) for path in WSI_LIBRARY_PATHS)
 

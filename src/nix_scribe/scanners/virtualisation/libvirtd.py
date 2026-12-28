@@ -49,8 +49,10 @@ ROOT_USER_VALUES = frozenset({"root", "0", "+0"})
 
 
 def _has_virtiofsd(context: SystemContext) -> bool:
-    for filename in context.list_files(VHOST_USER_DIR):
-        if filename.endswith(".json") and "virtiofsd" in filename:
+    for filename in context.list_files(
+        VHOST_USER_DIR, suffix=".json", full_paths=False
+    ):
+        if "virtiofsd" in filename:
             return True
     if any(context.is_file(path) for path in VIRTIOFSD_PATHS):
         return True
