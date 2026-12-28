@@ -28,8 +28,6 @@ from nix_scribe.modules.nixos.services.openssh import OpenSSH
 from nix_scribe.modules.nixos.users.users import UserEntry, Users
 from nix_scribe.nixscribe import NixScribe
 
-GENERIC_SYSTEM_ROOT = Path(__file__).parent / "systems" / "generic"
-
 
 @pytest.mark.nix_eval
 def test_builtin_contracts_evaluate_against_nixos(
@@ -90,21 +88,18 @@ def test_companion_asset_evaluates_cleanly(
 
 
 @pytest.mark.nix_eval
-def test_generic_system_exported_configs_evaluate_against_nixos(
+def test_sample_root_exported_configs_evaluate_against_nixos(
+    sample_root: Path,
     assert_nix_evaluates: Callable[..., NixEvalResult],
 ) -> None:
     modules = ScannerLoader().discover()
     scribe = NixScribe(
         scanners=modules,
-        root_path=GENERIC_SYSTEM_ROOT,
+        root_path=sample_root,
         use_sudo=False,
     )
     cfg = scribe.scan()
     assert cfg
-
-    # tests/systems/generic/etc/passwd assigns zsh/fish login shells without shell configs
-    cfg.set_option(("programs", "zsh", "enable"), True, source="programs.zsh")
-    cfg.set_option(("programs", "fish", "enable"), True, source="programs.fish")
 
     for level in ModularizationLevel:
         res = assert_nix_evaluates(

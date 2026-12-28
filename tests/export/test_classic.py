@@ -21,8 +21,6 @@ from nix_scribe.lib.asset import Asset
 from nix_scribe.lib.loader import ScannerLoader
 from nix_scribe.nixscribe import NixScribe
 
-GENERIC_SYSTEM_ROOT = Path(__file__).parent.parent / "systems" / "generic"
-
 
 def _sample_configuration() -> SystemConfiguration:
     cfg = SystemConfiguration()
@@ -247,13 +245,13 @@ def test_classic_exporter_reserves_default_and_configuration_stems():
     assert "configuration.enable = true;" in high_tree["configuration-2.nix"]
 
 
-def test_generic_system_end_to_end_scan_and_export():
+def test_generic_system_end_to_end_scan_and_export(sample_root: Path):
     loader = ScannerLoader()
     modules = loader.discover()
 
     scribe = NixScribe(
         scanners=modules,
-        root_path=GENERIC_SYSTEM_ROOT,
+        root_path=sample_root,
         use_sudo=False,
     )
     cfg = scribe.scan()
@@ -277,14 +275,14 @@ def test_classic_exported_nix_parses_with_nix_instantiate():
         verify_file_tree(tree, syntax_only=True)
 
 
-def test_cli_format_and_flat_options(tmp_path: Path):
+def test_cli_format_and_flat_options(tmp_path: Path, sample_root: Path):
     runner = CliRunner()
     out_dir = tmp_path / "cli-out"
 
     result = runner.invoke(
         app,
         [
-            str(GENERIC_SYSTEM_ROOT),
+            str(sample_root),
             "-o",
             str(out_dir),
             "--format",
@@ -307,7 +305,7 @@ def test_cli_format_and_flat_options(tmp_path: Path):
     bad = runner.invoke(
         app,
         [
-            str(GENERIC_SYSTEM_ROOT),
+            str(sample_root),
             "-o",
             str(bad_dir),
             "--format",

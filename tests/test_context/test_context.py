@@ -9,17 +9,21 @@ from nix_scribe.lib.config_reader import ConfigReader
 from nix_scribe.lib.context import ElevationRequest, SystemContext
 from nix_scribe.lib.parsers.kv import parse_kv
 
-GENERIC_SYSTEM_ROOT = Path(__file__).parent.parent / "systems/generic"
-
 
 @pytest.fixture
-def context():
-    return SystemContext(GENERIC_SYSTEM_ROOT)
+def context(tmp_path: Path):
+    (tmp_path / "etc").mkdir()
+    (tmp_path / "etc" / "passwd").write_text(
+        "root:x:0:0:root:/root:/bin/bash\n", encoding="utf-8"
+    )
+    (tmp_path / "usr" / "bin").mkdir(parents=True)
+    (tmp_path / "usr" / "bin" / "bash").write_text("", encoding="utf-8")
+    return SystemContext(tmp_path)
 
 
-def test_root_path(context):
-    assert context.root_path("/etc/passwd") == GENERIC_SYSTEM_ROOT / "etc/passwd"
-    assert context.root_path("usr/bin/bash") == GENERIC_SYSTEM_ROOT / "usr/bin/bash"
+def test_root_path(context, tmp_path: Path):
+    assert context.root_path("/etc/passwd") == tmp_path / "etc/passwd"
+    assert context.root_path("usr/bin/bash") == tmp_path / "usr/bin/bash"
 
 
 def test_path_exists(context):
