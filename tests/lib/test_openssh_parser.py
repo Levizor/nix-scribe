@@ -44,6 +44,22 @@ def test_parse_openssh_equals_separator():
     assert parsed["Port"] == [22]
 
 
+def test_parse_openssh_access_control_lists():
+    content = """
+    AllowUsers johnny deploy
+    AllowUsers alice@10.0.0.*
+    AllowGroups wheel ssh-users
+    DenyUsers guest
+    DenyGroups banned
+    """
+    parsed = parse_openssh_config(content)
+
+    assert parsed["AllowUsers"] == ["johnny", "deploy", "alice@10.0.0.*"]
+    assert parsed["AllowGroups"] == ["wheel", "ssh-users"]
+    assert parsed["DenyUsers"] == ["guest"]
+    assert parsed["DenyGroups"] == ["banned"]
+
+
 def test_parse_openssh_blocks_preserves_sections_and_raw_values():
     content = """
     Include /etc/ssh/ssh_config.d/*.conf

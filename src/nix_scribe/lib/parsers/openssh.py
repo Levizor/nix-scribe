@@ -1,4 +1,5 @@
 import re
+import shlex
 from dataclasses import dataclass
 from typing import Any
 
@@ -43,6 +44,13 @@ LIST_DIRECTIVES = {
     "ciphers",
     "macs",
     "kexalgorithms",
+}
+
+WHITESPACE_LIST_DIRECTIVES = {
+    "allowusers",
+    "allowgroups",
+    "denyusers",
+    "denygroups",
 }
 
 CANONICAL_KEYS = {
@@ -94,6 +102,13 @@ def _parse_value(directive_lower: str, raw_val: str) -> Any:
         if val_lower in ("no", "false", "0"):
             return False
         return val
+
+    if directive_lower in WHITESPACE_LIST_DIRECTIVES:
+        # OpenSSH Allow/Deny directives accept multiple whitespace-separated entries per line.
+        try:
+            return shlex.split(raw_val)
+        except ValueError:
+            return raw_val.split()
 
     if directive_lower in INT_DIRECTIVES:
         try:

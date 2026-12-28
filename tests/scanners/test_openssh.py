@@ -132,3 +132,22 @@ def test_openssh_enabled_via_ssh_socket(tmp_path):
     mod = scan_openssh(SystemContext(root=tmp_path))
     assert mod is not None
     assert mod.enable is True
+
+
+def test_openssh_access_control_lists(tmp_path):
+    _enable_sshd_service(tmp_path)
+    config_d = tmp_path / "etc/ssh/sshd_config.d"
+    config_d.mkdir(parents=True)
+    (config_d / "10-base.conf").write_text(
+        "AllowUsers johnny deploy\nAllowGroups wheel\n"
+    )
+    (config_d / "20-extra.conf").write_text(
+        "AllowUsers deploy alice\nDenyUsers bob\nDenyGroups locked\n"
+    )
+
+    mod = scan_openssh(SystemContext(root=tmp_path))
+    assert mod is not None
+    assert mod.settings["AllowUsers"] == ["johnny", "deploy", "alice"]
+    assert mod.settings["AllowGroups"] == ["wheel"]
+    assert mod.settings["DenyUsers"] == ["bob"]
+    assert mod.settings["DenyGroups"] == ["locked"]
