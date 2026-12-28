@@ -30,6 +30,16 @@ class CLIArguments:
     no_log_file: bool = False
 
     def check(self):
+        root = self.root_path
+        if not root.exists():
+            raise typer.BadParameter(
+                f"Root path does not exist: '{root}'", param_hint="root_path"
+            )
+        if not root.is_dir():
+            raise typer.BadParameter(
+                f"Root path is not a directory: '{root}'", param_hint="root_path"
+            )
+
         output = self.output_path
         if output.exists() and output.is_file():
             raise typer.BadParameter(

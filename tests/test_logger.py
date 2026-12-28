@@ -324,3 +324,29 @@ def test_package_claims_and_pkgmap_trace_logging(caplog):
 
     assert "Batch resolving 1 packages across 1 repositories" in caplog.text
     assert "Resolution completed:" in caplog.text
+
+
+def test_args_check_invalid_root_path(tmp_path: Path):
+    import pytest
+    import typer
+
+    missing = tmp_path / "does-not-exist"
+    with pytest.raises(typer.BadParameter) as exc_info:
+        CLIArguments(root_path=missing, output_path=tmp_path / "out").check()
+    assert "does not exist" in str(exc_info.value)
+
+    not_a_dir = tmp_path / "file"
+    not_a_dir.write_text("x", encoding="utf-8")
+    with pytest.raises(typer.BadParameter) as exc_info:
+        CLIArguments(root_path=not_a_dir, output_path=tmp_path / "out").check()
+    assert "not a directory" in str(exc_info.value)
+
+
+def test_cli_invalid_mod_level_no_traceback():
+    from typer.testing import CliRunner
+
+    from nix_scribe.cli.main import app
+
+    result = CliRunner().invoke(app, ["-m", "9", "--no-log-file"])
+    assert result.exit_code == 2
+    assert "Traceback" not in result.output

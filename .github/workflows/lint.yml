@@ -1,7 +1,7 @@
 name: Lint & Format Checks (Ruff)
 on:
   push:
-    branches: [main, "refactor/**"]
+    branches: [main]
   pull_request:
     branches: [main, "refactor/**"]
 
