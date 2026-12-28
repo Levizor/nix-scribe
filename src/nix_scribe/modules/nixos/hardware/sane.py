@@ -11,5 +11,5 @@ class Sane(
     """SANE scanner support configuration."""
 
     enable: bool = option(nix_default=False)
-    extraBackends: list[Any] = option(arguments={"pkgs"})
+    extraBackends: Any = option(arguments={"pkgs"})
     netConf: str = option(nix_default="")

@@ -8,7 +8,7 @@ artifacts attach a manual-setup hint rather than emitting ``hardware.nvidia``.
 
 import posixpath
 
-from nix_scribe.export import nix_annotated, nix_raw
+from nix_scribe.export import nix_annotated, nix_raw, nix_with_expr
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.icd import parse_icd_json, parse_opencl_icd
 from nix_scribe.lib.parsers.parser import ConfigReader
@@ -185,11 +185,13 @@ def scan(context: SystemContext) -> Graphics | None:
     if has_32bit:
         mod.enable32Bit = True
     if extra_64:
-        mod.extraPackages = [nix_raw(f"pkgs.{attr}") for attr in sorted(extra_64)]
+        mod.extraPackages = nix_with_expr(
+            "pkgs", [nix_raw(attr) for attr in sorted(extra_64)]
+        )
     if extra_32:
-        mod.extraPackages32 = [
-            nix_raw(f"pkgs.pkgsi686Linux.{attr}") for attr in sorted(extra_32)
-        ]
+        mod.extraPackages32 = nix_with_expr(
+            "pkgs.pkgsi686Linux", [nix_raw(attr) for attr in sorted(extra_32)]
+        )
     if claims:
         mod.claim(*sorted(claims))
     return mod

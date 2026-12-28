@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from nix_scribe.export import AnnotatedExpr, NixRenderer, nix_raw
+from nix_scribe.export import AnnotatedExpr, NixRenderer, nix_raw, nix_with_expr
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.emitter import emit_config
 from nix_scribe.scanners.hardware.graphics import NVIDIA_HINT, graphics
@@ -68,8 +68,8 @@ def test_graphics_scanner_arch_64bit_only_no_32bit_false_positive(
     assert mod is not None
     assert mod.enable is True
     assert mod.enable32Bit is None
-    assert mod.extraPackages == []
-    assert mod.extraPackages32 == []
+    assert mod.extraPackages is None
+    assert mod.extraPackages32 is None
     assert mod.resolve_claims() == {"mesa"}
 
     cfg = emit_config(mod, source="hardware.graphics", prefix=mod.prefix)
@@ -106,16 +106,22 @@ def test_graphics_scanner_arch_multilib_and_intel_extras(tmp_path: Path) -> None
     assert mod is not None
     assert mod.enable is True
     assert mod.enable32Bit is True
-    assert mod.extraPackages == [
-        nix_raw("pkgs.intel-compute-runtime"),
-        nix_raw("pkgs.intel-media-driver"),
-        nix_raw("pkgs.libvdpau-va-gl"),
-        nix_raw("pkgs.vpl-gpu-rt"),
-    ]
-    assert mod.extraPackages32 == [
-        nix_raw("pkgs.pkgsi686Linux.intel-media-driver"),
-        nix_raw("pkgs.pkgsi686Linux.libvdpau-va-gl"),
-    ]
+    assert mod.extraPackages == nix_with_expr(
+        "pkgs",
+        [
+            nix_raw("intel-compute-runtime"),
+            nix_raw("intel-media-driver"),
+            nix_raw("libvdpau-va-gl"),
+            nix_raw("vpl-gpu-rt"),
+        ],
+    )
+    assert mod.extraPackages32 == nix_with_expr(
+        "pkgs.pkgsi686Linux",
+        [
+            nix_raw("intel-media-driver"),
+            nix_raw("libvdpau-va-gl"),
+        ],
+    )
     assert mod.resolve_claims() == {
         "mesa",
         "intel-compute-runtime",
@@ -127,16 +133,22 @@ def test_graphics_scanner_arch_multilib_and_intel_extras(tmp_path: Path) -> None
     cfg = emit_config(mod, source="hardware.graphics", prefix=mod.prefix)
     assert cfg.get(("hardware", "graphics", "enable")).value is True
     assert cfg.get(("hardware", "graphics", "enable32Bit")).value is True
-    assert cfg.get(("hardware", "graphics", "extraPackages")).value == [
-        nix_raw("pkgs.intel-compute-runtime"),
-        nix_raw("pkgs.intel-media-driver"),
-        nix_raw("pkgs.libvdpau-va-gl"),
-        nix_raw("pkgs.vpl-gpu-rt"),
-    ]
-    assert cfg.get(("hardware", "graphics", "extraPackages32")).value == [
-        nix_raw("pkgs.pkgsi686Linux.intel-media-driver"),
-        nix_raw("pkgs.pkgsi686Linux.libvdpau-va-gl"),
-    ]
+    assert cfg.get(("hardware", "graphics", "extraPackages")).value == nix_with_expr(
+        "pkgs",
+        [
+            nix_raw("intel-compute-runtime"),
+            nix_raw("intel-media-driver"),
+            nix_raw("libvdpau-va-gl"),
+            nix_raw("vpl-gpu-rt"),
+        ],
+    )
+    assert cfg.get(("hardware", "graphics", "extraPackages32")).value == nix_with_expr(
+        "pkgs.pkgsi686Linux",
+        [
+            nix_raw("intel-media-driver"),
+            nix_raw("libvdpau-va-gl"),
+        ],
+    )
     assert cfg.all_arguments() == {"pkgs"}
 
 
@@ -155,8 +167,8 @@ def test_graphics_scanner_ubuntu_64bit_only_with_lib64_loader(tmp_path: Path) ->
     assert mod is not None
     assert mod.enable is True
     assert mod.enable32Bit is None
-    assert mod.extraPackages == [nix_raw("pkgs.intel-vaapi-driver")]
-    assert mod.extraPackages32 == []
+    assert mod.extraPackages == nix_with_expr("pkgs", [nix_raw("intel-vaapi-driver")])
+    assert mod.extraPackages32 is None
     assert mod.resolve_claims() == {"mesa", "intel-vaapi-driver"}
 
 
@@ -174,8 +186,10 @@ def test_graphics_scanner_ubuntu_i386_multiarch(tmp_path: Path) -> None:
     assert mod is not None
     assert mod.enable is True
     assert mod.enable32Bit is True
-    assert mod.extraPackages == []
-    assert mod.extraPackages32 == [nix_raw("pkgs.pkgsi686Linux.intel-vaapi-driver")]
+    assert mod.extraPackages is None
+    assert mod.extraPackages32 == nix_with_expr(
+        "pkgs.pkgsi686Linux", [nix_raw("intel-vaapi-driver")]
+    )
 
 
 def test_graphics_scanner_fedora_64bit_only(tmp_path: Path) -> None:
@@ -187,8 +201,8 @@ def test_graphics_scanner_fedora_64bit_only(tmp_path: Path) -> None:
     assert mod is not None
     assert mod.enable is True
     assert mod.enable32Bit is None
-    assert mod.extraPackages == []
-    assert mod.extraPackages32 == []
+    assert mod.extraPackages is None
+    assert mod.extraPackages32 is None
 
 
 def test_graphics_scanner_fedora_multilib_separates_64_and_32_drivers(
@@ -203,8 +217,10 @@ def test_graphics_scanner_fedora_multilib_separates_64_and_32_drivers(
     assert mod is not None
     assert mod.enable is True
     assert mod.enable32Bit is True
-    assert mod.extraPackages == []
-    assert mod.extraPackages32 == [nix_raw("pkgs.pkgsi686Linux.intel-media-driver")]
+    assert mod.extraPackages is None
+    assert mod.extraPackages32 == nix_with_expr(
+        "pkgs.pkgsi686Linux", [nix_raw("intel-media-driver")]
+    )
 
 
 def test_graphics_scanner_opencl_rocm_and_rusticl(tmp_path: Path) -> None:
@@ -215,10 +231,13 @@ def test_graphics_scanner_opencl_rocm_and_rusticl(tmp_path: Path) -> None:
 
     assert mod is not None
     assert mod.enable is True
-    assert mod.extraPackages == [
-        nix_raw("pkgs.mesa.opencl"),
-        nix_raw("pkgs.rocmPackages.clr.icd"),
-    ]
+    assert mod.extraPackages == nix_with_expr(
+        "pkgs",
+        [
+            nix_raw("mesa.opencl"),
+            nix_raw("rocmPackages.clr.icd"),
+        ],
+    )
     assert mod.resolve_claims() == {"mesa", "rocmPackages.clr"}
 
 

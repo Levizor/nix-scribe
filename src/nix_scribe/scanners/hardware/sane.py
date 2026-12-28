@@ -12,7 +12,7 @@ disabledDefaultBackends: distros comment out several backends by default, and
 NixOS asserts at build time that every listed backend exists in sane-backends.
 """
 
-from nix_scribe.export import nix_raw
+from nix_scribe.export import nix_raw, nix_with_expr
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.parser import ConfigReader
 from nix_scribe.lib.parsers.sane import parse_sane_net_conf
@@ -50,7 +50,7 @@ def scan(context: SystemContext) -> Sane | None:
     mod = Sane(enable=True)
 
     if has_airscan:
-        mod.extraBackends = [nix_raw(f"pkgs.{SANE_AIRSCAN_ATTR}")]
+        mod.extraBackends = nix_with_expr("pkgs", [nix_raw(SANE_AIRSCAN_ATTR)])
         mod.claim(SANE_AIRSCAN_ATTR)
 
     if has_net_conf:
