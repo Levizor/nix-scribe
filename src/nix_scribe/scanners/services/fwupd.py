@@ -7,12 +7,11 @@ into `daemonSettings` and `uefiCapsuleSettings`; omits `extraRemotes` and
 """
 
 import logging
-from functools import partial
 from typing import Any
 
 from nix_scribe.lib.config_reader import ConfigReader
 from nix_scribe.lib.context import SystemContext
-from nix_scribe.lib.parsers.ini import parse_ini
+from nix_scribe.lib.parsers.ini import parse_gkeyfile
 from nix_scribe.lib.parsers.scalars import parse_bool, parse_number
 from nix_scribe.lib.registry import Scanner, ScannerPhase
 from nix_scribe.modules.nixos.services.fwupd import Fwupd
@@ -25,10 +24,6 @@ FWUPD_UNIT = "fwupd.service"
 FWUPD_CONFIG_PATH = "/etc/fwupd/fwupd.conf"
 
 LIST_KEYS = frozenset({"DisabledDevices", "DisabledPlugins"})
-
-# fwupd.conf uses GLib GKeyFile syntax ("=" delimiters and "#" comments only),
-# keeping ";" available as the list separator inside values.
-_parse_gkeyfile = partial(parse_ini, delimiters=("=",), comment_prefixes=("#",))
 
 
 def _coerce_value(raw: str) -> bool | int | float | str:
@@ -80,7 +75,7 @@ def scan(context: SystemContext) -> Fwupd | None:
     if not context.path_exists(FWUPD_CONFIG_PATH):
         return mod
 
-    config = ConfigReader(context, _parse_gkeyfile, normalize=False).read_config(
+    config = ConfigReader(context, parse_gkeyfile, normalize=False).read_config(
         FWUPD_CONFIG_PATH
     )
 

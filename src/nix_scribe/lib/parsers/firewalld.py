@@ -1,25 +1,7 @@
 import xml.etree.ElementTree as ET
 from typing import Any
 
-MIN_PORT = 0
-MAX_PORT = 65535
-
-
-def _parse_port_range(raw: str) -> tuple[int, int] | None:
-    if "-" in raw:
-        start_s, end_s = raw.split("-", 1)
-        try:
-            start, end = int(start_s.strip()), int(end_s.strip())
-        except ValueError:
-            return None
-    else:
-        try:
-            start = end = int(raw.strip())
-        except ValueError:
-            return None
-    if not (MIN_PORT <= start <= end <= MAX_PORT):
-        return None
-    return (start, end)
+from nix_scribe.lib.parsers.scalars import parse_port_range
 
 
 def _parse_port_element(elem: ET.Element) -> dict[str, Any] | None:
@@ -27,7 +9,7 @@ def _parse_port_element(elem: ET.Element) -> dict[str, Any] | None:
     protocol = (elem.attrib.get("protocol") or "").strip().lower()
     if not port_raw or not protocol:
         return None
-    port_range = _parse_port_range(port_raw)
+    port_range = parse_port_range(port_raw, sep="-")
     if port_range is None:
         return None
     start, end = port_range

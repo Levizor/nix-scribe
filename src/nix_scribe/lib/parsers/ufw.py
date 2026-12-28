@@ -1,6 +1,8 @@
 import shlex
 from typing import Any
 
+from nix_scribe.lib.parsers.scalars import parse_port_range
+
 _IGNORED_VALUE_FLAGS = frozenset(
     {
         "--comment",
@@ -22,31 +24,10 @@ _IGNORED_VALUE_FLAGS = frozenset(
 )
 
 
-MIN_PORT = 0
-MAX_PORT = 65535
-
-
-def _parse_port_range(raw: str) -> tuple[int, int] | None:
-    if ":" in raw:
-        start_s, end_s = raw.split(":", 1)
-        try:
-            start, end = int(start_s.strip()), int(end_s.strip())
-        except ValueError:
-            return None
-    else:
-        try:
-            start = end = int(raw.strip())
-        except ValueError:
-            return None
-    if not (MIN_PORT <= start <= end <= MAX_PORT):
-        return None
-    return (start, end)
-
-
 def _parse_port_list(raw: str) -> list[tuple[int, int]]:
     ports: list[tuple[int, int]] = []
     for part in raw.split(","):
-        parsed = _parse_port_range(part.strip())
+        parsed = parse_port_range(part.strip(), sep=":")
         if parsed is not None:
             ports.append(parsed)
     return ports

@@ -1,3 +1,8 @@
+import plistlib
+from xml.parsers.expat import ExpatError
+
+import pytest
+
 from nix_scribe.lib.parsers.plist import parse_plist_dict
 
 
@@ -45,8 +50,10 @@ def test_parse_plist_dict_wrapped_plist_with_array() -> None:
     }
 
 
-def test_parse_plist_dict_empty_or_invalid() -> None:
+def test_parse_plist_dict_empty_non_dict_and_malformed() -> None:
     assert parse_plist_dict("") == {}
-    assert parse_plist_dict("<dict><broken") == {}
-    assert parse_plist_dict("<array><string>x</string></array>") == {}
     assert parse_plist_dict("<plist><string>x</string></plist>") == {}
+    with pytest.raises(ExpatError):
+        parse_plist_dict("<dict><broken")
+    with pytest.raises(plistlib.InvalidFileException):
+        parse_plist_dict("<array><string>x</string></array>")

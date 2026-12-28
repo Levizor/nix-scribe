@@ -1,17 +1,13 @@
-import logging
 import tomllib
 from typing import Any
 
-logger = logging.getLogger(__name__)
-
 
 def parse_toml(content: str) -> dict[str, Any]:
-    """Parse a TOML document into a dictionary."""
+    """Parse a TOML document into a dictionary.
+
+    Raises on malformed TOML so ``ConfigReader`` logs the failing file path.
+    """
     if not content.strip():
         return {}
 
-    try:
-        return tomllib.loads(content)
-    except tomllib.TOMLDecodeError as exc:
-        logger.warning("Failed to parse TOML config: %s", exc)
-        return {}
+    return tomllib.loads(content)

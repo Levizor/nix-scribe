@@ -1,3 +1,7 @@
+import json
+
+import pytest
+
 from nix_scribe.lib.parsers.json import parse_json
 
 
@@ -28,11 +32,12 @@ def test_parse_json_empty_or_whitespace() -> None:
     assert parse_json("   \n\t  ") == {}
 
 
-def test_parse_json_malformed_returns_empty() -> None:
-    assert parse_json("{not valid json") == {}
+def test_parse_json_malformed_raises() -> None:
+    with pytest.raises(json.JSONDecodeError):
+        parse_json("{not valid json")
 
 
-def test_parse_json_non_object_root_returns_empty() -> None:
-    assert parse_json('["a", "b"]') == {}
-    assert parse_json('"hello"') == {}
-    assert parse_json("null") == {}
+def test_parse_json_non_object_root_raises() -> None:
+    for raw in ('["a", "b"]', '"hello"', "null"):
+        with pytest.raises(ValueError, match="Expected top-level JSON object"):
+            parse_json(raw)

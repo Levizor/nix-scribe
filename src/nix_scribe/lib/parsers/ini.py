@@ -1,5 +1,8 @@
 import configparser
-from typing import Any
+
+from nix_scribe.lib.parsers.scalars import parse_bool
+
+__all__ = ["parse_bool", "parse_gkeyfile", "parse_ini"]
 
 
 def parse_ini(
@@ -28,16 +31,6 @@ def parse_ini(
     return {section: dict(parser.items(section)) for section in parser.sections()}
 
 
-def parse_bool(val: Any, default: bool | None = None) -> bool | None:
-    """
-    Parses a boolean value from common INI boolean representations.
-    """
-    if isinstance(val, bool):
-        return val
-    if isinstance(val, (int, str)):
-        s = str(val).strip().lower()
-        if s in ("true", "yes", "on", "1"):
-            return True
-        if s in ("false", "no", "off", "0"):
-            return False
-    return default
+def parse_gkeyfile(content: str) -> dict[str, dict[str, str]]:
+    """Parses GLib GKeyFile INI (`=` delimiter, `#` comments, keeping `;` as list separator)."""
+    return parse_ini(content, delimiters=("=",), comment_prefixes=("#",))

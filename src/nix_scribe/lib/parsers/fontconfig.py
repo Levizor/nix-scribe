@@ -132,10 +132,7 @@ def parse_fontconfig(content: str) -> dict[str, Any]:
     if not content or not content.strip():
         return {}
 
-    try:
-        root = ET.fromstring(content)
-    except ET.ParseError:
-        return {}
+    root = ET.fromstring(content)
 
     if root.tag != "fontconfig":
         return {}

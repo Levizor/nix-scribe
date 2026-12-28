@@ -7,18 +7,44 @@ fallback when no remote ref exists. Runtimes and extensions are skipped.
 
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from typing import TYPE_CHECKING
 
 from nix_scribe.lib.packages.manager import PackageManager
 from nix_scribe.lib.packages.models import DiscoveredPackage, InstallReason
-from nix_scribe.lib.parsers.flatpak import (
-    is_valid_flatpak_app_id,
-    parse_flatpak_ref_remote,
-)
 
 if TYPE_CHECKING:
     from nix_scribe.lib.context import SystemContext
+
+# Reverse-DNS Flatpak app ID with at least three dot-separated segments.
+_FLATPAK_APP_ID_RE = re.compile(
+    r"^[A-Za-z0-9_][A-Za-z0-9_-]*(\.[A-Za-z0-9_][A-Za-z0-9_-]*){2,}$"
+)
+
+
+def is_valid_flatpak_app_id(app_id: str) -> bool:
+    """Returns True if app_id matches the reverse-DNS Flatpak application ID format."""
+    if not app_id or app_id.startswith("."):
+        return False
+    return bool(_FLATPAK_APP_ID_RE.match(app_id))
+
+
+def parse_flatpak_ref_remote(ref_parts: tuple[str, ...]) -> tuple[str, str] | None:
+    """Extracts (remote, app_id) from an OSTree remote ref path tuple, ignoring runtimes."""
+    if len(ref_parts) < 5:
+        return None
+    if ref_parts[0] != "refs" or ref_parts[1] != "remotes" or ref_parts[3] != "app":
+        return None
+
+    remote = ref_parts[2]
+    app_id = ref_parts[4]
+    if not remote or remote.startswith("."):
+        return None
+    if not is_valid_flatpak_app_id(app_id):
+        return None
+    return (remote, app_id)
+
 
 SYSTEM_FLATPAK_DIR = "/var/lib/flatpak"
 USER_HOME_DIR = "/home"

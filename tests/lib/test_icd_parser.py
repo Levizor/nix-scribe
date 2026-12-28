@@ -1,5 +1,7 @@
 import json
 
+import pytest
+
 from nix_scribe.lib.parsers.icd import parse_icd_json, parse_opencl_icd
 
 
@@ -18,8 +20,10 @@ def test_parse_icd_json_valid() -> None:
 
 def test_parse_icd_json_invalid_or_missing_fields() -> None:
     assert parse_icd_json("") == {}
-    assert parse_icd_json("{not valid json") == {}
-    assert parse_icd_json("[]") == {}
+    with pytest.raises(json.JSONDecodeError):
+        parse_icd_json("{not valid json")
+    with pytest.raises(ValueError, match="Expected top-level JSON object"):
+        parse_icd_json("[]")
     assert parse_icd_json(json.dumps({"ICD": "not-a-dict"})) == {}
     assert parse_icd_json(json.dumps({"ICD": {"library_path": 123}})) == {}
     assert parse_icd_json(json.dumps({"ICD": {"library_path": "   "}})) == {}
