@@ -25,7 +25,8 @@ from nix_scribe.export.file_tree import FileTree
 from nix_scribe.export.flake import (
     DEFAULT_HOSTNAME,
     DEFAULT_NIXPKGS_CHANNEL,
-    DEFAULT_SYSTEM,
+    _nixos_system_call,
+    _resolve_host_and_system,
 )
 from nix_scribe.export.folder import NixAttrFolder
 from nix_scribe.export.ir import (
@@ -131,18 +132,20 @@ class FlakePartsExporter:
         folder = NixAttrFolder()
         tree = FileTree()
 
-        hostname = (config.metadata.hostname or "").strip() or DEFAULT_HOSTNAME
-        system = (config.metadata.system or "").strip() or DEFAULT_SYSTEM
+        hostname, system = _resolve_host_and_system(config)
 
         used_categories: set[str] = {"hosts"}
         used_aspects: set[str] = set()
         emitted_aspects: list[str] = []
 
-        # Pre-count leaves across all emitted components so collisions qualify both sides.
+        # Cache by_component() per category and pre-count leaves so collisions qualify both sides.
+        components_by_category = {
+            category: cat_cfg.by_component()
+            for category, cat_cfg in config.by_category().items()
+        }
         leaf_counts: dict[str, int] = {}
-        categories_map = config.by_category()
-        for cat_cfg in categories_map.values():
-            for comp_key, comp_cfg in cat_cfg.by_component().items():
+        for comp_map in components_by_category.values():
+            for comp_key, comp_cfg in comp_map.items():
                 if comp_cfg.options:
                     leaf = comp_key.split(".")[-1]
                     leaf_counts[leaf] = leaf_counts.get(leaf, 0) + 1
@@ -150,14 +153,14 @@ class FlakePartsExporter:
             leaf for leaf, count in leaf_counts.items() if count > 1
         )
 
-        for category, cat_cfg in categories_map.items():
+        for category, comp_map in components_by_category.items():
             cat_dir = _unique_name(
                 _safe_tree_segment(category, fallback="default"),
                 used_categories,
             )
             used_stems: set[str] = set()
 
-            for comp_key, comp_cfg in cat_cfg.by_component().items():
+            for comp_key, comp_cfg in comp_map.items():
                 if comp_cfg.options:
                     raw_stem = _component_stem(category, comp_key, used_stems)
                     stem = _safe_tree_segment(raw_stem, fallback="aspect")
@@ -253,16 +256,8 @@ class FlakePartsExporter:
             nix_with_expr(f"self.{ns_path}", modules_list) if aspects else modules_list
         )
 
-        nixos_system_call = CallExpr(
-            func="inputs.nixpkgs.lib.nixosSystem",
-            args=(
-                AttrSetNode(
-                    (
-                        BindingNode(path=("system",), value=system),
-                        BindingNode(path=("modules",), value=modules_value),
-                    )
-                ),
-            ),
+        nixos_system_call = _nixos_system_call(
+            "inputs.nixpkgs.lib.nixosSystem", system, modules_value
         )
 
         host_nodes: list[NixNode] = [

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -344,80 +344,52 @@ class SystemConfiguration:
             return None
 
         existing = self.options[record.path]
-        merged_comment = _merge_comments(existing.comment, record.comment)
-        merged_args = existing.arguments | record.arguments
-        merged_default = (
-            existing.nix_default
-            if existing.nix_default is not UNSET
-            else record.nix_default
-        )
-        merged_conflicts = (*existing.conflicts, *record.conflicts)
-        merged_secret = existing.secret or record.secret
-        merged_redacted = existing.redacted or record.redacted
+        merged: dict[str, Any] = {
+            "comment": _merge_comments(existing.comment, record.comment),
+            "arguments": existing.arguments | record.arguments,
+            "conflicts": (*existing.conflicts, *record.conflicts),
+            "nix_default": (
+                existing.nix_default
+                if existing.nix_default is not UNSET
+                else record.nix_default
+            ),
+            "secret": existing.secret or record.secret,
+            "redacted": existing.redacted or record.redacted,
+        }
 
         # An active option always takes precedence over a commented-out suggestion.
         if existing.commented and not record.commented:
-            self.options[record.path] = replace(
-                record,
-                comment=_merge_comments(existing.comment, record.comment),
-                arguments=merged_args,
-                conflicts=merged_conflicts,
-                nix_default=merged_default,
-                secret=merged_secret,
-                redacted=merged_redacted,
-                commented=False,
-            )
+            self.options[record.path] = replace(record, **merged, commented=False)
             return None
         if not existing.commented and record.commented:
-            self.options[record.path] = replace(
-                existing,
-                comment=_merge_comments(existing.comment, record.comment),
-                arguments=merged_args,
-                conflicts=merged_conflicts,
-                nix_default=merged_default,
-                secret=merged_secret,
-                redacted=merged_redacted,
-            )
+            self.options[record.path] = replace(existing, **merged)
             return None
 
         if isinstance(existing.value, list) and isinstance(record.value, list):
             self.options[record.path] = replace(
                 existing,
                 value=_dedupe_list([*existing.value, *record.value]),
-                comment=merged_comment,
-                arguments=merged_args,
-                conflicts=merged_conflicts,
-                nix_default=merged_default,
-                secret=merged_secret,
-                redacted=merged_redacted,
+                **merged,
             )
             return None
 
         if _values_equal(existing.value, record.value):
-            self.options[record.path] = replace(
-                existing,
-                comment=merged_comment,
-                arguments=merged_args,
-                conflicts=merged_conflicts,
-                nix_default=merged_default,
-                secret=merged_secret,
-                redacted=merged_redacted,
-            )
+            self.options[record.path] = replace(existing, **merged)
             return None
 
         conflict = Conflict(
             source=record.source or "<unknown>",
             rejected_value=record.value,
-            secret=merged_secret,
+            secret=merged["secret"],
             path=record.path,
             winner=existing.source or "<unknown>",
         )
         self.options[record.path] = replace(
             existing,
             conflicts=(*existing.conflicts, conflict, *record.conflicts),
-            nix_default=merged_default,
-            secret=merged_secret,
-            redacted=merged_redacted,
+            nix_default=merged["nix_default"],
+            secret=merged["secret"],
+            redacted=merged["redacted"],
         )
         return conflict
 
@@ -516,28 +488,16 @@ class SystemConfiguration:
         """Returns a new SystemConfiguration sliced to options starting with prefix."""
         norm_prefix = self._to_path(prefix)
         plen = len(norm_prefix)
-        sub = SystemConfiguration(metadata=self.metadata)
-        included_sources: set[str] = set()
-
-        for path, record in self.options.items():
-            if path[:plen] == norm_prefix:
-                sub.options[path] = record
-                if record.source is not None:
-                    included_sources.add(record.source)
-
-        for asset_record in self.assets:
-            if (
-                asset_record.source is not None
-                and parse_option_path(asset_record.source)[:plen] == norm_prefix
-            ):
-                sub.add_asset(asset_record.asset, source=asset_record.source)
-                included_sources.add(asset_record.source)
-
-        for src in included_sources:
-            if src in self.sources:
-                sub.sources[src] = self.sources[src]
-
-        return sub
+        records = [
+            rec for path, rec in self.options.items() if path[:plen] == norm_prefix
+        ]
+        assets = [
+            ar
+            for ar in self.assets
+            if ar.source is not None
+            and parse_option_path(ar.source)[:plen] == norm_prefix
+        ]
+        return self._subset_from_records(records, assets)
 
     def _subset_from_records(
         self,
@@ -571,45 +531,37 @@ class SystemConfiguration:
             ),
         )
 
-    def by_category(self) -> dict[str, SystemConfiguration]:
-        """Partitions configuration by top-level category, sorted by CATEGORY_ORDER."""
+    def _partition(
+        self,
+        infer_key: Callable[[OptionPath, str | None], str],
+        *,
+        sort_key: Callable[[str], Any] | None = None,
+    ) -> dict[str, SystemConfiguration]:
         opt_buckets: dict[str, list[OptionRecord]] = {}
         asset_buckets: dict[str, list[AssetRecord]] = {}
 
         for record in self.options.values():
-            cat = _infer_category(record.path, record.source)
-            opt_buckets.setdefault(cat, []).append(record)
+            key = infer_key(record.path, record.source)
+            opt_buckets.setdefault(key, []).append(record)
 
         for asset_record in self.assets:
-            cat = _infer_category((), asset_record.source)
-            asset_buckets.setdefault(cat, []).append(asset_record)
-            opt_buckets.setdefault(cat, [])
+            key = infer_key((), asset_record.source)
+            asset_buckets.setdefault(key, []).append(asset_record)
+            opt_buckets.setdefault(key, [])
 
+        keys = sorted(opt_buckets, key=sort_key) if sort_key else opt_buckets.keys()
         return {
-            cat: self._subset_from_records(opt_buckets[cat], asset_buckets.get(cat, []))
-            for cat in sorted(opt_buckets, key=_category_sort_key)
+            key: self._subset_from_records(opt_buckets[key], asset_buckets.get(key, []))
+            for key in keys
         }
+
+    def by_category(self) -> dict[str, SystemConfiguration]:
+        """Partitions configuration by top-level category, sorted by CATEGORY_ORDER."""
+        return self._partition(_infer_category, sort_key=_category_sort_key)
 
     def by_component(self) -> dict[str, SystemConfiguration]:
         """Partitions configuration by component (from source or two-segment option path)."""
-        opt_buckets: dict[str, list[OptionRecord]] = {}
-        asset_buckets: dict[str, list[AssetRecord]] = {}
-
-        for record in self.options.values():
-            comp = _infer_component(record.path, record.source)
-            opt_buckets.setdefault(comp, []).append(record)
-
-        for asset_record in self.assets:
-            comp = _infer_component((), asset_record.source)
-            asset_buckets.setdefault(comp, []).append(asset_record)
-            opt_buckets.setdefault(comp, [])
-
-        return {
-            comp: self._subset_from_records(
-                opt_buckets[comp], asset_buckets.get(comp, [])
-            )
-            for comp in opt_buckets
-        }
+        return self._partition(_infer_component)
 
     def all_arguments(self) -> frozenset[str]:
         """Returns all Nix module function arguments required across options."""

@@ -7,9 +7,9 @@ before export (redact, strip, include, or external plugins such as sops-nix).
 
 from __future__ import annotations
 
-from collections.abc import Iterable
 from typing import Protocol, runtime_checkable
 
+from nix_scribe.export.exporter import NamedRegistry
 from nix_scribe.export.expr import collect_expr_assets
 from nix_scribe.export.ir import (
     UNSET,
@@ -130,36 +130,11 @@ class IncludeSecretsHandler:
         return config, _secret_records(config)
 
 
-class SecretsHandlerRegistry:
+class SecretsHandlerRegistry(NamedRegistry[SecretsHandler]):
     """Registry mapping handler names to SecretsHandler instances."""
 
-    def __init__(self, handlers: Iterable[SecretsHandler] = ()) -> None:
-        self._handlers: dict[str, SecretsHandler] = {}
-        for handler in handlers:
-            self.register(handler)
-
-    def register(self, handler: SecretsHandler) -> None:
-        self._handlers[handler.name] = handler
-
-    def unregister(self, name: str) -> None:
-        self._handlers.pop(name, None)
-
-    def get(self, name: str) -> SecretsHandler:
-        if name not in self._handlers:
-            available = ", ".join(sorted(self._handlers)) or "<none>"
-            raise UnknownSecretsHandlerError(
-                f"Unknown secrets handler '{name}'. Available handlers: {available}"
-            )
-        return self._handlers[name]
-
-    def names(self) -> list[str]:
-        return sorted(self._handlers)
-
-    def all(self) -> list[SecretsHandler]:
-        return [self._handlers[name] for name in self.names()]
-
-    def __contains__(self, name: object) -> bool:
-        return name in self._handlers
+    label = "secrets handler"
+    error_cls = UnknownSecretsHandlerError
 
 
 SECRETS_HANDLER_REGISTRY = SecretsHandlerRegistry()

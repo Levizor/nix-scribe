@@ -134,23 +134,31 @@ def _collect_module_scanners(module: types.ModuleType) -> dict[str, Scanner]:
     return _filter_ready_scanners(fallback)
 
 
+def _cached_or_existing_scanners(
+    module_name: str, *, scope_prefix: str | None = None
+) -> list[Scanner] | None:
+    """Returns cached scanners or inspects an already-imported module without re-executing it."""
+    if module_name in _MODULE_SCANNERS:
+        return _MODULE_SCANNERS[module_name]
+    if module_name not in sys.modules:
+        return None
+    module = sys.modules[module_name]
+    owned = [
+        v
+        for v in vars(module).values()
+        if isinstance(v, Scanner)
+        and _owner_matches(v, module_name, scope_prefix=scope_prefix)
+    ]
+    _MODULE_SCANNERS[module_name] = owned
+    return owned
+
+
 def _import_module_with_capture(
     module_name: str, *, scope_prefix: str | None = None
 ) -> list[Scanner]:
-    if module_name in _MODULE_SCANNERS:
-        return _MODULE_SCANNERS[module_name]
-    if module_name in sys.modules:
-        module = sys.modules[module_name]
-        # Module was imported directly before discovery; filter by ownership
-        # instead of re-executing or pulling in re-exported scanners.
-        owned = [
-            v
-            for v in vars(module).values()
-            if isinstance(v, Scanner)
-            and _owner_matches(v, module_name, scope_prefix=scope_prefix)
-        ]
-        _MODULE_SCANNERS[module_name] = owned
-        return owned
+    existing = _cached_or_existing_scanners(module_name, scope_prefix=scope_prefix)
+    if existing is not None:
+        return existing
     try:
         with capture_created_scanners() as created:
             importlib.import_module(module_name)
@@ -285,19 +293,9 @@ class ScannerLoader:
             is_pkg_init = False
             scope_prefix = None
 
-        if module_name in _MODULE_SCANNERS:
-            return _MODULE_SCANNERS[module_name]
-        if module_name in sys.modules:
-            # Already imported by an earlier sibling plugin file; avoid re-executing it.
-            module = sys.modules[module_name]
-            owned = [
-                v
-                for v in vars(module).values()
-                if isinstance(v, Scanner)
-                and _owner_matches(v, module_name, scope_prefix=scope_prefix)
-            ]
-            _MODULE_SCANNERS[module_name] = owned
-            return owned
+        existing = _cached_or_existing_scanners(module_name, scope_prefix=scope_prefix)
+        if existing is not None:
+            return existing
 
         kwargs: dict[str, object] = {}
         if is_pkg_init:
@@ -343,6 +341,7 @@ class ScannerLoader:
                     if target.suffix == ".py":
                         results.append(self._load_file(target, root_name=root_name))
                 elif target.is_dir():
+                    # Register real __init__.py packages before siblings that may import them.
                     py_files = sorted(
                         (
                             p
@@ -350,15 +349,12 @@ class ScannerLoader:
                             if not _should_skip_plugin_file(p, target)
                         ),
                         key=lambda p: (
-                            len(p.relative_to(target).parts),
                             p.name != "__init__.py",
+                            len(p.relative_to(target).parts),
                             p.as_posix(),
                         ),
                     )
-                    # Register real __init__.py packages before siblings that may import them.
-                    init_files = [p for p in py_files if p.name == "__init__.py"]
-                    other_files = [p for p in py_files if p.name != "__init__.py"]
-                    for py_file in (*init_files, *other_files):
+                    for py_file in py_files:
                         results.append(
                             self._load_file(
                                 py_file, root_name=root_name, root_dir=target

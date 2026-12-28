@@ -320,25 +320,23 @@ class NixRenderer:
             else:
                 buf.write(f"{prefix}# {stripped}\n")
 
-    def _write_trailing_comments(self, buf: StringIO, comments: Sequence[str]) -> None:
+    def _write_comment_list(
+        self,
+        buf: StringIO,
+        comments: Sequence[str],
+        formatter: Callable[[str], str],
+    ) -> None:
         if not self.options.include_comments or not comments:
             return
-        parts = [
-            formatted
-            for text in comments
-            if (formatted := _format_inline_comment(text))
-        ]
+        parts = [formatted for text in comments if (formatted := formatter(text))]
         if parts:
             buf.write(f" {' '.join(parts)}")
 
+    def _write_trailing_comments(self, buf: StringIO, comments: Sequence[str]) -> None:
+        self._write_comment_list(buf, comments, _format_inline_comment)
+
     def _write_midline_comments(self, buf: StringIO, comments: Sequence[str]) -> None:
-        if not self.options.include_comments or not comments:
-            return
-        parts = [
-            formatted for text in comments if (formatted := _format_block_comment(text))
-        ]
-        if parts:
-            buf.write(f" {' '.join(parts)}")
+        self._write_comment_list(buf, comments, _format_block_comment)
 
     def _write_nodes(self, buf: StringIO, nodes: Sequence[NixNode], level: int) -> None:
         pending_blank = False

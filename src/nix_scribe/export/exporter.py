@@ -3,10 +3,52 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import Enum
-from typing import Protocol, runtime_checkable
+from typing import Generic, Protocol, TypeVar, runtime_checkable
 
 from nix_scribe.export.file_tree import FileTree
 from nix_scribe.export.ir import SystemConfiguration
+
+
+class _NamedItem(Protocol):
+    name: str
+
+
+ItemT = TypeVar("ItemT", bound=_NamedItem)
+
+
+class NamedRegistry(Generic[ItemT]):
+    """Generic name-indexed registry shared by exporters and secrets handlers."""
+
+    label: str = "item"
+    error_cls: type[ValueError] = ValueError
+
+    def __init__(self, items: Iterable[ItemT] = ()) -> None:
+        self._items: dict[str, ItemT] = {}
+        for item in items:
+            self.register(item)
+
+    def register(self, item: ItemT) -> None:
+        self._items[item.name] = item
+
+    def unregister(self, name: str) -> None:
+        self._items.pop(name, None)
+
+    def get(self, name: str) -> ItemT:
+        if name not in self._items:
+            available = ", ".join(sorted(self._items)) or "<none>"
+            raise self.error_cls(
+                f"Unknown {self.label} '{name}'. Available {self.label}s: {available}"
+            )
+        return self._items[name]
+
+    def names(self) -> list[str]:
+        return sorted(self._items)
+
+    def all(self) -> list[ItemT]:
+        return [self._items[name] for name in self.names()]
+
+    def __contains__(self, name: object) -> bool:
+        return name in self._items
 
 
 class ModularizationLevel(Enum):
@@ -45,36 +87,11 @@ class ConfigExporter(Protocol):
     ) -> FileTree: ...
 
 
-class ExporterRegistry:
+class ExporterRegistry(NamedRegistry[ConfigExporter]):
     """Registry mapping export format names to ConfigExporter instances."""
 
-    def __init__(self, exporters: Iterable[ConfigExporter] = ()) -> None:
-        self._exporters: dict[str, ConfigExporter] = {}
-        for exporter in exporters:
-            self.register(exporter)
-
-    def register(self, exporter: ConfigExporter) -> None:
-        self._exporters[exporter.name] = exporter
-
-    def unregister(self, name: str) -> None:
-        self._exporters.pop(name, None)
-
-    def get(self, name: str) -> ConfigExporter:
-        if name not in self._exporters:
-            available = ", ".join(sorted(self._exporters)) or "<none>"
-            raise UnknownExporterError(
-                f"Unknown export format '{name}'. Available formats: {available}"
-            )
-        return self._exporters[name]
-
-    def names(self) -> list[str]:
-        return sorted(self._exporters)
-
-    def all(self) -> list[ConfigExporter]:
-        return [self._exporters[name] for name in self.names()]
-
-    def __contains__(self, name: object) -> bool:
-        return name in self._exporters
+    label = "export format"
+    error_cls = UnknownExporterError
 
 
 EXPORTER_REGISTRY = ExporterRegistry()
