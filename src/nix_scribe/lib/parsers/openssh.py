@@ -1,7 +1,14 @@
 import re
-import shlex
+from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any
+
+from nix_scribe.lib.parsers.scalars import parse_bool, parse_int
+from nix_scribe.lib.parsers.text import (
+    iter_active_lines,
+    split_shell_tokens,
+    strip_quotes,
+)
 
 _DIRECTIVE_RE = re.compile(r"^\s*([A-Za-z0-9_@.-]+)(?:[\s=]+(.*))?$")
 
@@ -82,42 +89,40 @@ CANONICAL_KEYS = {
 
 
 def _parse_value(directive_lower: str, raw_val: str) -> Any:
-    val = raw_val.strip()
-    if len(val) >= 2 and (
-        (val.startswith('"') and val.endswith('"'))
-        or (val.startswith("'") and val.endswith("'"))
-    ):
-        val = val[1:-1].strip()
-
-    val_lower = val.lower()
+    val = strip_quotes(raw_val.strip()).strip()
 
     if directive_lower in BOOL_DIRECTIVES:
-        if val_lower in ("yes", "true", "1", "on"):
-            return True
-        if val_lower in ("no", "false", "0", "off"):
-            return False
+        parsed_bool = parse_bool(val)
+        if parsed_bool is not None:
+            return parsed_bool
 
     if directive_lower == "permitrootlogin":
-        if val_lower in ("yes", "true", "1"):
+        if val.lower() in ("yes", "true", "1"):
             return True
-        if val_lower in ("no", "false", "0"):
+        if val.lower() in ("no", "false", "0"):
             return False
         return val
 
     if directive_lower in WHITESPACE_LIST_DIRECTIVES:
         # OpenSSH Allow/Deny directives accept multiple whitespace-separated entries per line.
-        try:
-            return shlex.split(raw_val)
-        except ValueError:
-            return raw_val.split()
+        return split_shell_tokens(raw_val)
 
     if directive_lower in INT_DIRECTIVES:
-        try:
-            return int(val)
-        except ValueError:
-            return val
+        parsed_int = parse_int(val)
+        return parsed_int if parsed_int is not None else val
 
     return val
+
+
+def _iter_directives(content: str) -> Iterator[tuple[str, str, str]]:
+    """Yields (raw_key, lowered_key, raw_value) for active OpenSSH config lines."""
+    for stripped in iter_active_lines(content, comment_prefixes=("#", ";")):
+        match = _DIRECTIVE_RE.match(stripped)
+        if not match:
+            continue
+        key_raw = match.group(1)
+        val_raw = (match.group(2) or "").strip()
+        yield key_raw, key_raw.lower(), val_raw
 
 
 @dataclass(frozen=True)
@@ -155,18 +160,7 @@ def parse_openssh_blocks(content: str) -> dict[str, list[OpenSshBlock]]:
                 )
             )
 
-    for line in content.splitlines():
-        stripped = line.strip()
-        if not stripped or stripped.startswith("#") or stripped.startswith(";"):
-            continue
-
-        match = _DIRECTIVE_RE.match(stripped)
-        if not match:
-            continue
-
-        key_raw, val_raw = match.group(1), (match.group(2) or "").strip()
-        dir_lower = key_raw.lower()
-
+    for key_raw, dir_lower, val_raw in _iter_directives(content):
         if dir_lower in _SECTION_KEYWORDS:
             _flush()
             current_keyword = _SECTION_KEYWORDS[dir_lower]
@@ -193,17 +187,7 @@ def parse_openssh_config(content: str) -> dict[str, Any]:
     """
     result: dict[str, Any] = {}
 
-    for line in content.splitlines():
-        stripped = line.strip()
-        if not stripped or stripped.startswith("#") or stripped.startswith(";"):
-            continue
-
-        match = _DIRECTIVE_RE.match(stripped)
-        if not match:
-            continue
-
-        key_raw, val_raw = match.group(1), match.group(2) or ""
-        dir_lower = key_raw.lower()
+    for key_raw, dir_lower, val_raw in _iter_directives(content):
         key_canonical = CANONICAL_KEYS.get(dir_lower, key_raw)
         parsed_val = _parse_value(dir_lower, val_raw)
 

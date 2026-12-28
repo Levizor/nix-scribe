@@ -1,13 +1,18 @@
 from __future__ import annotations
 
 import logging
-import re
-import shlex
 import tomllib
 from typing import TYPE_CHECKING
 
 from nix_scribe.lib.packages.manager import PackageManager
 from nix_scribe.lib.packages.models import DiscoveredPackage, InstallReason
+from nix_scribe.lib.parsers.dnf import (
+    PACKAGE_NAME_PATTERN,
+    is_bootstrap_cmdline,
+    normalize_dnf_repo,
+    parse_dnf5_nevras,
+    parse_dnf_cmdline,
+)
 
 if TYPE_CHECKING:
     from nix_scribe.lib.context import SystemContext
@@ -23,12 +28,6 @@ DNF_HISTORY_PATHS = [
     "/usr/lib/sysimage/libdnf5/transaction_history.sqlite",
 ]
 DNF5_NEVRAS_PATH = "/usr/lib/sysimage/libdnf5/nevras.toml"
-
-PACKAGE_NAME_PATTERN = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9+._-]*$")
-_ANACONDA_REPO_RE = re.compile(r"^[0-9a-f]{32}$")
-_STOCK_FEDORA_REPOS = frozenset(
-    {"fedora", "updates", "updates-testing", "fedora-cisco-openh264"}
-)
 
 USER_REASONS = {2, 5, 6}
 ACTION_REMOVE = 8
@@ -57,93 +56,6 @@ FEDORA_BASE_PACKAGES = {
     "bash",
     "shadow-utils",
 }
-
-
-def _is_bootstrap_cmdline(cmdline: str) -> bool:
-    cmd_lower = cmdline.lower()
-    return any(flag in cmd_lower for flag in ("--installroot", "anaconda", "kiwi"))
-
-
-def _parse_dnf_cmdline(cmdline: str) -> tuple[str | None, set[str]]:
-    try:
-        tokens = shlex.split(cmdline)
-    except Exception:
-        tokens = cmdline.split()
-
-    subcommand = None
-    target_tokens: list[str] = []
-    install_cmds = {"install", "reinstall", "in"}
-    remove_cmds = {"remove", "erase", "rm"}
-
-    for i, tok in enumerate(tokens):
-        if tok in install_cmds:
-            subcommand = "install"
-            target_tokens = tokens[i + 1 :]
-            break
-        elif tok in remove_cmds:
-            subcommand = "remove"
-            target_tokens = tokens[i + 1 :]
-            break
-
-    packages: set[str] = set()
-    if subcommand:
-        skip_next = False
-        for tok in target_tokens:
-            if skip_next:
-                skip_next = False
-                continue
-            if tok.startswith("-"):
-                if tok in ("-c", "--config", "--releasever", "--setopt"):
-                    skip_next = True
-                continue
-            clean_tok = (
-                tok.rsplit(".", 1)[0]
-                if "." in tok
-                and tok.rsplit(".", 1)[1] in ("x86_64", "noarch", "i686", "aarch64")
-                else tok
-            )
-            if PACKAGE_NAME_PATTERN.match(clean_tok):
-                packages.add(clean_tok)
-            elif PACKAGE_NAME_PATTERN.match(tok):
-                packages.add(tok)
-
-    return subcommand, packages
-
-
-def _normalize_dnf_repo(from_repo: str, distro_repo: str) -> str:
-    # Map Fedora stock repos and Anaconda installer hashes to the base Fedora repo;
-    # keep third-party repo IDs (including rpmfusion-*) verbatim so managers stay resolver-agnostic.
-    if not from_repo or from_repo in _STOCK_FEDORA_REPOS:
-        return distro_repo
-    if _ANACONDA_REPO_RE.match(from_repo):
-        return distro_repo
-    return from_repo
-
-
-def _nevra_to_name(nevra: str) -> str | None:
-    parts = nevra.rsplit("-", 2)
-    if len(parts) != 3 or not parts[0]:
-        return None
-    return parts[0]
-
-
-def _parse_dnf5_nevras(content: str) -> dict[str, str]:
-    """Parses libdnf5 nevras.toml into a mapping of package name to from_repo."""
-    data = tomllib.loads(content)
-    nevras = data.get("nevras")
-    if not isinstance(nevras, dict):
-        return {}
-    result: dict[str, str] = {}
-    for nevra, meta in nevras.items():
-        if not isinstance(meta, dict):
-            continue
-        from_repo = meta.get("from_repo")
-        if not isinstance(from_repo, str) or not from_repo:
-            continue
-        name = _nevra_to_name(nevra)
-        if name:
-            result[name] = from_repo
-    return result
 
 
 class DnfManager(PackageManager):
@@ -275,7 +187,7 @@ class DnfManager(PackageManager):
 
                 for trans_id in all_trans_ids:
                     cmdline = trans_cmdlines.get(trans_id, "")
-                    is_bootstrap = _is_bootstrap_cmdline(cmdline)
+                    is_bootstrap = is_bootstrap_cmdline(cmdline)
 
                     for pkg_name, action, reason in items_by_trans.get(trans_id, []):
                         if action == remove_action:
@@ -295,7 +207,7 @@ class DnfManager(PackageManager):
                                 history_map[pkg_name] = InstallReason.DEPENDENCY
 
                     if not is_bootstrap and cmdline:
-                        subcmd, cmd_pkgs = _parse_dnf_cmdline(cmdline)
+                        subcmd, cmd_pkgs = parse_dnf_cmdline(cmdline)
                         if subcmd == "install":
                             for pkg in cmd_pkgs:
                                 history_map[pkg] = InstallReason.EXPLICIT
@@ -355,14 +267,14 @@ class DnfManager(PackageManager):
             nevras_content = context.read_file(DNF5_NEVRAS_PATH)
             if nevras_content:
                 try:
-                    repo_by_name = _parse_dnf5_nevras(nevras_content)
+                    repo_by_name = parse_dnf5_nevras(nevras_content)
                 except tomllib.TOMLDecodeError as e:
                     logger.warning("Failed to parse %s: %s", DNF5_NEVRAS_PATH, e)
 
         return [
             DiscoveredPackage(
                 name=name,
-                repository=_normalize_dnf_repo(repo_by_name.get(name, ""), distro_repo),
+                repository=normalize_dnf_repo(repo_by_name.get(name, ""), distro_repo),
                 reason=reason,
             )
             for name, reason in sorted(classified.items())

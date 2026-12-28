@@ -2,6 +2,7 @@ import shlex
 from typing import Any
 
 from nix_scribe.lib.parsers.scalars import parse_port_range
+from nix_scribe.lib.parsers.text import iter_active_lines
 
 _IGNORED_VALUE_FLAGS = frozenset(
     {
@@ -23,6 +24,37 @@ _IGNORED_VALUE_FLAGS = frozenset(
     }
 )
 
+# Maps iptables flags to (rule_field, lowercase_value).
+_SCALAR_FLAG_MAP: dict[str, tuple[str, bool]] = {
+    "-j": ("target", False),
+    "--jump": ("target", False),
+    "-p": ("protocol", True),
+    "--protocol": ("protocol", True),
+    "-i": ("in_interface", False),
+    "--in-interface": ("in_interface", False),
+    "-o": ("out_interface", False),
+    "--out-interface": ("out_interface", False),
+    "-s": ("source", False),
+    "--source": ("source", False),
+    "--src": ("source", False),
+    "-d": ("destination", False),
+    "--destination": ("destination", False),
+    "--dst": ("destination", False),
+    "--icmp-type": ("icmp_type", True),
+    "--icmpv6-type": ("icmp_type", True),
+}
+
+_PORT_LIST_FLAG_MAP: dict[str, str] = {
+    "--dport": "dports",
+    "--destination-port": "dports",
+    "--dports": "dports",
+    "--destination-ports": "dports",
+    "--sport": "sports",
+    "--source-port": "sports",
+    "--sports": "sports",
+    "--source-ports": "sports",
+}
+
 
 def _parse_port_list(raw: str) -> list[tuple[int, int]]:
     ports: list[tuple[int, int]] = []
@@ -42,85 +74,49 @@ def _parse_rule_line(line: str, table: str) -> dict[str, Any] | None:
     if len(tokens) < 2 or tokens[0] not in ("-A", "--append"):
         return None
 
-    chain = tokens[1]
-    target: str | None = None
-    protocol: str | None = None
-    in_interface: str | None = None
-    out_interface: str | None = None
-    source: str | None = None
-    destination: str | None = None
-    dports: list[tuple[int, int]] = []
-    sports: list[tuple[int, int]] = []
-    icmp_type: str | None = None
-    modules: list[str] = []
-    negated = False
+    rule: dict[str, Any] = {
+        "table": table,
+        "chain": tokens[1],
+        "target": None,
+        "protocol": None,
+        "in_interface": None,
+        "out_interface": None,
+        "source": None,
+        "destination": None,
+        "dports": [],
+        "sports": [],
+        "icmp_type": None,
+        "modules": [],
+        "negated": False,
+    }
 
     i = 2
     n = len(tokens)
     while i < n:
         tok = tokens[i]
         if tok == "!":
-            negated = True
+            rule["negated"] = True
             i += 1
             continue
 
         has_next = i + 1 < n
-        if tok in ("-j", "--jump") and has_next:
-            target = tokens[i + 1]
+        if has_next and tok in _SCALAR_FLAG_MAP:
+            field, lowercase = _SCALAR_FLAG_MAP[tok]
+            val = tokens[i + 1]
+            rule[field] = val.lower() if lowercase else val
             i += 2
-        elif tok in ("-p", "--protocol") and has_next:
-            protocol = tokens[i + 1].lower()
+        elif has_next and tok in _PORT_LIST_FLAG_MAP:
+            rule[_PORT_LIST_FLAG_MAP[tok]].extend(_parse_port_list(tokens[i + 1]))
             i += 2
-        elif tok in ("-i", "--in-interface") and has_next:
-            in_interface = tokens[i + 1]
+        elif has_next and tok in ("-m", "--match"):
+            rule["modules"].append(tokens[i + 1].lower())
             i += 2
-        elif tok in ("-o", "--out-interface") and has_next:
-            out_interface = tokens[i + 1]
-            i += 2
-        elif tok in ("-s", "--source", "--src") and has_next:
-            source = tokens[i + 1]
-            i += 2
-        elif tok in ("-d", "--destination", "--dst") and has_next:
-            destination = tokens[i + 1]
-            i += 2
-        elif (
-            tok in ("--dport", "--destination-port", "--dports", "--destination-ports")
-            and has_next
-        ):
-            dports.extend(_parse_port_list(tokens[i + 1]))
-            i += 2
-        elif (
-            tok in ("--sport", "--source-port", "--sports", "--source-ports")
-            and has_next
-        ):
-            sports.extend(_parse_port_list(tokens[i + 1]))
-            i += 2
-        elif tok in ("--icmp-type", "--icmpv6-type") and has_next:
-            icmp_type = tokens[i + 1].lower()
-            i += 2
-        elif tok in ("-m", "--match") and has_next:
-            modules.append(tokens[i + 1].lower())
-            i += 2
-        elif tok in _IGNORED_VALUE_FLAGS and has_next:
+        elif has_next and tok in _IGNORED_VALUE_FLAGS:
             i += 2
         else:
             i += 1
 
-    return {
-        "table": table,
-        "chain": chain,
-        "target": target,
-        "protocol": protocol,
-        "in_interface": in_interface,
-        "out_interface": out_interface,
-        "source": source,
-        "destination": destination,
-        "dports": dports,
-        "sports": sports,
-        "icmp_type": icmp_type,
-        "modules": modules,
-        "negated": negated,
-    }
+    return rule
 
 
 def parse_ufw_rules(content: str) -> dict[str, Any]:
@@ -128,10 +124,7 @@ def parse_ufw_rules(content: str) -> dict[str, Any]:
     rules: list[dict[str, Any]] = []
     current_table = "filter"
 
-    for raw_line in content.splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith("#") or line.startswith(":"):
-            continue
+    for line in iter_active_lines(content, comment_prefixes=("#", ":")):
         if line == "COMMIT":
             current_table = "filter"
             continue

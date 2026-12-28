@@ -1,3 +1,5 @@
+from typing import Any
+
 from nix_scribe.lib.config_reader import ConfigReader
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.pam import parse_pam
@@ -8,6 +10,34 @@ pam = Scanner("security.pam")
 
 PAM_DIR = "/etc/pam.d"
 PAM_CONF = "/etc/pam.conf"
+
+GLOBAL_PAM_MODULES: tuple[tuple[str, str], ...] = (
+    ("pam_ssh_agent_auth", "ssh_agent_auth_enable"),
+    ("pam_u2f", "u2f_enable"),
+    ("pam_yubico", "yubico_enable"),
+    ("pam_mount", "mount_enable"),
+    ("pam_howdy", "howdy_enable"),
+)
+
+SERVICE_PAM_MODULES: tuple[tuple[str, str], ...] = (
+    ("pam_kwallet", "kwallet_enable"),
+    ("pam_u2f", "u2f_enable"),
+    ("pam_gnupg", "gnupg_enable"),
+    ("pam_howdy", "howdy_enable"),
+    ("pam_google_authenticator", "google_authenticator_enable"),
+    ("pam_duo", "duo_security_enable"),
+)
+
+
+def _apply_modules(
+    target: Any,
+    rules: list[dict[str, Any]],
+    mapping: tuple[tuple[str, str], ...],
+) -> None:
+    modules = [rule.get("module", "") for rule in rules]
+    for needle, attr in mapping:
+        if any(needle in module for module in modules):
+            setattr(target, attr, True)
 
 
 @pam.scanner()
@@ -22,48 +52,19 @@ def scan(context: SystemContext) -> Pam | None:
     reader = ConfigReader(context, parse_pam)
 
     if has_pam_dir:
-        filenames = context.list_directory(PAM_DIR)
-        for filename in filenames:
+        for filename in context.list_directory(PAM_DIR):
             service_path = f"{PAM_DIR}/{filename}"
             if not context.path_exists(service_path):
                 continue
-            service_config = reader.read_config(service_path)
-
-            if service_config.get("has_ssh_agent_auth"):
-                mod.ssh_agent_auth_enable = True
-            if service_config.get("has_u2f"):
-                mod.u2f_enable = True
-            if service_config.get("has_yubico"):
-                mod.yubico_enable = True
-            if service_config.get("has_mount"):
-                mod.mount_enable = True
-            if service_config.get("has_howdy"):
-                mod.howdy_enable = True
-
-            svc = PamService(
-                kwallet_enable=True if service_config.get("has_kwallet") else None,
-                u2f_enable=True if service_config.get("has_u2f") else None,
-                gnupg_enable=True if service_config.get("has_gnupg") else None,
-                howdy_enable=True if service_config.get("has_howdy") else None,
-                google_authenticator_enable=(
-                    True if service_config.get("has_google_authenticator") else None
-                ),
-                duo_security_enable=True if service_config.get("has_duo") else None,
-            )
+            rules = reader.read_config(service_path).get("rules", [])
+            _apply_modules(mod, rules, GLOBAL_PAM_MODULES)
+            svc = PamService()
+            _apply_modules(svc, rules, SERVICE_PAM_MODULES)
             if svc.configured_fields():
                 mod.services[filename] = svc
 
     if has_pam_conf:
-        conf_config = reader.read_config(PAM_CONF)
-        if conf_config.get("has_ssh_agent_auth"):
-            mod.ssh_agent_auth_enable = True
-        if conf_config.get("has_u2f"):
-            mod.u2f_enable = True
-        if conf_config.get("has_yubico"):
-            mod.yubico_enable = True
-        if conf_config.get("has_mount"):
-            mod.mount_enable = True
-        if conf_config.get("has_howdy"):
-            mod.howdy_enable = True
+        rules = reader.read_config(PAM_CONF).get("rules", [])
+        _apply_modules(mod, rules, GLOBAL_PAM_MODULES)
 
     return mod
