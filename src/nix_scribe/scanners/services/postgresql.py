@@ -181,55 +181,58 @@ def _enabled_pgdg_versions(context: SystemContext) -> list[str]:
     return versions
 
 
-def _discover_config_dir(
+def _iter_config_dir_candidates(
     context: SystemContext,
     enabled_instances: list[str],
     enabled_pgdg: list[str],
-) -> str | None:
+) -> list[str]:
+    candidates: list[str] = []
     # Prefer the cluster directory backing an enabled Debian/Ubuntu template instance.
     for instance in enabled_instances:
         body = instance.removeprefix("postgresql@").removesuffix(".service")
         if "-" in body:
             ver, cluster = body.split("-", 1)
-            candidate = posixpath.join(DEBIAN_ETC_DIR, ver, cluster)
-            if context.is_file(posixpath.join(candidate, "postgresql.conf")):
-                return candidate
+            candidates.append(posixpath.join(DEBIAN_ETC_DIR, ver, cluster))
 
     # Prefer the data directory backing an enabled Fedora/RHEL PGDG versioned unit.
-    for ver in enabled_pgdg:
-        candidate = posixpath.join(FEDORA_PGSQL_DIR, ver, "data")
-        if context.is_file(posixpath.join(candidate, "postgresql.conf")):
-            return candidate
+    candidates.extend(
+        posixpath.join(FEDORA_PGSQL_DIR, ver, "data") for ver in enabled_pgdg
+    )
 
-    versions = sorted(
+    for ver in sorted(
         context.list_directory(DEBIAN_ETC_DIR), key=_version_sort_key, reverse=True
-    )
-    for ver in versions:
+    ):
         ver_dir = posixpath.join(DEBIAN_ETC_DIR, ver)
-        clusters = sorted(
-            context.list_directory(ver_dir),
-            key=lambda c: (c != "main", c),
-        )
-        for cluster in clusters:
-            candidate = posixpath.join(ver_dir, cluster)
-            if context.is_file(posixpath.join(candidate, "postgresql.conf")):
-                return candidate
+        for cluster in sorted(
+            context.list_directory(ver_dir), key=lambda c: (c != "main", c)
+        ):
+            candidates.append(posixpath.join(ver_dir, cluster))
 
-    pgdg_versions = sorted(
+    for ver in sorted(
         context.list_directory(FEDORA_PGSQL_DIR), key=_version_sort_key, reverse=True
+    ):
+        if ver != "data":
+            candidates.append(posixpath.join(FEDORA_PGSQL_DIR, ver, "data"))
+
+    candidates.extend((FEDORA_DATA_DIR, ARCH_DATA_DIR))
+    return candidates
+
+
+def _discover_config_dir(
+    context: SystemContext,
+    enabled_instances: list[str],
+    enabled_pgdg: list[str],
+) -> str | None:
+    return next(
+        (
+            candidate
+            for candidate in _iter_config_dir_candidates(
+                context, enabled_instances, enabled_pgdg
+            )
+            if context.is_file(posixpath.join(candidate, "postgresql.conf"))
+        ),
+        None,
     )
-    for ver in pgdg_versions:
-        if ver == "data":
-            continue
-        candidate = posixpath.join(FEDORA_PGSQL_DIR, ver, "data")
-        if context.is_file(posixpath.join(candidate, "postgresql.conf")):
-            return candidate
-
-    for candidate in (FEDORA_DATA_DIR, ARCH_DATA_DIR):
-        if context.is_file(posixpath.join(candidate, "postgresql.conf")):
-            return candidate
-
-    return None
 
 
 def _resolve_relative(base_file: str, target: str) -> str:
@@ -254,6 +257,22 @@ def _resolve_auth_path(
     return posixpath.join(config_dir, default_name)
 
 
+def _expand_include_targets(
+    context: SystemContext, base_file: str, kind: str, target: str
+) -> list[str]:
+    if kind in ("include", "include_if_exists"):
+        return [_resolve_relative(base_file, target)]
+    if kind == "include_dir":
+        inc_dir = _resolve_relative(base_file, target)
+        # PostgreSQL ignores dotfiles inside include_dir.
+        return [
+            file_path
+            for file_path in context.list_files(inc_dir, suffix=".conf")
+            if not posixpath.basename(file_path).startswith(".")
+        ]
+    return []
+
+
 def _load_conf_file(
     context: SystemContext,
     reader: ConfigReader,
@@ -270,23 +289,14 @@ def _load_conf_file(
     try:
         for entry in reader.read_config(norm_path).get("entries", []):
             kind = entry["kind"]
-            key = entry["key"]
-            value = entry["value"]
             if kind == "setting":
-                settings[key] = value
-            elif kind in ("include", "include_if_exists"):
-                inc_path = _resolve_relative(norm_path, str(value))
-                settings.update(
-                    _load_conf_file(context, reader, inc_path, seen, depth + 1)
-                )
-            elif kind == "include_dir":
-                inc_dir = _resolve_relative(norm_path, str(value))
-                for file_path in context.list_files(inc_dir, suffix=".conf"):
-                    # PostgreSQL ignores dotfiles inside include_dir.
-                    if posixpath.basename(file_path).startswith("."):
-                        continue
+                settings[entry["key"]] = entry["value"]
+            else:
+                for inc_path in _expand_include_targets(
+                    context, norm_path, kind, str(entry["value"])
+                ):
                     settings.update(
-                        _load_conf_file(context, reader, file_path, seen, depth + 1)
+                        _load_conf_file(context, reader, inc_path, seen, depth + 1)
                     )
     finally:
         seen.discard(norm_path)
@@ -323,19 +333,10 @@ def _load_auth_lines(
                 lines.append(line)
                 continue
             kind, target = include
-            if kind in ("include", "include_if_exists"):
-                inc_path = _resolve_relative(norm_path, target)
+            for inc_path in _expand_include_targets(context, norm_path, kind, target):
                 lines.extend(
                     _load_auth_lines(context, reader, inc_path, seen, depth + 1)
                 )
-            elif kind == "include_dir":
-                inc_dir = _resolve_relative(norm_path, target)
-                for file_path in context.list_files(inc_dir, suffix=".conf"):
-                    if posixpath.basename(file_path).startswith("."):
-                        continue
-                    lines.extend(
-                        _load_auth_lines(context, reader, file_path, seen, depth + 1)
-                    )
     finally:
         seen.discard(norm_path)
     return lines
@@ -362,13 +363,13 @@ def _detect_major_version(
     for candidate_dir in (data_dir, config_dir):
         if not candidate_dir:
             continue
-        pg_version_path = posixpath.join(candidate_dir, "PG_VERSION")
-        if context.is_file(pg_version_path):
-            content = context.read_file(pg_version_path)
-            if content:
-                ver = content.strip().split(".", 1)[0]
-                if ver.isdigit():
-                    return ver
+        content = context.read_optional_file(
+            posixpath.join(candidate_dir, "PG_VERSION")
+        )
+        if content:
+            ver = content.strip().split(".", 1)[0]
+            if ver.isdigit():
+                return ver
     return None
 
 
@@ -382,48 +383,36 @@ def _pgdg_dirs(context: SystemContext, suffix: str) -> list[str]:
     return dirs
 
 
-def _discover_extension_dirs(
-    context: SystemContext, major_version: str | None
+def _discover_versioned_dirs(
+    context: SystemContext,
+    major_version: str | None,
+    *,
+    debian_base: str,
+    debian_sub: str,
+    pgdg_sub: str,
+    static_dirs: tuple[str, ...],
 ) -> list[str]:
     candidates: list[str] = []
     if major_version is not None:
-        candidates.extend(
-            [
-                posixpath.join(DEBIAN_SHARE_DIR, major_version, "extension"),
-                posixpath.join(
-                    "/usr", f"{PGDG_PREFIX}{major_version}", "share", "extension"
-                ),
-                ARCH_SHARE_EXT_DIR,
-                FEDORA_SHARE_EXT_DIR,
-            ]
+        candidates.append(posixpath.join(debian_base, major_version, debian_sub))
+        candidates.append(
+            posixpath.join("/usr", f"{PGDG_PREFIX}{major_version}", pgdg_sub)
         )
+        candidates.extend(static_dirs)
     else:
-        candidates.extend([ARCH_SHARE_EXT_DIR, FEDORA_SHARE_EXT_DIR])
-        for entry in context.list_directory(DEBIAN_SHARE_DIR):
+        candidates.extend(static_dirs)
+        for entry in context.list_directory(debian_base):
             if entry.isdigit():
-                candidates.append(posixpath.join(DEBIAN_SHARE_DIR, entry, "extension"))
-        candidates.extend(_pgdg_dirs(context, "share/extension"))
+                candidates.append(posixpath.join(debian_base, entry, debian_sub))
+        candidates.extend(_pgdg_dirs(context, pgdg_sub))
     return [d for d in dict.fromkeys(candidates) if context.is_dir(d)]
 
 
-def _discover_lib_dirs(context: SystemContext, major_version: str | None) -> list[str]:
-    candidates: list[str] = []
-    if major_version is not None:
-        candidates.extend(
-            [
-                posixpath.join(DEBIAN_LIB_DIR, major_version, "lib"),
-                posixpath.join("/usr", f"{PGDG_PREFIX}{major_version}", "lib"),
-                ARCH_LIB_DIR,
-                *FEDORA_LIB_DIRS,
-            ]
-        )
-    else:
-        candidates.extend([ARCH_LIB_DIR, *FEDORA_LIB_DIRS])
-        for entry in context.list_directory(DEBIAN_LIB_DIR):
-            if entry.isdigit():
-                candidates.append(posixpath.join(DEBIAN_LIB_DIR, entry, "lib"))
-        candidates.extend(_pgdg_dirs(context, "lib"))
-    return [d for d in dict.fromkeys(candidates) if context.is_dir(d)]
+def _extract_data_dir(raw_settings: dict[str, Any]) -> str | None:
+    raw_data_dir = raw_settings.get("data_directory")
+    if isinstance(raw_data_dir, str) and posixpath.isabs(raw_data_dir):
+        return posixpath.normpath(raw_data_dir)
+    return None
 
 
 def _detect_extensions(
@@ -436,7 +425,15 @@ def _detect_extensions(
     major_version = _detect_major_version(context, config_dir, data_dir)
     found: set[str] = set()
 
-    for ext_dir in _discover_extension_dirs(context, major_version):
+    ext_dirs = _discover_versioned_dirs(
+        context,
+        major_version,
+        debian_base=DEBIAN_SHARE_DIR,
+        debian_sub="extension",
+        pgdg_sub="share/extension",
+        static_dirs=(ARCH_SHARE_EXT_DIR, FEDORA_SHARE_EXT_DIR),
+    )
+    for ext_dir in ext_dirs:
         for filename in context.list_files(
             ext_dir, suffix=".control", full_paths=False
         ):
@@ -445,7 +442,15 @@ def _detect_extensions(
             if attr is not None:
                 found.add(attr)
 
-    for lib_dir in _discover_lib_dirs(context, major_version):
+    lib_dirs = _discover_versioned_dirs(
+        context,
+        major_version,
+        debian_base=DEBIAN_LIB_DIR,
+        debian_sub="lib",
+        pgdg_sub="lib",
+        static_dirs=(ARCH_LIB_DIR, *FEDORA_LIB_DIRS),
+    )
+    for lib_dir in lib_dirs:
         for filename in context.list_files(lib_dir, suffix=".so", full_paths=False):
             stem = filename.removesuffix(".so")
             attr = EXTENSION_LIB_MAP.get(stem)
@@ -485,23 +490,13 @@ def scan(context: SystemContext) -> Postgresql | None:
     raw_settings = _load_conf_file(context, reader, main_conf, set(), 0)
 
     # ALTER SYSTEM writes overrides into postgresql.auto.conf inside data_directory only.
-    raw_data_dir = raw_settings.get("data_directory")
-    data_dir = (
-        posixpath.normpath(raw_data_dir)
-        if isinstance(raw_data_dir, str) and posixpath.isabs(raw_data_dir)
-        else None
-    )
+    data_dir = _extract_data_dir(raw_settings)
     auto_dir = data_dir if data_dir is not None else config_dir
     auto_conf = posixpath.join(auto_dir, "postgresql.auto.conf")
     if context.is_file(auto_conf):
         raw_settings.update(_load_conf_file(context, reader, auto_conf, set(), 0))
         # Re-read data_directory if postgresql.auto.conf altered it.
-        raw_data_dir = raw_settings.get("data_directory")
-        data_dir = (
-            posixpath.normpath(raw_data_dir)
-            if isinstance(raw_data_dir, str) and posixpath.isabs(raw_data_dir)
-            else None
-        )
+        data_dir = _extract_data_dir(raw_settings)
 
     if "listen_addresses" in raw_settings:
         mod.enableTCPIP = _enables_tcpip(raw_settings["listen_addresses"])
