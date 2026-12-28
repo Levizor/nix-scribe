@@ -4,7 +4,7 @@ import gzip
 import re
 from typing import TYPE_CHECKING
 
-from nix_scribe.lib.packages.manager import PackageManager, register_package_manager
+from nix_scribe.lib.packages.manager import PackageManager
 from nix_scribe.lib.packages.models import DiscoveredPackage, InstallReason
 from nix_scribe.lib.parsers.apt import (
     AptHistoryRecord,
@@ -306,6 +306,3 @@ class AptManager(PackageManager):
                 DiscoveredPackage(name=pkg_name, repository=repo, reason=reason)
             )
         return discovered
-
-
-register_package_manager(AptManager)

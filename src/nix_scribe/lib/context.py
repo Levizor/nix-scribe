@@ -10,7 +10,7 @@ import sqlite3
 import stat as stat_module
 import subprocess
 from collections import deque
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Optional, TypeVar
@@ -18,6 +18,7 @@ from typing import Optional, TypeVar
 from nix_scribe.lib.packages import (
     DiscoveredPackage,
     PackageManager,
+    PackageResolver,
     PackageState,
     get_package_resolver,
     get_registered_package_managers,
@@ -48,9 +49,20 @@ class ElevationRequest(Exception):
 
 
 class SystemContext:
-    def __init__(self, root: Path, use_sudo: bool = False):
+    def __init__(
+        self,
+        root: Path,
+        use_sudo: bool = False,
+        *,
+        package_managers: Sequence[type[PackageManager]] | None = None,
+        package_resolver: PackageResolver | None = None,
+    ):
         self.root = root
         self.use_sudo = use_sudo
+        self._registered_package_managers = (
+            tuple(package_managers) if package_managers is not None else None
+        )
+        self._package_resolver = package_resolver
         self._os_info: dict[str, str] | None = None
         self._log_initial_context()
         self._systemctl: Systemctl | None = None
@@ -131,7 +143,12 @@ class SystemContext:
 
     def _detect_package_managers(self) -> list[PackageManager]:
         detected: list[PackageManager] = []
-        for pm_cls in get_registered_package_managers():
+        candidates = (
+            self._registered_package_managers
+            if self._registered_package_managers is not None
+            else get_registered_package_managers()
+        )
+        for pm_cls in candidates:
             pm = pm_cls()
             if pm.detect(self):
                 logger.info("Detected package manager: %s", pm.name)
@@ -162,7 +179,11 @@ class SystemContext:
                         deps,
                     )
                     discovered.extend(pm_pkgs)
-                resolver = get_package_resolver()
+                resolver = (
+                    self._package_resolver
+                    if self._package_resolver is not None
+                    else get_package_resolver()
+                )
                 resolved, unmapped = resolver.resolve_many(discovered)
                 self._packages = PackageState(
                     packages=resolved,

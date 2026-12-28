@@ -5,7 +5,7 @@ import re
 import tarfile
 from typing import TYPE_CHECKING
 
-from nix_scribe.lib.packages.manager import PackageManager, register_package_manager
+from nix_scribe.lib.packages.manager import PackageManager
 from nix_scribe.lib.packages.models import DiscoveredPackage, InstallReason
 from nix_scribe.lib.parsers.pacman import parse_pacman_desc, parse_pacman_sync_db_names
 from nix_scribe.lib.parsers.pacman_log import (
@@ -159,6 +159,3 @@ class PacmanManager(PackageManager):
             )
 
         return packages
-
-
-register_package_manager(PacmanManager)

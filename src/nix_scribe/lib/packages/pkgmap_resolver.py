@@ -11,8 +11,6 @@ from nix_scribe.lib.packages.resolver import PackageResolver
 
 logger = logging.getLogger(__name__)
 
-pkgmap.set_default_variant("core")
-
 
 class PkgmapPackageResolver(PackageResolver):
     """Package resolver powered by the pkgmap cross-distribution resolution library."""
@@ -24,15 +22,25 @@ class PkgmapPackageResolver(PackageResolver):
         fallback: bool = True,
     ) -> None:
         self.variant = variant
-        pkgmap.set_default_variant(variant)
         self.db_path = Path(db_path) if db_path is not None else None
         self.fallback = fallback
         self._known_repo_matchers: tuple[frozenset[str], frozenset[str]] | None = None
 
+    def _resolve_db_path(self) -> Path:
+        """Resolve the DB path per instance without mutating pkgmap's global default variant."""
+        if self.db_path is not None:
+            return self.db_path
+        return pkgmap.get_database_path(variant=self.variant)
+
     def _get_known_repo_matchers(self) -> tuple[frozenset[str], frozenset[str]]:
         if self._known_repo_matchers is None:
+            db_path = self._resolve_db_path()
+            # Skip repo listing when the cache is absent so mocked tests and cold caches
+            # do not trigger a redundant download before resolve()/resolve_batch().
+            if not db_path.exists():
+                return (frozenset(), frozenset())
             try:
-                repos = pkgmap.list_repositories(db_path=self.db_path)
+                repos = pkgmap.list_repositories(db_path=db_path)
                 names = frozenset(getattr(r, "name", str(r)) for r in repos)
                 # Core DB stores a single snapshot per distro (e.g. fedora_42, ubuntu_27_04),
                 # while managers emit base or versioned keys (fedora_45, ubuntu, debian).
@@ -82,12 +90,13 @@ class PkgmapPackageResolver(PackageResolver):
             package.repository,
         )
         use_repo = self._is_known_repo(package.repository)
+        db_path = self._resolve_db_path()
         if use_repo:
             match = pkgmap.resolve(
                 package=package.name,
                 from_repo=package.repository,
                 to_repo="nixpkgs",
-                db_path=self.db_path,
+                db_path=db_path,
                 fallback=self.fallback,
             )
             if match is not None:
@@ -100,7 +109,7 @@ class PkgmapPackageResolver(PackageResolver):
                 package=package.name,
                 from_repo=None,
                 to_repo="nixpkgs",
-                db_path=self.db_path,
+                db_path=db_path,
             )
             if match is not None:
                 return self._build_resolved(package, match, exact_match=False)
@@ -135,13 +144,14 @@ class PkgmapPackageResolver(PackageResolver):
         )
 
         match_map: dict[tuple[str, str], pkgmap.PackageResolution | None] = {}
+        db_path = self._resolve_db_path()
         for repo, repo_pkgs in by_repo.items():
             names = [p.name for p in repo_pkgs]
             results = pkgmap.resolve_batch(
                 packages=names,
                 from_repo=repo,
                 to_repo="nixpkgs",
-                db_path=self.db_path,
+                db_path=db_path,
                 fallback=self.fallback,
             )
             for pkg_name, res in results.items():
@@ -182,7 +192,7 @@ class PkgmapPackageResolver(PackageResolver):
                 packages=fallback_names,
                 from_repo=None,
                 to_repo="nixpkgs",
-                db_path=self.db_path,
+                db_path=db_path,
             )
             for pkg in pending_fallback:
                 fb_match = fallback_results.get(pkg.name)
