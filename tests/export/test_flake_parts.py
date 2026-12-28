@@ -308,7 +308,7 @@ def test_programmatic_custom_exporter_pipeline(tmp_path: Path):
     class DemoMod(NixModule, prefix="services.demo"):
         enable: bool = option()
 
-    scanner = Scanner("services.demo", description="Demo")
+    scanner = Scanner("services.demo")
 
     @scanner.scanner()
     def scan(context) -> DemoMod:

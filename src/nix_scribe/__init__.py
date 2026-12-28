@@ -20,13 +20,12 @@ from nix_scribe.lib.loader import (
 )
 from nix_scribe.lib.nix_module import NixModule, option
 from nix_scribe.lib.packages import (
-    DummyPackageResolver,
     PackageManager,
     PackageResolver,
     PkgmapPackageResolver,
 )
 from nix_scribe.lib.packages.managers import BUILTIN_PACKAGE_MANAGERS
-from nix_scribe.lib.registry import Scanner, ScannerPhase, ScannerRegistry
+from nix_scribe.lib.registry import Scanner, ScannerPhase
 from nix_scribe.lib.state import ScanState
 from nix_scribe.nixscribe import NixScribe
 
@@ -36,7 +35,6 @@ __all__ = [
     "Claim",
     "ClaimRegistry",
     "DefaultsMode",
-    "DummyPackageResolver",
     "ExportOptions",
     "InlineComment",
     "ModularizationLevel",
@@ -51,7 +49,6 @@ __all__ = [
     "Scanner",
     "ScannerLoader",
     "ScannerPhase",
-    "ScannerRegistry",
     "SystemConfiguration",
     "SystemContext",
     "discover_entry_point_scanners",

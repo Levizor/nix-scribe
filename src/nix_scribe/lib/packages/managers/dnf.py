@@ -8,7 +8,6 @@ from typing import TYPE_CHECKING
 
 from nix_scribe.lib.packages.manager import PackageManager
 from nix_scribe.lib.packages.models import DiscoveredPackage, InstallReason
-from nix_scribe.lib.parsers.kv import parse_kv
 
 if TYPE_CHECKING:
     from nix_scribe.lib.context import SystemContext
@@ -24,10 +23,6 @@ DNF_HISTORY_PATHS = [
     "/usr/lib/sysimage/libdnf5/transaction_history.sqlite",
 ]
 DNF5_NEVRAS_PATH = "/usr/lib/sysimage/libdnf5/nevras.toml"
-OS_RELEASE_PATHS = [
-    "/etc/os-release",
-    "/usr/lib/os-release",
-]
 
 PACKAGE_NAME_PATTERN = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9+._-]*$")
 _ANACONDA_REPO_RE = re.compile(r"^[0-9a-f]{32}$")
@@ -153,7 +148,6 @@ def _parse_dnf5_nevras(content: str) -> dict[str, str]:
 
 class DnfManager(PackageManager):
     name = "dnf"
-    distro = "fedora"
 
     def detect(self, context: SystemContext) -> bool:
         """Returns True if RPM SQLite database or DNF state directory exists."""
@@ -163,22 +157,14 @@ class DnfManager(PackageManager):
 
     def _detect_repository(self, context: SystemContext) -> str:
         """Detects distribution and version from os-release to determine repository."""
-        for path in OS_RELEASE_PATHS:
-            if context.path_exists(path):
-                try:
-                    content = context.read_file(path)
-                    if content is None:
-                        continue
-                    data = parse_kv(content)
-                    os_id = data.get("ID", "").lower()
-                    id_like = data.get("ID_LIKE", "").lower()
-                    version = str(data.get("VERSION_ID", "")).strip().strip('"')
-                    if os_id == "fedora" or "fedora" in id_like:
-                        if version.isdigit():
-                            return f"fedora_{version}"
-                        return "fedora"
-                except Exception:
-                    pass
+        data = context.os_info
+        os_id = data.get("ID", "").lower()
+        id_like = data.get("ID_LIKE", "").lower()
+        version = str(data.get("VERSION_ID", "")).strip().strip('"')
+        if os_id == "fedora" or "fedora" in id_like:
+            if version.isdigit():
+                return f"fedora_{version}"
+            return "fedora"
         return "fedora"
 
     def _query_rpmdb_packages(self, context: SystemContext, path: str) -> list[str]:

@@ -31,7 +31,6 @@ from nix_scribe.lib.loader import (
 from nix_scribe.lib.registry import (
     InvalidModuleError,
     ScannerFilter,
-    ScannerRegistry,
 )
 from nix_scribe.nixscribe import NixScribe
 
@@ -247,9 +246,7 @@ def main(
             print_modules_table(console, modules=valid_modules, filter_spec=filter_spec)
             raise typer.Exit(code=0)
 
-        active_modules = ScannerRegistry().filter(
-            modules=valid_modules, filter_spec=filter_spec
-        )
+        active_modules = filter_spec.filter(valid_modules)
         exporter = get_exporter(args.format)
         secrets_handler = get_secrets_handler(args.secrets)
 

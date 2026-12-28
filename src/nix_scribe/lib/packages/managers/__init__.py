@@ -1,4 +1,4 @@
-from nix_scribe.lib.packages.manager import PackageManager, register_package_manager
+from nix_scribe.lib.packages.manager import PackageManager
 from nix_scribe.lib.packages.managers.apt import AptManager
 from nix_scribe.lib.packages.managers.dnf import DnfManager
 from nix_scribe.lib.packages.managers.flatpak import FlatpakManager
@@ -11,9 +11,6 @@ BUILTIN_PACKAGE_MANAGERS: tuple[type[PackageManager], ...] = (
     PacmanManager,
     FlatpakManager,
 )
-
-for _pm_cls in BUILTIN_PACKAGE_MANAGERS:
-    register_package_manager(_pm_cls)
 
 __all__ = [
     "AptManager",

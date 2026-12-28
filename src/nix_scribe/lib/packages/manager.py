@@ -11,7 +11,6 @@ if TYPE_CHECKING:
 
 class PackageManager(ABC):
     name: str
-    distro: str
 
     @abstractmethod
     def detect(self, context: SystemContext) -> bool:
@@ -22,22 +21,3 @@ class PackageManager(ABC):
     def discover_packages(self, context: SystemContext) -> list[DiscoveredPackage]:
         """Parses native distro state files into a list of DiscoveredPackage instances."""
         pass
-
-
-_REGISTERED_PACKAGE_MANAGERS: list[type[PackageManager]] = []
-
-
-def register_package_manager(pm_cls: type[PackageManager]) -> None:
-    """Registers a PackageManager subclass for target detection."""
-    if pm_cls not in _REGISTERED_PACKAGE_MANAGERS:
-        _REGISTERED_PACKAGE_MANAGERS.append(pm_cls)
-
-
-def get_registered_package_managers() -> list[type[PackageManager]]:
-    """Returns a copy of all registered PackageManager subclasses."""
-    return list(_REGISTERED_PACKAGE_MANAGERS)
-
-
-def clear_package_managers() -> None:
-    """Clears all registered PackageManager subclasses (used in tests)."""
-    _REGISTERED_PACKAGE_MANAGERS.clear()

@@ -13,7 +13,6 @@ from nix_scribe.lib.parsers.apt import (
     parse_dpkg_status,
     parse_extended_states,
 )
-from nix_scribe.lib.parsers.kv import parse_kv
 
 if TYPE_CHECKING:
     from nix_scribe.lib.context import SystemContext
@@ -23,7 +22,6 @@ APT_EXTENDED_STATES_PATH = "/var/lib/apt/extended_states"
 APT_LISTS_DIR = "/var/lib/apt/lists"
 APT_LOG_DIR = "/var/log/apt"
 APT_HISTORY_LOG_PATH = "/var/log/apt/history.log"
-OS_RELEASE_PATHS = ["/etc/os-release", "/usr/lib/os-release"]
 
 _OFFICIAL_APT_HOSTS = (
     "archive.ubuntu.com",
@@ -101,19 +99,11 @@ class AptManager(PackageManager):
 
     def _detect_repository(self, context: SystemContext) -> str:
         """Determines whether the target Debian derivative is Ubuntu or standard Debian."""
-        for path in OS_RELEASE_PATHS:
-            if context.path_exists(path):
-                try:
-                    content = context.read_file(path)
-                    if content is None:
-                        continue
-                    data = parse_kv(content)
-                    os_id = data.get("ID", "").lower()
-                    id_like = data.get("ID_LIKE", "").lower()
-                    if os_id == "ubuntu" or "ubuntu" in id_like:
-                        return "ubuntu"
-                except Exception:
-                    pass
+        data = context.os_info
+        os_id = data.get("ID", "").lower()
+        id_like = data.get("ID_LIKE", "").lower()
+        if os_id == "ubuntu" or "ubuntu" in id_like:
+            return "ubuntu"
         return "debian"
 
     @staticmethod

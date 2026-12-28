@@ -20,8 +20,6 @@ from nix_scribe.lib.packages import (
     PackageManager,
     PackageResolver,
     PackageState,
-    get_package_resolver,
-    get_registered_package_managers,
 )
 from nix_scribe.lib.parsers.kv import parse_kv
 from nix_scribe.lib.systemctl import USER_UNIT_PATHS, Systemctl
@@ -66,7 +64,6 @@ class SystemContext:
         )
         self._package_resolver = package_resolver
         self._os_info: dict[str, str] | None = None
-        self._log_initial_context()
         self._systemctl: Systemctl | None = None
         self._user_systemctl: Systemctl | None = None
         self._packages: PackageState | None = None
@@ -90,7 +87,8 @@ class SystemContext:
             self._os_info = self.detect_os_info()
         return self._os_info
 
-    def _log_initial_context(self) -> None:
+    def log_target_info(self) -> None:
+        """Logs the target root path, detected OS, and host architecture."""
         logger.info("Target root: %s", self.root)
 
         os_info = self.os_info
@@ -132,11 +130,14 @@ class SystemContext:
 
     def _detect_package_managers(self) -> list[PackageManager]:
         detected: list[PackageManager] = []
-        candidates = (
-            self._registered_package_managers
-            if self._registered_package_managers is not None
-            else get_registered_package_managers()
-        )
+        if self._registered_package_managers is not None:
+            candidates: Sequence[type[PackageManager]] = (
+                self._registered_package_managers
+            )
+        else:
+            from nix_scribe.lib.packages.managers import BUILTIN_PACKAGE_MANAGERS
+
+            candidates = BUILTIN_PACKAGE_MANAGERS
         for pm_cls in candidates:
             pm = pm_cls()
             if pm.detect(self):
@@ -168,11 +169,14 @@ class SystemContext:
                         deps,
                     )
                     discovered.extend(pm_pkgs)
-                resolver = (
-                    self._package_resolver
-                    if self._package_resolver is not None
-                    else get_package_resolver()
-                )
+                if self._package_resolver is not None:
+                    resolver: PackageResolver = self._package_resolver
+                else:
+                    from nix_scribe.lib.packages.pkgmap_resolver import (
+                        PkgmapPackageResolver,
+                    )
+
+                    resolver = PkgmapPackageResolver()
                 resolved, unmapped = resolver.resolve_many(discovered)
                 self._packages = PackageState(
                     packages=resolved,

@@ -384,19 +384,19 @@ def test_nixscribe_defaults_mode_custom_contract_and_summary(tmp_path: Path) -> 
         workers: int = option(nix_default=4)
         settings: dict[str, Any] = option(nix_default={"mode": "auto"})
 
-    console_scanner = Scanner("console.console", description="Console settings")
+    console_scanner = Scanner("console.console")
 
     @console_scanner.scanner()
     def scan_console(context: SystemContext) -> ConsoleMod:
         return ConsoleMod(keyMap="us")
 
-    sudo_scanner = Scanner("security.sudo", description="Sudo settings")
+    sudo_scanner = Scanner("security.sudo")
 
     @sudo_scanner.scanner()
     def scan_sudo(context: SystemContext) -> SudoMod:
         return SudoMod(enable=True, wheelNeedsPassword=True)
 
-    custom_scanner = Scanner("services.custom_plugin", description="Custom plugin")
+    custom_scanner = Scanner("services.custom_plugin")
 
     @custom_scanner.scanner()
     def scan_custom(context: SystemContext) -> CustomPluginMod:

@@ -11,22 +11,25 @@ from nix_scribe.lib.packages.pkgmap_resolver import PkgmapPackageResolver
 
 
 def test_resolve_single_package(monkeypatch: pytest.MonkeyPatch) -> None:
-    def mock_resolve(
-        package: str,
+    def mock_resolve_batch(
+        packages: list[str],
         from_repo: str | None = None,
         to_repo: str | None = None,
         db_path: Path | str | None = None,
         fallback: bool = False,
-    ) -> PackageResolution | None:
+    ) -> dict[str, PackageResolution | None]:
         assert from_repo == "debian"
         assert to_repo == "nixpkgs"
-        if package == "batcat":
-            return PackageResolution(
+        return {
+            pkg: PackageResolution(
                 name="bat", version="0.24.0", repo="nix_unstable", repo_family="nix"
             )
-        return None
+            if pkg == "batcat"
+            else None
+            for pkg in packages
+        }
 
-    monkeypatch.setattr("pkgmap.resolve", mock_resolve)
+    monkeypatch.setattr("pkgmap.resolve_batch", mock_resolve_batch)
 
     resolver = PkgmapPackageResolver()
     pkg = DiscoveredPackage(
@@ -43,7 +46,7 @@ def test_resolve_single_package(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_resolve_package_not_found(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("pkgmap.resolve", lambda **kwargs: None)
+    monkeypatch.setattr("pkgmap.resolve_batch", lambda **kwargs: {})
 
     resolver = PkgmapPackageResolver()
     pkg = DiscoveredPackage(name="nonexistent-app", repository="debian")
@@ -147,19 +150,22 @@ def test_resolver_custom_and_default_db_path(
     custom_path = tmp_path / "custom.db"
     captured_paths: list[Path | None] = []
 
-    def mock_resolve(
-        package: str,
+    def mock_resolve_batch(
+        packages: list[str],
         from_repo: str | None = None,
         to_repo: str | None = None,
         db_path: Path | str | None = None,
         fallback: bool = False,
-    ) -> PackageResolution | None:
+    ) -> dict[str, PackageResolution | None]:
         captured_paths.append(Path(db_path) if db_path else None)
-        return PackageResolution(
-            name="pkg", version="1.0", repo="nix_unstable", repo_family="nix"
-        )
+        return {
+            pkg: PackageResolution(
+                name="pkg", version="1.0", repo="nix_unstable", repo_family="nix"
+            )
+            for pkg in packages
+        }
 
-    monkeypatch.setattr("pkgmap.resolve", mock_resolve)
+    monkeypatch.setattr("pkgmap.resolve_batch", mock_resolve_batch)
 
     resolver_custom = PkgmapPackageResolver(db_path=custom_path)
     assert resolver_custom.db_path == custom_path
@@ -205,7 +211,7 @@ def test_resolver_missing_db_does_not_call_ensure_database(
         "pkgmap.list_repositories",
         lambda *args, **kwargs: called.append("list_repositories") or [],
     )
-    monkeypatch.setattr("pkgmap.resolve", lambda **kwargs: None)
+    monkeypatch.setattr("pkgmap.resolve_batch", lambda **kwargs: {})
 
     resolver = PkgmapPackageResolver(db_path=missing_db)
     assert resolver.resolve(DiscoveredPackage(name="curl", repository="debian")) is None
@@ -213,23 +219,26 @@ def test_resolver_missing_db_does_not_call_ensure_database(
 
 
 def test_resolver_passes_fallback_flag(monkeypatch: pytest.MonkeyPatch) -> None:
-    captured_calls: list[tuple[str, str | None, str | None, bool]] = []
+    captured_calls: list[tuple[tuple[str, ...], str | None, str | None, bool]] = []
 
-    def mock_resolve(
-        package: str,
+    def mock_resolve_batch(
+        packages: list[str],
         from_repo: str | None = None,
         to_repo: str | None = None,
         db_path: Path | str | None = None,
         fallback: bool = False,
-    ) -> PackageResolution | None:
-        captured_calls.append((package, from_repo, to_repo, fallback))
-        if package == "curl":
-            return PackageResolution(
+    ) -> dict[str, PackageResolution | None]:
+        captured_calls.append((tuple(packages), from_repo, to_repo, fallback))
+        return {
+            pkg: PackageResolution(
                 name="curl", version="8.22.0", repo="nix_unstable", repo_family="nix"
             )
-        return None
+            if pkg == "curl"
+            else None
+            for pkg in packages
+        }
 
-    monkeypatch.setattr("pkgmap.resolve", mock_resolve)
+    monkeypatch.setattr("pkgmap.resolve_batch", mock_resolve_batch)
 
     resolver = PkgmapPackageResolver()
     pkg = DiscoveredPackage(
@@ -239,7 +248,7 @@ def test_resolver_passes_fallback_flag(monkeypatch: pytest.MonkeyPatch) -> None:
     resolved = resolver.resolve(pkg)
 
     assert resolved is not None
-    assert captured_calls == [("curl", "fedora_41", "nixpkgs", True)]
+    assert captured_calls == [(("curl",), "fedora_41", "nixpkgs", True)]
     assert resolved.name == "curl"
     assert resolved.original == pkg
     assert resolved.repository == "fedora_41"
@@ -301,28 +310,31 @@ def test_resolver_resolve_many_passes_fallback_flag(
 
 
 def test_resolver_custom_fallback_setting(monkeypatch: pytest.MonkeyPatch) -> None:
-    captured_calls: list[tuple[str, str | None, bool]] = []
+    captured_calls: list[tuple[tuple[str, ...], str | None, bool]] = []
 
-    def mock_resolve(
-        package: str,
+    def mock_resolve_batch(
+        packages: list[str],
         from_repo: str | None = None,
         to_repo: str | None = None,
         db_path: Path | str | None = None,
         fallback: bool = False,
-    ) -> PackageResolution | None:
-        captured_calls.append((package, from_repo, fallback))
-        return PackageResolution(
-            name="curl", version="8.22.0", repo="nix_unstable", repo_family="nix"
-        )
+    ) -> dict[str, PackageResolution | None]:
+        captured_calls.append((tuple(packages), from_repo, fallback))
+        return {
+            pkg: PackageResolution(
+                name="curl", version="8.22.0", repo="nix_unstable", repo_family="nix"
+            )
+            for pkg in packages
+        }
 
-    monkeypatch.setattr("pkgmap.resolve", mock_resolve)
+    monkeypatch.setattr("pkgmap.resolve_batch", mock_resolve_batch)
 
     resolver = PkgmapPackageResolver(fallback=False)
     pkg = DiscoveredPackage(name="curl", repository="fedora_41")
     resolved = resolver.resolve(pkg)
 
     assert resolved is not None
-    assert captured_calls == [("curl", "fedora_41", False)]
+    assert captured_calls == [(("curl",), "fedora_41", False)]
 
 
 def test_resolver_real_db_fedora_versioned_fallback() -> None:
@@ -376,7 +388,6 @@ def test_resolve_propagates_category(monkeypatch: pytest.MonkeyPatch) -> None:
     ) -> dict[str, PackageResolution | None]:
         return {pkg: mock_resolve(pkg, from_repo, to_repo) for pkg in packages}
 
-    monkeypatch.setattr("pkgmap.resolve", mock_resolve)
     monkeypatch.setattr("pkgmap.resolve_batch", mock_resolve_batch)
 
     resolver = PkgmapPackageResolver()

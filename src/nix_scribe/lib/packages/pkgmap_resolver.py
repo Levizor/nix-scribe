@@ -83,43 +83,9 @@ class PkgmapPackageResolver(PackageResolver):
         )
 
     def resolve(self, package: DiscoveredPackage) -> ResolvedPackage | None:
-        """Resolves a single DiscoveredPackage into a ResolvedPackage using pkgmap."""
-        logger.debug(
-            "Resolving package '%s' from repository '%s'",
-            package.name,
-            package.repository,
-        )
-        use_repo = self._is_known_repo(package.repository)
-        db_path = self._resolve_db_path()
-        if use_repo:
-            match = pkgmap.resolve(
-                package=package.name,
-                from_repo=package.repository,
-                to_repo="nixpkgs",
-                db_path=db_path,
-                fallback=self.fallback,
-            )
-            if match is not None:
-                return self._build_resolved(package, match, exact_match=True)
-
-        # Third-party repos unknown to pkgmap and unmapped explicit installs fall back
-        # to exact Repology project-name lookup (from_repo=None).
-        if self.fallback and (not use_repo or package.is_explicit):
-            match = pkgmap.resolve(
-                package=package.name,
-                from_repo=None,
-                to_repo="nixpkgs",
-                db_path=db_path,
-            )
-            if match is not None:
-                return self._build_resolved(package, match, exact_match=False)
-
-        logger.debug(
-            "Package '%s:%s' could not be resolved in nixpkgs",
-            package.repository,
-            package.name,
-        )
-        return None
+        """Resolves a single DiscoveredPackage by delegating to resolve_many."""
+        resolved, _ = self.resolve_many([package])
+        return resolved[0] if resolved else None
 
     def resolve_many(
         self, packages: list[DiscoveredPackage]
