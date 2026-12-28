@@ -44,7 +44,7 @@ def test_bash_scanner_with_files(tmp_path: Path) -> None:
 
     assert isinstance(mod, Bash)
     assert mod.enable is True
-    assert mod.completion_enable is None
+    assert mod.completion_enable is True
     assert mod.vteIntegration is None
     assert mod.blesh_enable is None
     assert mod.undistractMe_enable is None
@@ -53,7 +53,7 @@ def test_bash_scanner_with_files(tmp_path: Path) -> None:
     assert mod.logout is None
     assert mod.promptInit is None
     assert mod.shellAliases == {"ll": "ls -la", "c": "#fff", "gs": "status"}
-    assert mod.resolve_claims() == {"bash"}
+    assert mod.resolve_claims() == {"bash", "bash-completion"}
 
     cfg = mod.to_config()
     assert cfg.get(("programs", "bash", "enable")).value is True
@@ -64,7 +64,7 @@ def test_bash_scanner_with_files(tmp_path: Path) -> None:
     assert cfg.get(("programs", "bash", "interactiveShellInit")) is None
     assert cfg.get(("programs", "bash", "logout")) is None
     assert cfg.get(("programs", "bash", "promptInit")) is None
-    assert cfg.get(("programs", "bash", "completion", "enable")) is None
+    assert cfg.get(("programs", "bash", "completion", "enable")).value is True
 
 
 def test_bash_scanner_without_aliases(tmp_path: Path) -> None:
@@ -104,16 +104,15 @@ def test_bash_scanner_integrations_sourced(tmp_path: Path) -> None:
     assert mod.vteIntegration is True
     assert mod.blesh_enable is True
     assert mod.undistractMe_enable is True
-    # Completion defaults to true in NixOS so sourcing it should not emit an override.
-    assert mod.completion_enable is None
+    assert mod.completion_enable is True
     assert mod.shellAliases == {"la": "ls -A"}
-    assert mod.resolve_claims() == {"bash", "blesh", "undistract-me"}
+    assert mod.resolve_claims() == {"bash", "bash-completion", "blesh", "undistract-me"}
 
     cfg = mod.to_config()
     assert cfg.get(("programs", "bash", "vteIntegration")).value is True
     assert cfg.get(("programs", "bash", "blesh", "enable")).value is True
     assert cfg.get(("programs", "bash", "undistractMe", "enable")).value is True
-    assert cfg.get(("programs", "bash", "completion", "enable")) is None
+    assert cfg.get(("programs", "bash", "completion", "enable")).value is True
 
 
 def test_bash_scanner_ignores_unsourced_and_commented_integrations(
@@ -138,8 +137,8 @@ def test_bash_scanner_ignores_unsourced_and_commented_integrations(
     assert mod.vteIntegration is None
     assert mod.blesh_enable is None
     assert mod.undistractMe_enable is None
-    assert mod.completion_enable is None
-    assert mod.resolve_claims() == {"bash"}
+    assert mod.completion_enable is True
+    assert mod.resolve_claims() == {"bash", "bash-completion"}
 
 
 def test_bash_scanner_completion_explicitly_disabled(tmp_path: Path) -> None:
@@ -150,6 +149,7 @@ def test_bash_scanner_completion_explicitly_disabled(tmp_path: Path) -> None:
 
     assert mod is not None
     assert mod.completion_enable is False
+    assert mod.resolve_claims() == {"bash"}
     cfg = mod.to_config()
     assert cfg.get(("programs", "bash", "completion", "enable")).value is False
 
@@ -164,7 +164,8 @@ def test_bash_scanner_completion_reenabled_in_dropin(tmp_path: Path) -> None:
     mod = bash.scan(SystemContext(tmp_path))
 
     assert mod is not None
-    assert mod.completion_enable is None
+    assert mod.completion_enable is True
+    assert mod.resolve_claims() == {"bash", "bash-completion"}
 
 
 @pytest.mark.nix_eval
