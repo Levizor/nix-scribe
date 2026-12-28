@@ -29,8 +29,6 @@ TMPFILES_DIRS = [
     "/lib/tmpfiles.d",
 ]
 
-DEFAULT_TMPFS_SIZE = "50%"
-DEFAULT_HUGE_PAGE_MODE = "never"
 VALID_HUGE_PAGE_MODES = frozenset({"never", "always", "within_size", "advise"})
 USETMPFS_COMMENT = """Large Nix builds can fail if the mounted tmpfs is not large enough.
 In such a case either increase the tmpfsSize or disable this option."""
@@ -124,14 +122,14 @@ def scan(context: SystemContext) -> Tmp | None:
         if raw_options:
             opts = parse_mount_options(raw_options)
             size = opts.get("size")
-            if size and size != DEFAULT_TMPFS_SIZE:
+            if size:
                 mod.tmpfsSize = size
 
             huge = opts.get("huge")
             if huge:
                 if huge not in VALID_HUGE_PAGE_MODES:
                     logger.warning("Ignoring invalid tmpfs huge page mode: %r", huge)
-                elif huge != DEFAULT_HUGE_PAGE_MODE:
+                else:
                     mod.tmpfsHugeMemoryPages = huge
 
     if clean_on_boot:

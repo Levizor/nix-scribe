@@ -6,6 +6,7 @@ from typing import Any
 import pytest
 from nix_scribe_tools.eval import NixEvalResult
 
+from nix_scribe.export.defaults import DefaultsMode, filter_defaults
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.emitter import emit_config
 from nix_scribe.scanners.virtualisation.docker import docker
@@ -188,9 +189,16 @@ def test_docker_scanner_omits_default_log_driver_and_default_hosts(
     mod = docker.scan(SystemContext(tmp_path))
 
     assert mod is not None
-    assert mod.logDriver is None
-    assert mod.listenOptions == []
+    assert mod.logDriver == "journald"
+    assert mod.listenOptions == ["/run/docker.sock"]
     assert mod.daemon_settings == {}
+
+    filtered, _ = filter_defaults(
+        emit_config(mod, source="virtualisation.docker", prefix=mod.prefix),
+        mode=DefaultsMode.KEEP_ENABLE,
+    )
+    assert filtered.get(("virtualisation", "docker", "logDriver")) is None
+    assert filtered.get(("virtualisation", "docker", "listenOptions")) is None
 
 
 def test_docker_scanner_preserves_non_enum_drivers_in_daemon_settings(

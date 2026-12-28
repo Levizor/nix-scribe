@@ -27,9 +27,6 @@ ENV_CONFIG_PATHS = [
     "/etc/sysconfig/tailscaled",
 ]
 
-DEFAULT_PORT = 41641
-DEFAULT_INTERFACE_NAME = "tailscale0"
-
 TUN_FLAGS = ("--tun", "-tun")
 PORT_FLAGS = ("--port", "-port")
 NO_LOGS_FLAGS = ("--no-logs-no-support", "-no-logs-no-support")
@@ -151,10 +148,10 @@ def scan(context: SystemContext) -> Tailscale | None:
     if flag_port is not None:
         port = flag_port
 
-    if port is not None and port != DEFAULT_PORT:
+    if port is not None:
         mod.port = port
 
-    if interface_name and interface_name != DEFAULT_INTERFACE_NAME:
+    if interface_name:
         mod.interfaceName = interface_name
 
     raw_cert_uid = env_data.get("TS_PERMIT_CERT_UID")

@@ -38,7 +38,6 @@ ALTERNATIVES_PATHS = [
 ]
 
 DEFAULT_THEME = "bgrt"
-DEFAULT_SHOW_DELAY = 0
 DEFAULT_DEVICE_TIMEOUT = "8"
 
 
@@ -102,7 +101,7 @@ def scan(context: SystemContext) -> Plymouth | None:
         delay = parse_number(daemon["ShowDelay"], minimum=0)
         if delay is None:
             logger.warning("Ignoring invalid ShowDelay value: %r", daemon["ShowDelay"])
-        elif delay != DEFAULT_SHOW_DELAY:
+        else:
             mod.showDelay = delay
 
     extra_lines: list[str] = []

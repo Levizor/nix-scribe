@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 from nix_scribe_tools.eval import NixEvalResult
 
+from nix_scribe.export.defaults import DefaultsMode, filter_defaults
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.emitter import emit_config
 from nix_scribe.scanners.services.tailscale import tailscale
@@ -93,14 +94,15 @@ def test_tailscale_scanner_default_arch_config_omits_defaults(tmp_path: Path) ->
     mod = tailscale.scan(SystemContext(tmp_path))
     assert mod is not None
     assert mod.enable is True
-    assert mod.port is None
+    assert mod.port == 41641
     assert mod.interfaceName is None
     assert mod.extraDaemonFlags == []
 
     cfg = emit_config(mod, source="services.tailscale", prefix=mod.prefix)
-    assert cfg.get(("services", "tailscale", "enable")).value is True
-    assert cfg.get(("services", "tailscale", "port")) is None
-    assert cfg.get(("services", "tailscale", "interfaceName")) is None
+    filtered, _ = filter_defaults(cfg, mode=DefaultsMode.KEEP_ENABLE)
+    assert filtered.get(("services", "tailscale", "enable")).value is True
+    assert filtered.get(("services", "tailscale", "port")) is None
+    assert filtered.get(("services", "tailscale", "interfaceName")) is None
 
 
 def test_tailscale_scanner_custom_debian_config(tmp_path: Path) -> None:
@@ -170,9 +172,14 @@ def test_tailscale_scanner_flags_override_port_and_default_tun(tmp_path: Path) -
     mod = tailscale.scan(SystemContext(tmp_path))
     assert mod is not None
     assert mod.port == 45000
-    assert mod.interfaceName is None
+    assert mod.interfaceName == "tailscale0"
     assert mod.disableUpstreamLogging is None
     assert mod.extraDaemonFlags == []
+    filtered, _ = filter_defaults(
+        emit_config(mod, source="services.tailscale", prefix=mod.prefix),
+        mode=DefaultsMode.KEEP_ENABLE,
+    )
+    assert filtered.get(("services", "tailscale", "interfaceName")) is None
 
 
 def test_tailscale_scanner_edge_cases(tmp_path: Path) -> None:

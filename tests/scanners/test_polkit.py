@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 from nix_scribe_tools.eval import NixEvalResult
 
+from nix_scribe.export.defaults import DefaultsMode, filter_defaults
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.emitter import emit_config
 from nix_scribe.modules.nixos.security.polkit import Polkit
@@ -172,8 +173,13 @@ def test_polkit_scanner_default_wheel_admin_omitted(tmp_path: Path) -> None:
     mod = polkit.scan(SystemContext(tmp_path))
 
     assert mod is not None
-    assert mod.adminIdentities == []
+    assert mod.adminIdentities == ["unix-group:wheel"]
     assert mod.extraConfig is None
+    filtered, _ = filter_defaults(
+        emit_config(mod, source="security.polkit", prefix=mod.prefix),
+        mode=DefaultsMode.KEEP_ENABLE,
+    )
+    assert filtered.get(("security", "polkit", "adminIdentities")) is None
 
 
 def test_polkit_scanner_settings_and_dropin_extra_args(tmp_path: Path) -> None:
@@ -228,7 +234,15 @@ def test_polkit_scanner_default_expiration_omitted(tmp_path: Path) -> None:
     mod = polkit.scan(SystemContext(tmp_path))
 
     assert mod is not None
-    assert mod.settings == {}
+    assert mod.settings == {"Polkitd": {"ExpirationSeconds": 300}}
+    filtered, _ = filter_defaults(
+        emit_config(mod, source="security.polkit", prefix=mod.prefix),
+        mode=DefaultsMode.KEEP_ENABLE,
+    )
+    assert (
+        filtered.get(("security", "polkit", "settings", "Polkitd", "ExpirationSeconds"))
+        is None
+    )
 
 
 def test_polkit_scanner_default_extra_args_omitted(tmp_path: Path) -> None:
@@ -243,7 +257,12 @@ def test_polkit_scanner_default_extra_args_omitted(tmp_path: Path) -> None:
     mod = polkit.scan(SystemContext(tmp_path))
 
     assert mod is not None
-    assert mod.extraArgs == []
+    assert mod.extraArgs == ["--no-debug", "--log-level=notice"]
+    filtered, _ = filter_defaults(
+        emit_config(mod, source="security.polkit", prefix=mod.prefix),
+        mode=DefaultsMode.KEEP_ENABLE,
+    )
+    assert filtered.get(("security", "polkit", "extraArgs")) is None
 
 
 def test_polkit_scanner_multiline_execstart_and_dropin_reset(tmp_path: Path) -> None:

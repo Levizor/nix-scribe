@@ -33,9 +33,6 @@ SYSTEMD_OVERRIDE_DIRS = [
 ]
 PKEXEC_PATHS = ["/usr/bin/pkexec", "/bin/pkexec", "/usr/sbin/pkexec"]
 
-DEFAULT_ADMIN_IDENTITIES = ["unix-group:wheel"]
-DEFAULT_EXTRA_ARGS = ["--no-debug", "--log-level=notice"]
-DEFAULT_EXPIRATION_SECONDS = 300
 # Fedora's legacy pkla-compat shim invokes /usr/bin/pkla-* binaries absent on NixOS.
 IGNORED_RULE_FILES = frozenset({"49-polkit-pkla-compat.rules"})
 
@@ -58,8 +55,6 @@ def _scan_settings(context: SystemContext) -> dict[str, Any]:
                 logger.warning(
                     "Ignoring invalid Polkitd.ExpirationSeconds value: %r", exp
                 )
-                del section_values["ExpirationSeconds"]
-            elif exp == DEFAULT_EXPIRATION_SECONDS:
                 del section_values["ExpirationSeconds"]
         if section_values:
             settings[section] = section_values
@@ -86,10 +81,7 @@ def _scan_extra_args(context: SystemContext) -> list[str]:
     if len(parts) <= 1:
         return []
 
-    args = parts[1:]
-    if args == DEFAULT_EXTRA_ARGS:
-        return []
-    return args
+    return parts[1:]
 
 
 @polkit.scanner()
@@ -132,7 +124,7 @@ def scan(context: SystemContext) -> Polkit | None:
         mod.enablePkexecWrapper = True
 
     # Polkit evaluates addAdminRule callbacks in lexicographic order and applies the first match.
-    if admin_rules and admin_rules[0] != DEFAULT_ADMIN_IDENTITIES:
+    if admin_rules:
         mod.adminIdentities = admin_rules[0]
 
     if extra_rules:

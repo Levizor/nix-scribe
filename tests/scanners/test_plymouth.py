@@ -5,6 +5,7 @@ import pytest
 from nix_scribe_tools.eval import NixEvalResult
 
 from nix_scribe.export import AnnotatedExpr, NixRenderer
+from nix_scribe.export.defaults import DefaultsMode, filter_defaults
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.emitter import emit_config
 from nix_scribe.scanners.boot.plymouth import plymouth
@@ -217,7 +218,13 @@ def test_plymouth_scanner_default_show_delay_omitted(
 
     assert mod is not None
     assert mod.enable is True
-    assert mod.showDelay is None
+    assert mod.showDelay == 0
+
+    filtered, _ = filter_defaults(
+        emit_config(mod, source="boot.plymouth", prefix=mod.prefix),
+        mode=DefaultsMode.KEEP_ENABLE,
+    )
+    assert filtered.get(("boot", "plymouth", "showDelay")) is None
 
 
 @pytest.mark.parametrize("raw_delay", ["-1", "abc", "nan", "inf", ""])
