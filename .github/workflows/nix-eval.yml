@@ -1,0 +1,84 @@
+name: NixOS Eval Tests
+
+on:
+  schedule:
+    - cron: "30 4 * * *"
+  pull_request:
+    paths:
+      - "src/nix_scribe/modules/nixos/**"
+      - "src/nix_scribe/scanners/**"
+      - "src/nix_scribe/export/**"
+      - "src/nix_scribe/lib/**"
+      - "src/nix_scribe/nixscribe.py"
+      - "tools/src/nix_scribe_tools/eval/**"
+      - "tests/scanners/**"
+      - "tests/export/**"
+      - "tests/test_nix_eval.py"
+      - "tests/conftest.py"
+      - "pyproject.toml"
+      - "uv.lock"
+      - "flake.nix"
+      - "flake.lock"
+      - "nix/**"
+      - ".github/workflows/nix-eval.yml"
+      - ".github/scripts/select_nix_eval_tests.py"
+  workflow_dispatch:
+
+jobs:
+  select:
+    name: Select Affected nix_eval Tests
+    runs-on: ubuntu-latest
+    outputs:
+      mode: ${{ steps.pick.outputs.mode }}
+      files: ${{ steps.pick.outputs.files }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Select tests
+        id: pick
+        run: |
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "mode=all" >> "$GITHUB_OUTPUT"
+            echo "files=" >> "$GITHUB_OUTPUT"
+          else
+            git diff --name-only --diff-filter=ACMR "origin/${{ github.base_ref }}...HEAD" \
+              | python3 .github/scripts/select_nix_eval_tests.py >> "$GITHUB_OUTPUT"
+          fi
+
+  nix-eval:
+    name: Evaluate Generated NixOS Configs
+    needs: select
+    if: needs.select.outputs.mode != 'none'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Nix
+        uses: DeterminateSystems/nix-installer-action@main
+
+      - name: Setup Magic Nix Cache
+        uses: DeterminateSystems/magic-nix-cache-action@main
+
+      - name: Resolve pinned nixpkgs path
+        run: |
+          NIXPKGS_PATH=$(nix eval --raw --impure --expr '(builtins.getFlake (toString ./.)).inputs.nixpkgs.outPath')
+          echo "NIX_SCRIBE_NIXPKGS_PATH=$NIXPKGS_PATH" >> "$GITHUB_ENV"
+
+      - name: Install uv & Python environment
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: "pyproject.toml"
+
+      - name: Run nix_eval tests
+        run: |
+          if [ "${{ needs.select.outputs.mode }}" = "all" ]; then
+            uv run pytest -m nix_eval -v
+          else
+            uv run pytest -m nix_eval -v ${{ needs.select.outputs.files }}
+          fi
