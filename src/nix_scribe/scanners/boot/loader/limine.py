@@ -8,6 +8,7 @@ Shared ``timeout`` is intentionally omitted (belongs to ``boot.loader.timeout``)
 """
 
 import posixpath
+import re
 from pathlib import Path
 from typing import Any
 
@@ -30,38 +31,35 @@ from nix_scribe.modules.nixos.boot.loader.limine import (
 
 limine = Scanner("boot.loader.limine")
 
+PARTITION_ROOT_PREFIXES = ("/boot/efi/", "/efi/", "/boot/")
 EFI_ROOT_PATHS = (
     "/boot/efi/EFI",
     "/boot/EFI",
     "/efi/EFI",
 )
-# Ordered from most standard ESP/boot locations to legacy root paths.
-CONFIG_SEARCH_PATHS = (
-    "/boot/limine.conf",
-    "/boot/limine/limine.conf",
-    "/boot/EFI/limine/limine.conf",
-    "/boot/efi/EFI/limine/limine.conf",
-    "/boot/EFI/BOOT/limine.conf",
-    "/boot/efi/EFI/BOOT/limine.conf",
-    "/efi/limine.conf",
-    "/efi/limine/limine.conf",
-    "/efi/EFI/limine/limine.conf",
-    "/efi/EFI/BOOT/limine.conf",
-    "/limine/limine.conf",
-    "/limine.conf",
-    "/boot/limine.cfg",
-    "/boot/limine/limine.cfg",
-    "/boot/EFI/limine/limine.cfg",
-    "/boot/efi/EFI/limine/limine.cfg",
-    "/boot/EFI/BOOT/limine.cfg",
-    "/boot/efi/EFI/BOOT/limine.cfg",
-    "/efi/limine.cfg",
-    "/efi/limine/limine.cfg",
-    "/efi/EFI/limine/limine.cfg",
-    "/efi/EFI/BOOT/limine.cfg",
-    "/limine/limine.cfg",
-    "/limine.cfg",
-)
+# Ordered to match Limine CONFIG.md search precedence after EFI app/BOOT dirs.
+CONFIG_SEARCH_PATHS_BY_NAME: dict[str, tuple[str, ...]] = {
+    "limine.conf": (
+        "/boot/limine/limine.conf",
+        "/boot/limine.conf",
+        "/boot/efi/limine/limine.conf",
+        "/boot/efi/limine.conf",
+        "/efi/limine/limine.conf",
+        "/efi/limine.conf",
+        "/limine/limine.conf",
+        "/limine.conf",
+    ),
+    "limine.cfg": (
+        "/boot/limine/limine.cfg",
+        "/boot/limine.cfg",
+        "/boot/efi/limine/limine.cfg",
+        "/boot/efi/limine.cfg",
+        "/efi/limine/limine.cfg",
+        "/efi/limine.cfg",
+        "/limine/limine.cfg",
+        "/limine.cfg",
+    ),
+}
 BIOS_STAGE2_PATHS = (
     "/boot/limine/limine-bios.sys",
     "/boot/limine-bios.sys",
@@ -72,6 +70,8 @@ BIOS_STAGE2_PATHS = (
 )
 CONFIG_FILENAMES = ("limine.conf", "limine.cfg")
 VALID_WALLPAPER_STYLES = frozenset({"centered", "stretched", "tiled"})
+_HEX_RGB_RE = re.compile(r"^[0-9a-fA-F]{6}$")
+_HEX_ARGB_RE = re.compile(r"^[0-9a-fA-F]{8}$")
 # Only path-free Limine global options are forwarded to extraConfig; timeout and
 # default_entry are owned by boot.loader.timeout and limine.nix respectively.
 EXTRA_CONFIG_KEYS = (
@@ -83,25 +83,38 @@ EXTRA_CONFIG_KEYS = (
 )
 
 
-def _find_config_path(context: SystemContext) -> str | None:
-    for path in CONFIG_SEARCH_PATHS:
-        if context.is_file(path):
-            return path
-
-    # Vendor subdirectories vary across installs (e.g. EFI/arch-limine, EFI/BOOT).
+def _find_efi_config(context: SystemContext, target_name: str) -> str | None:
+    # Match Limine CONFIG.md: vendor/app dirs take precedence over fallback EFI/BOOT.
+    fallback_match: str | None = None
     for efi_root in EFI_ROOT_PATHS:
         if not context.is_dir(efi_root):
             continue
-        for vendor_dir in context.list_directory(efi_root, full_paths=True):
+        for vendor_dir in sorted(context.list_directory(efi_root, full_paths=True)):
             if not context.is_dir(vendor_dir):
                 continue
-            entries = context.list_directory(vendor_dir)
-            for target_name in CONFIG_FILENAMES:
-                for entry in entries:
-                    if entry.lower() == target_name:
-                        candidate = f"{vendor_dir}/{entry}"
-                        if context.is_file(candidate):
-                            return candidate
+            is_boot_dir = posixpath.basename(vendor_dir).lower() == "boot"
+            for entry in context.list_directory(vendor_dir):
+                if entry.lower() != target_name:
+                    continue
+                candidate = f"{vendor_dir}/{entry}"
+                if not context.is_file(candidate):
+                    continue
+                if is_boot_dir:
+                    if fallback_match is None:
+                        fallback_match = candidate
+                else:
+                    return candidate
+    return fallback_match
+
+
+def _find_config_path(context: SystemContext) -> str | None:
+    for target_name in CONFIG_FILENAMES:
+        efi_conf = _find_efi_config(context, target_name)
+        if efi_conf is not None:
+            return efi_conf
+        for path in CONFIG_SEARCH_PATHS_BY_NAME[target_name]:
+            if context.is_file(path):
+                return path
     return None
 
 
@@ -126,18 +139,26 @@ def _has_limine_efi_binary(context: SystemContext) -> bool:
 
 
 def _partition_root_for_config(conf_path: str) -> str:
-    for prefix in ("/boot/efi/", "/efi/", "/boot/"):
+    for prefix in PARTITION_ROOT_PREFIXES:
         if conf_path.startswith(prefix):
             return prefix.rstrip("/")
     return "/"
 
 
-def _first(globals_map: dict[str, list[str]], *keys: str) -> str | None:
+def _last_value(globals_map: dict[str, list[str]], *keys: str) -> str | None:
     for key in keys:
         values = globals_map.get(key)
         if values:
             return values[-1]
     return None
+
+
+def _is_hex_color(value: str | None, *, allow_alpha: bool = False) -> bool:
+    if not value:
+        return False
+    if _HEX_RGB_RE.match(value):
+        return True
+    return allow_alpha and bool(_HEX_ARGB_RE.match(value))
 
 
 def _all_values(globals_map: dict[str, list[str]], *keys: str) -> list[str]:
@@ -167,22 +188,32 @@ def _load_wallpapers(
             posixpath.join(partition_root, rel_path.lstrip("/"))
         )
         if not context.is_file(full_path):
-            continue
+            # On single-partition BIOS installs /boot lives on /, so boot():/boot/... resolves directly.
+            if partition_root == "/":
+                continue
+            fallback = posixpath.normpath(rel_path)
+            if not context.is_file(fallback):
+                continue
+            full_path = fallback
         content = context.read_file_bytes(full_path)
         if content is None:
             continue
 
         base_name = Path(rel_path).name
-        target = f"boot-loader-limine-{base_name}"
-        if target in seen_targets:
+        asset = Asset(f"boot-loader-limine-{base_name}", content)
+        # Deduplicate on the sanitized target_filename so e.g. "my wall.png" and "my-wall.png" do not collide.
+        if asset.target_filename in seen_targets:
             stem = Path(base_name).stem
             suffix = Path(base_name).suffix
             idx = 2
-            while f"boot-loader-limine-{stem}-{idx}{suffix}" in seen_targets:
+            while True:
+                candidate = Asset(f"boot-loader-limine-{stem}-{idx}{suffix}", content)
+                if candidate.target_filename not in seen_targets:
+                    asset = candidate
+                    break
                 idx += 1
-            target = f"boot-loader-limine-{stem}-{idx}{suffix}"
-        seen_targets.add(target)
-        assets.append(Asset(target, content))
+        seen_targets.add(asset.target_filename)
+        assets.append(asset)
 
     return assets
 
@@ -203,13 +234,15 @@ def _apply_style(
         style.wallpapers = wallpapers
         has_style = True
 
-    wallpaper_style = _first(globals_map, "wallpaper_style", "term_wallpaper_style")
+    wallpaper_style = _last_value(
+        globals_map, "wallpaper_style", "term_wallpaper_style"
+    )
     if wallpaper_style and wallpaper_style.lower() in VALID_WALLPAPER_STYLES:
         style.wallpaperStyle = wallpaper_style.lower()
         has_style = True
 
-    backdrop = _first(globals_map, "backdrop", "term_backdrop")
-    if backdrop:
+    backdrop = _last_value(globals_map, "backdrop", "term_backdrop")
+    if _is_hex_color(backdrop):
         style.backdrop = backdrop
         has_style = True
 
@@ -218,6 +251,14 @@ def _apply_style(
     for target, keys in (
         ("resolution", ("interface_resolution",)),
         ("branding", ("interface_branding",)),
+    ):
+        val = _last_value(globals_map, *keys)
+        if val:
+            setattr(iface, target, val)
+            has_iface = True
+
+    # NixOS writes these colors verbatim into modern limine.conf; skip legacy ANSI indices.
+    for target, keys in (
         ("brandingColor", ("interface_branding_colour", "interface_branding_color")),
         ("helpColor", ("interface_help_colour", "interface_help_color")),
         (
@@ -225,12 +266,12 @@ def _apply_style(
             ("interface_help_colour_bright", "interface_help_color_bright"),
         ),
     ):
-        val = _first(globals_map, *keys)
-        if val:
+        val = _last_value(globals_map, *keys)
+        if _is_hex_color(val):
             setattr(iface, target, val)
             has_iface = True
 
-    help_hidden = parse_bool(_first(globals_map, "interface_help_hidden"))
+    help_hidden = parse_bool(_last_value(globals_map, "interface_help_hidden"))
     if help_hidden is not None:
         iface.helpHidden = help_hidden
         has_iface = True
@@ -242,7 +283,7 @@ def _apply_style(
     term = LimineStyleGraphicalTerminal()
     has_term = False
 
-    graphics = parse_bool(_first(globals_map, "graphics"))
+    graphics = parse_bool(_last_value(globals_map, "graphics"))
     if graphics is not None:
         term.enable = graphics
         has_term = True
@@ -251,13 +292,20 @@ def _apply_style(
         ("font_scale", "term_font_scale"),
         ("palette", "term_palette"),
         ("brightPalette", "term_palette_bright"),
-        ("foreground", "term_foreground"),
-        ("background", "term_background"),
-        ("brightForeground", "term_foreground_bright"),
-        ("brightBackground", "term_background_bright"),
     ):
-        val = _first(globals_map, key)
+        val = _last_value(globals_map, key)
         if val:
+            setattr(term, target, val)
+            has_term = True
+
+    for target, key, allow_alpha in (
+        ("foreground", "term_foreground", False),
+        ("background", "term_background", True),
+        ("brightForeground", "term_foreground_bright", False),
+        ("brightBackground", "term_background_bright", False),
+    ):
+        val = _last_value(globals_map, key)
+        if _is_hex_color(val, allow_alpha=allow_alpha):
             setattr(term, target, val)
             has_term = True
 
@@ -266,7 +314,7 @@ def _apply_style(
         ("margin", "term_margin"),
         ("marginGradient", "term_margin_gradient"),
     ):
-        num = parse_int(_first(globals_map, key))
+        num = parse_int(_last_value(globals_map, key))
         if num is not None:
             setattr(term, target, num)
             has_term = True
@@ -330,11 +378,11 @@ def scan(context: SystemContext) -> Limine | None:
         globals_map: dict[str, list[str]] = parsed.get("globals", {})
         entries: list[dict[str, Any]] = parsed.get("entries", [])
 
-        editor = parse_bool(_first(globals_map, "editor_enabled"))
+        editor = parse_bool(_last_value(globals_map, "editor_enabled"))
         if editor is not None:
             mod.enableEditor = editor
 
-        panic = parse_bool(_first(globals_map, "hash_mismatch_panic"))
+        panic = parse_bool(_last_value(globals_map, "hash_mismatch_panic"))
         if panic is not None:
             mod.panicOnChecksumMismatch = panic
 
@@ -345,7 +393,7 @@ def scan(context: SystemContext) -> Limine | None:
         extra_lines = [
             f"{key}: {val}"
             for key in EXTRA_CONFIG_KEYS
-            if (val := _first(globals_map, key)) is not None
+            if (val := _last_value(globals_map, key))
         ]
         if extra_lines:
             mod.extraConfig = "\n".join(extra_lines)

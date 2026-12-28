@@ -270,6 +270,133 @@ def test_limine_scanner_duplicate_wallpaper_basenames(tmp_path: Path) -> None:
     ]
 
 
+def test_limine_scanner_sanitized_asset_collision(tmp_path: Path) -> None:
+    (tmp_path / "boot").mkdir(parents=True)
+    (tmp_path / "boot/my wall.png").write_bytes(b"space")
+    (tmp_path / "boot/my-wall.png").write_bytes(b"dash")
+    (tmp_path / "boot/limine.conf").write_text(
+        "wallpaper: boot():/my wall.png\nwallpaper: boot():/my-wall.png\n",
+        encoding="utf-8",
+    )
+
+    mod = limine.scan(SystemContext(tmp_path))
+
+    assert mod is not None
+    assert mod.style is not None
+    assert [str(a) for a in mod.style.wallpapers] == [
+        "./boot-loader-limine-my-wall.png",
+        "./boot-loader-limine-my-wall-2.png",
+    ]
+
+
+def test_limine_scanner_dual_bios_and_efi(tmp_path: Path) -> None:
+    (tmp_path / "sys/firmware/efi").mkdir(parents=True)
+    (tmp_path / "boot/limine").mkdir(parents=True)
+    (tmp_path / "boot/limine/limine-bios.sys").touch()
+
+    mod = limine.scan(SystemContext(tmp_path))
+
+    assert mod is not None
+    assert mod.efiSupport is True
+    assert mod.biosSupport is True
+
+
+def test_limine_scanner_search_precedence(tmp_path: Path) -> None:
+    (tmp_path / "boot/EFI/limine").mkdir(parents=True)
+    (tmp_path / "boot/EFI/BOOT").mkdir(parents=True)
+    (tmp_path / "boot/limine").mkdir(parents=True)
+    (tmp_path / "boot/limine.cfg").write_text("INTERFACE_BRANDING=BootRootCfg\n")
+    (tmp_path / "boot/limine.conf").write_text("interface_branding: BootRoot\n")
+    (tmp_path / "boot/limine/limine.conf").write_text("interface_branding: BootDir\n")
+    (tmp_path / "boot/EFI/BOOT/limine.conf").write_text("interface_branding: EfiBoot\n")
+    (tmp_path / "boot/EFI/limine/limine.conf").write_text(
+        "interface_branding: EfiApp\n"
+    )
+
+    ctx = SystemContext(tmp_path)
+    expected_order = [
+        ("boot/EFI/limine/limine.conf", "EfiApp"),
+        ("boot/EFI/BOOT/limine.conf", "EfiBoot"),
+        ("boot/limine/limine.conf", "BootDir"),
+        ("boot/limine.conf", "BootRoot"),
+        ("boot/limine.cfg", "BootRootCfg"),
+    ]
+    for path, expected_branding in expected_order:
+        mod = limine.scan(ctx)
+        assert mod is not None
+        assert mod.style is not None
+        assert mod.style.interface is not None
+        assert mod.style.interface.branding == expected_branding
+        (tmp_path / path).unlink()
+
+
+def test_limine_scanner_boot_efi_root_conf(tmp_path: Path) -> None:
+    (tmp_path / "boot/efi").mkdir(parents=True)
+    (tmp_path / "boot/efi/limine.conf").write_text(
+        "interface_branding: BootEfiRoot\n", encoding="utf-8"
+    )
+
+    mod = limine.scan(SystemContext(tmp_path))
+    assert mod is not None
+    assert mod.efiSupport is True
+    assert mod.style is not None
+    assert mod.style.interface is not None
+    assert mod.style.interface.branding == "BootEfiRoot"
+
+
+def test_limine_scanner_single_partition_bios_wallpaper_fallback(
+    tmp_path: Path,
+) -> None:
+    limine_dir = tmp_path / "boot/limine"
+    limine_dir.mkdir(parents=True)
+    (limine_dir / "limine-bios.sys").touch()
+    (limine_dir / "splash.png").write_bytes(b"\x89PNG-bios")
+    (tmp_path / "boot/limine.conf").write_text(
+        "wallpaper: boot():/boot/limine/splash.png\n", encoding="utf-8"
+    )
+
+    mod = limine.scan(SystemContext(tmp_path))
+    assert mod is not None
+    assert mod.efiSupport is False
+    assert mod.biosSupport is True
+    assert mod.style is not None
+    assert [str(a) for a in mod.style.wallpapers] == ["./boot-loader-limine-splash.png"]
+
+
+def test_limine_scanner_skips_empty_extra_config_legacy_colors_and_partial_resolution(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "boot").mkdir(parents=True)
+    (tmp_path / "boot/limine.conf").write_text(
+        """\
+serial:
+quiet: yes
+backdrop: 0
+interface_branding_colour: 6
+interface_help_colour: 2
+interface_help_colour_bright: 10
+term_foreground: 7
+term_background: 0
+term_foreground_bright: 15
+term_background_bright: 8
+
+/Linux A
+    protocol: linux
+    resolution: 1920x1080x32
+
+/Linux B
+    protocol: linux
+""",
+        encoding="utf-8",
+    )
+
+    mod = limine.scan(SystemContext(tmp_path))
+    assert mod is not None
+    assert mod.extraConfig == "quiet: yes"
+    assert mod.resolution is None
+    assert mod.style is None
+
+
 @pytest.mark.nix_eval
 def test_limine_modern_evaluates_against_nixos(
     tmp_path: Path,

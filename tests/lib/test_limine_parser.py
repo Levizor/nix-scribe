@@ -92,6 +92,8 @@ TERM_BACKDROP=000000
         ("BOOT(1):/wall.bmp", ("boot(1)", "/wall.bmp")),
         ("uuid(1234-5678):/boot/bg.jpg", ("uuid(1234-5678)", "/boot/bg.jpg")),
         ("boot():/../etc/passwd", None),
+        ("boot():/a/../b.png", None),
+        ("boot():/dir/a..b.png", ("boot()", "/dir/a..b.png")),
         ("boot():/", None),
         ("", None),
         ("not-a-uri", None),
