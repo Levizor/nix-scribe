@@ -7,6 +7,7 @@ import typer
 
 from nix_scribe.cli.arguments import args
 from nix_scribe.cli.logger import setup_logging
+from nix_scribe.cli.modules_view import print_modules_table, print_modules_tree
 from nix_scribe.cli.ui import (
     RichScanObserver,
     create_scan_progress,
@@ -22,13 +23,15 @@ from nix_scribe.export import (
     get_exporter,
     get_secrets_handler,
 )
-from nix_scribe.lib.loader import ScannerLoader
+from nix_scribe.lib.loader import (
+    PluginLoadError,
+    ScannerLoader,
+    discover_entry_point_scanners,
+)
 from nix_scribe.lib.registry import (
     InvalidModuleError,
     ScannerFilter,
     ScannerRegistry,
-    print_modules_table,
-    print_modules_tree,
 )
 from nix_scribe.nixscribe import NixScribe
 
@@ -181,7 +184,7 @@ def main(
     args.defaults_mode = defaults
     args.secrets = secrets
     args.verbosity = verbosity
-    args.mod_verbosity = verbosity if not mod_verbosity else mod_verbosity
+    args.mod_verbosity = verbosity if mod_verbosity is None else mod_verbosity
     args.no_comment = no_comment
     args.confirm = confirm
     args.enable_modules = enable_module or []
@@ -197,6 +200,17 @@ def main(
 
     loader = ScannerLoader()
     valid_modules = loader.discover()
+    log_init = logging.getLogger(__name__)
+    try:
+        for name, scanner in discover_entry_point_scanners().items():
+            if name in valid_modules:
+                log_init.warning(
+                    "Entry-point scanner '%s' overrides existing scanner.", name
+                )
+            valid_modules[name] = scanner
+    except PluginLoadError as e:
+        console.print(f"[bold red]Error:[/] {e}")
+        raise typer.Exit(code=1) from e
 
     for plugin_item in args.plugins:
         try:
@@ -205,8 +219,15 @@ def main(
                 plugin_loader = ScannerLoader(scanners_package=None, path=path)
             else:
                 plugin_loader = ScannerLoader(scanners_package=plugin_item)
-            valid_modules.update(plugin_loader.discover())
-        except (ImportError, FileNotFoundError) as e:
+            for name, scanner in plugin_loader.discover().items():
+                if name in valid_modules:
+                    log_init.warning(
+                        "Plugin scanner '%s' from '%s' overrides existing scanner.",
+                        name,
+                        plugin_item,
+                    )
+                valid_modules[name] = scanner
+        except (ImportError, FileNotFoundError, PluginLoadError) as e:
             raise typer.BadParameter(
                 f"Failed to load plugin '{plugin_item}': {e}"
             ) from e

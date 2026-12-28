@@ -105,24 +105,27 @@ def test_resolve_many_mixed_repositories(monkeypatch: pytest.MonkeyPatch) -> Non
 
     resolved, unmapped = resolver.resolve_many(packages)
 
+    import pkgmap
+
+    expected_db = pkgmap.get_database_path(variant="core")
     assert len(batch_calls) == 3
     assert batch_calls[0] == (
         ("batcat", "unknown-pkg", "fd-find"),
         "debian",
         "nixpkgs",
-        None,
+        expected_db,
     )
     assert batch_calls[1] == (
         ("ripgrep", "missing-arch"),
         "arch",
         "nixpkgs",
-        None,
+        expected_db,
     )
     assert batch_calls[2] == (
         ("unknown-pkg", "missing-arch"),
         None,
         "nixpkgs",
-        None,
+        expected_db,
     )
 
     assert [p.name for p in resolved] == ["bat", "ripgrep", "fd"]
@@ -163,27 +166,50 @@ def test_resolver_custom_and_default_db_path(
     resolver_custom.resolve(DiscoveredPackage(name="test", repository="debian"))
     assert captured_paths[-1] == custom_path
 
+    import pkgmap
+
     resolver_default = PkgmapPackageResolver()
     assert resolver_default.db_path is None
     resolver_default.resolve(DiscoveredPackage(name="test", repository="debian"))
-    assert captured_paths[-1] is None
+    assert captured_paths[-1] == pkgmap.get_database_path(variant="core")
 
 
-def test_resolver_variant_defaults_to_core() -> None:
+def test_resolver_variant_does_not_mutate_global_default() -> None:
     import pkgmap
 
-    resolver = PkgmapPackageResolver()
-    assert resolver.variant == "core"
-    assert pkgmap.get_default_variant() == "core"
+    original = pkgmap.get_default_variant()
+    try:
+        pkgmap.set_default_variant("core")
+        resolver_core = PkgmapPackageResolver()
+        assert resolver_core.variant == "core"
+        assert pkgmap.get_default_variant() == "core"
+
+        resolver_full = PkgmapPackageResolver(variant="full")
+        assert resolver_full.variant == "full"
+        assert pkgmap.get_default_variant() == "core"
+    finally:
+        pkgmap.set_default_variant(original)
 
 
-def test_resolver_variant_custom() -> None:
-    import pkgmap
+def test_resolver_missing_db_does_not_call_ensure_database(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    missing_db = tmp_path / "missing.db"
+    called: list[str] = []
 
-    resolver = PkgmapPackageResolver(variant="full")
-    assert resolver.variant == "full"
-    assert pkgmap.get_default_variant() == "full"
-    pkgmap.set_default_variant("core")
+    monkeypatch.setattr(
+        "pkgmap.ensure_database",
+        lambda *args, **kwargs: called.append("ensure") or missing_db,
+    )
+    monkeypatch.setattr(
+        "pkgmap.list_repositories",
+        lambda *args, **kwargs: called.append("list_repositories") or [],
+    )
+    monkeypatch.setattr("pkgmap.resolve", lambda **kwargs: None)
+
+    resolver = PkgmapPackageResolver(db_path=missing_db)
+    assert resolver.resolve(DiscoveredPackage(name="curl", repository="debian")) is None
+    assert called == []
 
 
 def test_resolver_passes_fallback_flag(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import TYPE_CHECKING
 
-from nix_scribe.lib.packages.manager import PackageManager, register_package_manager
+from nix_scribe.lib.packages.manager import PackageManager
 from nix_scribe.lib.packages.models import DiscoveredPackage, InstallReason
 from nix_scribe.lib.parsers.flatpak import (
     is_valid_flatpak_app_id,
@@ -99,6 +99,3 @@ class FlatpakManager(PackageManager):
             )
             for app_id, remote in sorted(seen)
         ]
-
-
-register_package_manager(FlatpakManager)

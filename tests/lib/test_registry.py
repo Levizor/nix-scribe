@@ -100,19 +100,23 @@ def test_validate_patterns_invalid_module():
 
 
 def test_print_modules_table(capsys):
-    from nix_scribe.lib.registry import print_modules_table
+    from nix_scribe.cli.modules_view import print_modules_table
 
-    print_modules_table()
+    sample = {"programs.git": Scanner("programs.git", register=False)}
+    print_modules_table(modules=sample)
     captured = capsys.readouterr()
     assert "Discovered Modules" in captured.out or "Module Name" in captured.out
+    assert "programs.git" in captured.out
 
 
 def test_print_modules_tree(capsys):
-    from nix_scribe.lib.registry import print_modules_tree
+    from nix_scribe.cli.modules_view import print_modules_tree
 
-    print_modules_tree()
+    sample = {"programs.git": Scanner("programs.git", register=False)}
+    print_modules_tree(modules=sample)
     captured = capsys.readouterr()
     assert "nix-scribe Modules" in captured.out or "Modules Tree" in captured.out
+    assert "git" in captured.out
 
 
 def test_scanner_registration():

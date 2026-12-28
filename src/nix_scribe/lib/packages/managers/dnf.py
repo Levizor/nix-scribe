@@ -6,7 +6,7 @@ import shlex
 import tomllib
 from typing import TYPE_CHECKING
 
-from nix_scribe.lib.packages.manager import PackageManager, register_package_manager
+from nix_scribe.lib.packages.manager import PackageManager
 from nix_scribe.lib.packages.models import DiscoveredPackage, InstallReason
 from nix_scribe.lib.parsers.kv import parse_kv
 
@@ -383,6 +383,3 @@ class DnfManager(PackageManager):
             )
             for name, reason in sorted(classified.items())
         ]
-
-
-register_package_manager(DnfManager)

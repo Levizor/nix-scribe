@@ -5,7 +5,7 @@ import logging
 import os
 import platform
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -22,6 +22,8 @@ from nix_scribe.lib.claims import ClaimRegistry
 from nix_scribe.lib.context import ElevationRequest, SystemContext
 from nix_scribe.lib.emitter import emit_config
 from nix_scribe.lib.nix_module import NixModule
+from nix_scribe.lib.packages.manager import PackageManager
+from nix_scribe.lib.packages.resolver import PackageResolver
 from nix_scribe.lib.registry import Scanner
 from nix_scribe.lib.scheduler import ScannerScheduler
 from nix_scribe.lib.state import ScanState
@@ -53,9 +55,16 @@ class NixScribe:
         prompt_sudo: Callable[[str, str], bool] | None = None,
         defaults_mode: DefaultsMode = DefaultsMode.KEEP_ENABLE,
         secrets_handler: SecretsHandler | str = "redact",
+        package_managers: Sequence[type[PackageManager]] | None = None,
+        package_resolver: PackageResolver | None = None,
     ) -> None:
         resolved_sudo = use_sudo if use_sudo is not None else (os.geteuid() == 0)
-        self.context = SystemContext(root_path, use_sudo=resolved_sudo)
+        self.context = SystemContext(
+            root_path,
+            use_sudo=resolved_sudo,
+            package_managers=package_managers,
+            package_resolver=package_resolver,
+        )
         self.scanners = ScannerScheduler.schedule(scanners)
         self.state: ScanState = ScanState(results=dict.fromkeys(self.scanners))
         self.config: SystemConfiguration | None = None
