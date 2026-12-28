@@ -46,6 +46,26 @@ def get_level(leveln: int):
     return level
 
 
+def _clear_handlers(target: logging.Logger) -> None:
+    """Closes and removes all attached handlers so repeated setup calls do not leak FDs."""
+    for handler in list(target.handlers):
+        target.removeHandler(handler)
+        handler.close()
+
+
+def attach_log_file(log_file: Path) -> logging.FileHandler:
+    """Attaches a DEBUG plain-text FileHandler to the root logger."""
+    log_path = Path(log_file)
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    file_handler = logging.FileHandler(log_path, mode="w")
+    file_handler.setLevel(logging.DEBUG)
+    file_handler.setFormatter(
+        logging.Formatter("%(levelname)-7s [%(name)s] %(message)s")
+    )
+    logging.root.addHandler(file_handler)
+    return file_handler
+
+
 def setup_logging(
     verbosity: int = 1, mod_verbosity: int = 1, log_file: Path | None = None
 ):
@@ -62,26 +82,10 @@ def setup_logging(
     core_level = get_level(verbosity)
     mod_level = get_level(mod_verbosity)
 
-    # Root logger
-    root_handlers = []
-
+    _clear_handlers(logging.root)
+    logging.root.setLevel(logging.DEBUG)
     if log_file:
-        log_file = Path(log_file)
-        log_file.parent.mkdir(parents=True, exist_ok=True)
-        file_handler = logging.FileHandler(log_file, mode="w")
-        file_handler.setLevel(logging.DEBUG)
-        file_formatter = logging.Formatter("%(levelname)-7s [%(name)s] %(message)s")
-        file_handler.setFormatter(file_formatter)
-        root_handlers.append(file_handler)
-
-    logging.root.handlers.clear()
-
-    logging.basicConfig(
-        level=logging.DEBUG,
-        format="%(levelname)-7s [%(name)s] %(message)s",
-        handlers=root_handlers,
-        force=True,
-    )
+        attach_log_file(log_file)
 
     show_core_debug = verbosity >= 2
     show_mod_debug = mod_verbosity >= 2
@@ -90,7 +94,7 @@ def setup_logging(
     core_logger = logging.getLogger("nix_scribe")
     core_logger.setLevel(logging.DEBUG)
     core_logger.propagate = True
-    core_logger.handlers.clear()
+    _clear_handlers(core_logger)
 
     core_console = RichHandler(
         console=console,
@@ -130,7 +134,7 @@ def setup_logging(
         mod_logger = logging.getLogger(logger_name)
         mod_logger.setLevel(logging.DEBUG)
         mod_logger.propagate = True
-        mod_logger.handlers.clear()
+        _clear_handlers(mod_logger)
         mod_logger.addHandler(mod_console)
 
     return console

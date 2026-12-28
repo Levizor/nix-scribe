@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from rich.console import Console
 from rich.table import Table
-from rich.tree import Tree
 
+from nix_scribe.cli.ui import build_prefix_tree
 from nix_scribe.lib.registry import Scanner, ScannerFilter
 
 
@@ -73,19 +73,11 @@ def print_modules_tree(
     if console is None:
         console = Console()
 
-    root_tree = Tree("nix-scribe Modules", guide_style="bold bright_blue")
-    nodes: dict[str, Tree] = {}
-
-    for name in sorted(target_modules.keys()):
-        parts = name.split(".")
-        current_tree = root_tree
-
-        for i in range(len(parts) - 1):
-            path = ".".join(parts[: i + 1])
-            if path not in nodes:
-                nodes[path] = current_tree.add(f"[bold blue]{parts[i]}[/bold blue]")
-            current_tree = nodes[path]
-
-        current_tree.add(f"[cyan]{parts[-1]}[/cyan] ({statuses[name]})")
-
+    root_tree = build_prefix_tree(
+        "nix-scribe Modules",
+        target_modules.keys(),
+        split=lambda name: tuple(name.split(".")),
+        format_leaf=lambda part, key: f"[cyan]{part}[/cyan] ({statuses[key]})",
+        guide_style="bold bright_blue",
+    )
     console.print(root_tree)

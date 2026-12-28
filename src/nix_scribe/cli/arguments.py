@@ -1,85 +1,70 @@
 import os
-from dataclasses import dataclass, field
 from pathlib import Path
 
 import typer
 from rich.console import Console
 from rich.prompt import Confirm
 
-from nix_scribe.export import DefaultsMode, ModularizationLevel
 
+def validate_paths(
+    root_path: Path,
+    output_path: Path,
+    *,
+    auto_confirm: bool = False,
+) -> None:
+    """Validates target root and output path writability, confirming before overwriting files."""
+    if not root_path.exists():
+        raise typer.BadParameter(
+            f"Root path does not exist: '{root_path}'", param_hint="root_path"
+        )
+    if not root_path.is_dir():
+        raise typer.BadParameter(
+            f"Root path is not a directory: '{root_path}'", param_hint="root_path"
+        )
 
-@dataclass
-class CLIArguments:
-    root_path: Path = Path("/")
-    output_path: Path = Path("nix-config")
-    modularization: ModularizationLevel = ModularizationLevel.SINGLE_FILE
-    format: str = "classic"
-    flat: bool = False
-    defaults_mode: DefaultsMode = DefaultsMode.KEEP_ENABLE
-    secrets: str = "redact"
-    confirm: bool = False
-    verbosity: int = 1
-    mod_verbosity: int = 1
-    no_comment: bool = False
-    enable_modules: list[str] = field(default_factory=list)
-    disable_modules: list[str] = field(default_factory=list)
-    only_modules: list[str] = field(default_factory=list)
-    plugins: list[str] = field(default_factory=list)
-    log_file: Path | None = None
-    no_log_file: bool = False
+    if output_path.exists() and output_path.is_file():
+        raise typer.BadParameter(
+            f"File exists at specified path: '{output_path}'", param_hint="output_path"
+        )
 
-    def check(self):
-        root = self.root_path
-        if not root.exists():
-            raise typer.BadParameter(
-                f"Root path does not exist: '{root}'", param_hint="root_path"
-            )
-        if not root.is_dir():
-            raise typer.BadParameter(
-                f"Root path is not a directory: '{root}'", param_hint="root_path"
-            )
+    check_path = output_path
+    while not check_path.exists() and check_path.parent != check_path:
+        check_path = check_path.parent
 
-        output = self.output_path
-        if output.exists() and output.is_file():
-            raise typer.BadParameter(
-                f"File exists at specified path: '{output}'", param_hint="output_path"
-            )
+    if not os.access(check_path, os.W_OK):
+        styled_output = typer.style(
+            f"'{output_path}'", fg=typer.colors.YELLOW, bold=True
+        )
+        raw_cmd = f"'sudo chown -R $USER:$USER {output_path}'"
+        styled_cmd = " ".join(
+            typer.style(w, fg=typer.colors.CYAN, bold=True) for w in raw_cmd.split(" ")
+        )
+        raise typer.BadParameter(
+            f"Output directory {styled_output} is not writable.\n"
+            f"Did you previously run with sudo? Fix permissions with {styled_cmd}.",
+            param_hint="output_path",
+        )
 
-        check_path = output
-        while not check_path.exists() and check_path.parent != check_path:
-            check_path = check_path.parent
-
-        if not os.access(check_path, os.W_OK):
-            styled_output = typer.style(
-                f"'{output}'", fg=typer.colors.YELLOW, bold=True
-            )
-            raw_cmd = f"'sudo chown -R $USER:$USER {output}'"
-            styled_cmd = " ".join(
-                typer.style(w, fg=typer.colors.CYAN, bold=True)
-                for w in raw_cmd.split(" ")
-            )
-            raise typer.BadParameter(
-                f"Output directory {styled_output} is not writable.\nDid you previously run with sudo? Fix permissions with {styled_cmd}.",
-                param_hint="output_path",
-            )
-
-        if (
-            output.exists()
-            and output.is_dir()
-            and any(item for item in output.iterdir() if not item.name.startswith("."))
+    has_existing_files = (
+        output_path.exists()
+        and output_path.is_dir()
+        and any(not item.name.startswith(".") for item in output_path.iterdir())
+    )
+    if has_existing_files and not auto_confirm:
+        if not confirm(
+            f"[bold yellow]Directory exists at specified output path '{output_path}' and contains files.[/]\nContinue?"
         ):
-            if not self.confirm and not confirm(
-                f"[bold yellow]Directory exists at specified output path '{output}' and contains files.[/]\nContinue?"
-            ):
-                raise typer.Exit(code=1)
+            raise typer.Exit(code=1)
 
 
-args = CLIArguments()
-
-
-def confirm(text: str, default: bool = True, console: Console | None = None) -> bool:
-    if args.confirm:
+def confirm(
+    text: str,
+    default: bool = True,
+    console: Console | None = None,
+    *,
+    auto_confirm: bool = False,
+) -> bool:
+    """Prompts the user for yes/no confirmation unless auto_confirm is set."""
+    if auto_confirm:
         return True
-
     return Confirm.ask(text, default=default, console=console)

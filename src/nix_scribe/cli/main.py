@@ -5,8 +5,8 @@ from typing import Annotated
 
 import typer
 
-from nix_scribe.cli.arguments import args
-from nix_scribe.cli.logger import setup_logging
+from nix_scribe.cli.arguments import validate_paths
+from nix_scribe.cli.logger import attach_log_file, setup_logging
 from nix_scribe.cli.modules_view import print_modules_table, print_modules_tree
 from nix_scribe.cli.ui import (
     RichScanObserver,
@@ -175,27 +175,14 @@ def main(
         ),
     ] = False,
 ):
-    args.root_path = root_path
-    args.output_path = output_path
-    args.modularization = ModularizationLevel(modularization)
-    args.format = export_format
-    args.flat = flat
-    args.defaults_mode = defaults
-    args.secrets = secrets
-    args.verbosity = verbosity
-    args.mod_verbosity = verbosity if mod_verbosity is None else mod_verbosity
-    args.no_comment = no_comment
-    args.confirm = confirm
-    args.enable_modules = enable_module or []
-    args.disable_modules = disable_module or []
-    args.only_modules = only or []
-    args.plugins = ScannerFilter._parse(plugin)
-    args.no_log_file = no_log_file
-    args.log_file = (
+    mod_level = ModularizationLevel(modularization)
+    resolved_mod_verbosity = verbosity if mod_verbosity is None else mod_verbosity
+    plugins = ScannerFilter._parse(plugin)
+    resolved_log_file = (
         None if no_log_file else (log_file or (output_path / "nix-scribe.log"))
     )
 
-    console = setup_logging(args.verbosity, args.mod_verbosity, log_file=None)
+    console = setup_logging(verbosity, resolved_mod_verbosity, log_file=None)
 
     loader = ScannerLoader()
     valid_modules = loader.discover()
@@ -211,7 +198,7 @@ def main(
         console.print(f"[bold red]Error:[/] {e}")
         raise typer.Exit(code=1) from e
 
-    for plugin_item in args.plugins:
+    for plugin_item in plugins:
         try:
             path = Path(plugin_item)
             if "/" in plugin_item or plugin_item.endswith(".py") or path.exists():
@@ -232,9 +219,9 @@ def main(
             ) from e
 
     filter_spec = ScannerFilter.from_raw(
-        enable=args.enable_modules,
-        disable=args.disable_modules,
-        only=args.only_modules,
+        enable=enable_module,
+        disable=disable_module,
+        only=only,
     )
 
     try:
@@ -247,25 +234,34 @@ def main(
             raise typer.Exit(code=0)
 
         active_modules = filter_spec.filter(valid_modules)
-        exporter = get_exporter(args.format)
-        secrets_handler = get_secrets_handler(args.secrets)
+        exporter = get_exporter(export_format)
+        secrets_handler = get_secrets_handler(secrets)
 
-        args.check()
+        validate_paths(root_path, output_path, auto_confirm=confirm)
 
-        if not args.no_log_file and args.log_file:
-            console = setup_logging(
-                args.verbosity, args.mod_verbosity, log_file=args.log_file
-            )
+        # Attach the file handler only after path validation succeeds so aborted runs leave no log file.
+        if resolved_log_file is not None:
+            attach_log_file(resolved_log_file)
 
         log = logging.getLogger(__name__)
-        log.debug(args)
+        log.debug(
+            "Options: root=%s output=%s format=%s mod_level=%s defaults=%s secrets=%s",
+            root_path,
+            output_path,
+            export_format,
+            mod_level,
+            defaults,
+            secrets,
+        )
 
         overall_start = time.perf_counter()
         scribe = NixScribe(
             scanners=active_modules,
-            root_path=args.root_path,
-            prompt_sudo=lambda scanner, path: prompt_for_sudo(console, scanner, path),
-            defaults_mode=args.defaults_mode,
+            root_path=root_path,
+            prompt_sudo=lambda scanner, path: prompt_for_sudo(
+                console, scanner, path, auto_confirm=confirm
+            ),
+            defaults_mode=defaults,
             secrets_handler=secrets_handler,
         )
 
@@ -277,14 +273,14 @@ def main(
             config = scribe.scan(observer=observer)
 
         export_options = ExportOptions(
-            include_comments=not args.no_comment,
-            flat=args.flat,
-            modularization=args.modularization,
+            include_comments=not no_comment,
+            flat=flat,
+            modularization=mod_level,
         )
         log.info("Writing configuration...")
         tree = exporter.export(config, export_options)
-        written_files = tree.write(args.output_path)
-        log.info(f"Done. Saved configuration to {args.output_path}")
+        written_files = tree.write(output_path)
+        log.info(f"Done. Saved configuration to {output_path}")
 
         print_summary(
             console,
@@ -293,9 +289,9 @@ def main(
             configured=scribe.configured_scanners,
             skipped=scribe.skipped_scanners,
             total_duration=time.perf_counter() - overall_start,
-            output_path=args.output_path,
+            output_path=output_path,
             written_paths=written_files,
-            log_file=args.log_file,
+            log_file=resolved_log_file,
             omitted_defaults=len(scribe.stripped_defaults),
             secrets_count=len(scribe.matched_secrets),
             secrets_handler=secrets_handler.name,
