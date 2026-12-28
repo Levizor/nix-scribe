@@ -23,22 +23,20 @@ CONFIG_PATHS = [
 ]
 
 
-def _read_first_config(context: SystemContext) -> str | None:
-    for path in CONFIG_PATHS:
-        if context.is_file(path):
-            content = context.read_file(path)
-            if content is not None:
-                return content
-    return None
-
-
 @smartd.scanner()
 def scan(context: SystemContext) -> Smartd | None:
     if not any(context.systemctl.is_enabled(unit) for unit in UNIT_NAMES):
         return None
 
     mod = Smartd(enable=True)
-    content = _read_first_config(context)
+    content = next(
+        (
+            text
+            for path in CONFIG_PATHS
+            if (text := context.read_optional_file(path)) is not None
+        ),
+        None,
+    )
     if content is None:
         return mod
 

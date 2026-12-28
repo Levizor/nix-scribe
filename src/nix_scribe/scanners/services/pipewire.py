@@ -53,13 +53,6 @@ WIREPLUMBER_CONF_DIR = "/etc/wireplumber/wireplumber.conf.d"
 CONF_SUFFIX = ".conf"
 
 
-def _unit_state(ctl: Systemctl, units: tuple[str, str]) -> tuple[bool, bool, bool]:
-    svc, sock = units
-    svc_on = ctl.is_enabled(svc)
-    sock_on = ctl.exists(svc) and ctl.is_enabled(sock)
-    return (svc_on or sock_on), svc_on, sock_on
-
-
 def _detect_pipewire_mode(
     context: SystemContext,
 ) -> tuple[Systemctl, bool, bool, bool] | None:
@@ -69,7 +62,7 @@ def _detect_pipewire_mode(
         (True, context.systemctl),
         (False, context.user_systemctl),
     ):
-        active, svc, sock = _unit_state(ctl, PIPEWIRE_UNITS)
+        active, svc, sock = ctl.unit_activation(*PIPEWIRE_UNITS)
         if active:
             return ctl, system_wide, svc, sock
     return None
@@ -106,7 +99,7 @@ def is_pipewire_audio_active(context: SystemContext) -> bool:
     mode = _detect_pipewire_mode(context)
     return mode is not None and (
         _detect_alsa_enabled(context)
-        or _unit_state(mode[0], PIPEWIRE_PULSE_UNITS)[0]
+        or mode[0].unit_activation(*PIPEWIRE_PULSE_UNITS)[0]
         or _detect_jack_enabled(context)
     )
 
@@ -133,7 +126,7 @@ def scan(context: SystemContext) -> Pipewire | None:
         enable=True,
         systemWide=True if system_wide else None,
         socketActivation=False if (svc_on and not sock_on) else None,
-        pulse_enable=True if _unit_state(ctl, PIPEWIRE_PULSE_UNITS)[0] else None,
+        pulse_enable=True if ctl.unit_activation(*PIPEWIRE_PULSE_UNITS)[0] else None,
         jack_enable=True if _detect_jack_enabled(context) else None,
     )
     if _detect_alsa_enabled(context):

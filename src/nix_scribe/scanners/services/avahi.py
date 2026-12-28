@@ -107,14 +107,6 @@ MDNS6_SERVICES = frozenset({"mdns6_minimal", "mdns_minimal", "mdns6", "mdns"})
 MDNS_FULL_SERVICES = frozenset({"mdns4", "mdns6", "mdns"})
 
 
-def _is_avahi_enabled(context: SystemContext) -> bool:
-    if context.systemctl.is_enabled(SERVICE_UNIT):
-        return True
-    if not context.systemctl.exists(SERVICE_UNIT):
-        return False
-    return context.systemctl.is_enabled(SOCKET_UNIT)
-
-
 def _parse_csv(raw: str) -> list[str]:
     return [item.strip() for item in raw.split(",") if item.strip()]
 
@@ -229,7 +221,7 @@ def _scan_nssmdns(context: SystemContext) -> tuple[bool, bool, bool]:
 
 @avahi.scanner()
 def scan(context: SystemContext) -> Avahi | None:
-    if not _is_avahi_enabled(context):
+    if not context.systemctl.unit_activation(SERVICE_UNIT, SOCKET_UNIT)[0]:
         return None
 
     mod = Avahi(enable=True)

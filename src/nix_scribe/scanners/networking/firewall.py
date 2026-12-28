@@ -50,10 +50,6 @@ RAW_FIREWALL_UNITS = (
 )
 
 
-def _read_first(reader: ConfigReader, paths: list[str]) -> dict[str, Any]:
-    return reader.read_shadowed_configs([], base_files=paths)
-
-
 class _RuleSet:
     def __init__(self) -> None:
         self.ports: dict[str | None, dict[str, set[tuple[int, int]]]] = {}
@@ -100,11 +96,11 @@ def _scan_firewalld(
     kv_reader: ConfigReader,
     claimed_ports: set[tuple[str, int, int]] | None = None,
 ) -> Firewall:
-    conf = _read_first(kv_reader, [FIREWALLD_CONF_PATH])
+    conf = kv_reader.read_first([FIREWALLD_CONF_PATH])
     default_zone_name = str(conf.get("DefaultZone", "")).strip() or "public"
     zone_reader = ConfigReader(context, parse_firewalld_zone, normalize=False)
-    default_zone = _read_first(
-        zone_reader, [f"{d}/zones/{default_zone_name}.xml" for d in FIREWALLD_DIRS]
+    default_zone = zone_reader.read_first(
+        [f"{d}/zones/{default_zone_name}.xml" for d in FIREWALLD_DIRS]
     )
     # Default zone target ACCEPT (e.g. trusted) allows all inbound traffic, matching
     # an unfirewalled host in NixOS.
@@ -120,8 +116,8 @@ def _scan_firewalld(
             return []
         if name not in service_cache:
             visiting.add(name)
-            parsed = _read_first(
-                service_reader, [f"{d}/services/{name}.xml" for d in FIREWALLD_DIRS]
+            parsed = service_reader.read_first(
+                [f"{d}/services/{name}.xml" for d in FIREWALLD_DIRS]
             )
             ports = list(parsed.get("ports", []))
             for inc in parsed.get("includes", []):
@@ -185,7 +181,7 @@ def _ufw_blocks_ping(rules_reader: ConfigReader) -> bool:
     # UFW permits ICMP echo-request in before.rules by default; dropping or removing
     # that rule maps to allowPing = false.
     found_before = False
-    for r in _read_first(rules_reader, [UFW_BEFORE_RULES_PATH]).get("rules", []):
+    for r in rules_reader.read_first([UFW_BEFORE_RULES_PATH]).get("rules", []):
         if r["table"] != "filter" or r["chain"] != "ufw-before-input":
             continue
         found_before = True
@@ -206,7 +202,7 @@ def _scan_ufw(
     ufw_conf: dict[str, Any],
     claimed_ports: set[tuple[str, int, int]] | None = None,
 ) -> Firewall:
-    default_conf = _read_first(kv_reader, [UFW_DEFAULT_PATH])
+    default_conf = kv_reader.read_first([UFW_DEFAULT_PATH])
     policy = str(default_conf.get("DEFAULT_INPUT_POLICY", "")).strip().upper()
     if policy == "ACCEPT":
         return Firewall(enable=False)
@@ -221,7 +217,7 @@ def _scan_ufw(
     rules_reader = ConfigReader(context, parse_ufw_rules, normalize=False)
     rules = _RuleSet()
     for candidates in UFW_USER_RULE_CANDIDATES:
-        for r in _read_first(rules_reader, candidates).get("rules", []):
+        for r in rules_reader.read_first(candidates).get("rules", []):
             if not (
                 _ufw_unrestricted(r)
                 and r["chain"] in ("ufw-user-input", "ufw6-user-input")
@@ -261,7 +257,7 @@ def scan(
     if context.systemctl.is_enabled(FIREWALLD_UNIT):
         return _scan_firewalld(context, kv_reader, claimed_ports)
 
-    ufw_conf = _read_first(kv_reader, [UFW_CONF_PATH])
+    ufw_conf = kv_reader.read_first([UFW_CONF_PATH])
     ufw_enabled = is_truthy(ufw_conf.get("ENABLED"))
     if context.systemctl.is_enabled(UFW_UNIT) and ufw_enabled:
         return _scan_ufw(context, kv_reader, ufw_conf, claimed_ports)

@@ -80,12 +80,10 @@ def _hosts_to_listen_options(hosts: list[Any]) -> list[str]:
 
 @docker.scanner()
 def scan(context: SystemContext) -> Docker | None:
-    if not context.systemctl.exists(SERVICE_UNIT):
-        return None
-
-    service_enabled = context.systemctl.is_enabled(SERVICE_UNIT)
-    socket_enabled = context.systemctl.is_enabled(SOCKET_UNIT)
-    if not service_enabled and not socket_enabled:
+    active, service_enabled, socket_enabled = context.systemctl.unit_activation(
+        SERVICE_UNIT, SOCKET_UNIT
+    )
+    if not active:
         return None
 
     mod = Docker(enable=True)
