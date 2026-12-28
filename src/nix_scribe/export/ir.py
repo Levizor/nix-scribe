@@ -5,7 +5,7 @@ from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, replace
 from typing import Any
 
-from nix_scribe.export.expr import AnnotatedExpr, collect_expr_assets
+from nix_scribe.export.expr import collect_expr_assets, unwrap_annotated
 from nix_scribe.lib.asset import Asset
 
 OptionPath = tuple[str, ...]
@@ -190,6 +190,8 @@ class Conflict:
     source: str
     rejected_value: Any
     secret: bool = False
+    path: OptionPath = ()
+    winner: str = ""
 
 
 @dataclass(frozen=True)
@@ -407,6 +409,8 @@ class SystemConfiguration:
             source=record.source or "<unknown>",
             rejected_value=record.value,
             secret=merged_secret,
+            path=record.path,
+            winner=existing.source or "<unknown>",
         )
         self.options[record.path] = replace(
             existing,
@@ -483,10 +487,8 @@ class SystemConfiguration:
             for k, v in node.items():
                 seg = normalize_literal_segment(str(k))
                 path = (*prefix, seg)
-                comment: str | None = None
-                while isinstance(v, AnnotatedExpr) and not v.inline:
-                    comment = _merge_comments(comment, v.comment)
-                    v = v.value
+                v, block_comments, _, _ = unwrap_annotated(v)
+                comment = _merge_comments(None, *block_comments)
                 if isinstance(v, dict) and v:
                     before_len = len(config.options) if comment else 0
                     walk(v, path)

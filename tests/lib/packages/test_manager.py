@@ -9,8 +9,8 @@ from tests.mocks.mock_resolver import MockPackageResolver
 
 def test_system_context_packages_empty_when_no_pm(tmp_path):
     context = SystemContext(root=tmp_path, package_managers=[])
-    assert context.packages.resolved == []
-    assert context.packages.unmapped == []
+    assert context.packages.resolved == ()
+    assert context.packages.unmapped == ()
 
 
 def test_system_context_packages_discovery_and_resolution(tmp_path):
@@ -49,7 +49,7 @@ def test_system_context_packages_discovery_and_resolution(tmp_path):
     packages = context.packages
     assert len(packages.resolved) == 2
     assert packages.has("ripgrep")
-    assert packages.unmapped == [DiscoveredPackage("unmapped-tool", repository="arch")]
+    assert packages.unmapped == (DiscoveredPackage("unmapped-tool", repository="arch"),)
 
     # Verify cached return
     assert context.packages is packages
@@ -96,4 +96,4 @@ def test_system_context_multiple_package_managers_merge(tmp_path):
     packages = context.packages
     assert packages.has("ripgrep")
     assert packages.has("obs-studio")
-    assert packages.unmapped == []
+    assert packages.unmapped == ()

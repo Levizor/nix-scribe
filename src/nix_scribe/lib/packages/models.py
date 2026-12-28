@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from enum import Enum
 from functools import cached_property
+from types import MappingProxyType
 
 
 class InstallReason(str, Enum):
@@ -74,24 +76,26 @@ class PackageState:
 
     def __init__(
         self,
-        packages: list[ResolvedPackage],
-        unmapped: list[DiscoveredPackage] | None = None,
+        packages: Iterable[ResolvedPackage],
+        unmapped: Iterable[DiscoveredPackage] | None = None,
     ) -> None:
-        self._packages = packages
-        self._unmapped = sorted(unmapped or [], key=lambda p: p.name)
+        self._packages: tuple[ResolvedPackage, ...] = tuple(packages)
+        self._unmapped: tuple[DiscoveredPackage, ...] = tuple(
+            sorted(unmapped or (), key=lambda p: p.name)
+        )
 
     @property
-    def resolved(self) -> list[ResolvedPackage]:
+    def resolved(self) -> tuple[ResolvedPackage, ...]:
         """All resolved packages discovered on the system."""
         return self._packages
 
     @property
-    def unmapped(self) -> list[DiscoveredPackage]:
+    def unmapped(self) -> tuple[DiscoveredPackage, ...]:
         """Discovered packages that could not be mapped to Nixpkgs."""
         return self._unmapped
 
     @cached_property
-    def by_attribute(self) -> dict[str, ResolvedPackage]:
+    def by_attribute(self) -> Mapping[str, ResolvedPackage]:
         result: dict[str, ResolvedPackage] = {}
         for pkg in self._packages:
             existing = result.get(pkg.name)
@@ -100,7 +104,7 @@ class PackageState:
                 or _REASON_PRIORITY[pkg.reason] > _REASON_PRIORITY[existing.reason]
             ):
                 result[pkg.name] = pkg
-        return result
+        return MappingProxyType(result)
 
     def has(self, attribute_name: str) -> bool:
         """Module API: check if a package exists on the system."""

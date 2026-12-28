@@ -20,6 +20,7 @@ from nix_scribe.export.expr import (
     InlineComment,
     RawExpr,
     WithExpr,
+    unwrap_annotated,
 )
 from nix_scribe.export.folder import NixAttrFolder
 from nix_scribe.export.ir import (
@@ -214,17 +215,10 @@ def _is_hidden_comment_only_attrset(node: AttrSetNode) -> bool:
 
 def _unwrap_annotations(value: Any) -> tuple[Any, list[str], list[str]]:
     """Peels outer AnnotatedExpr wrappers into `(inner_value, block_comments, inline_comments)`."""
-    block_comments: list[str] = []
-    inline_comments: list[str] = []
-    current = value
-    while isinstance(current, AnnotatedExpr):
-        if current.comment:
-            if current.inline:
-                inline_comments.append(current.comment)
-            else:
-                block_comments.append(current.comment)
-        current = current.value
-    return current, block_comments, inline_comments
+    inner, block_comments, inline_comments, _ = unwrap_annotated(
+        value, include_inline=True
+    )
+    return inner, block_comments, inline_comments
 
 
 class NixRenderer:

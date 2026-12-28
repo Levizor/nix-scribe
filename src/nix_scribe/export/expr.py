@@ -75,6 +75,27 @@ def nix_annotated(
     )
 
 
+def unwrap_annotated(
+    val: Any, *, include_inline: bool = False
+) -> tuple[Any, list[str], list[str], bool]:
+    """Peels nested AnnotatedExpr wrappers into (inner, block_comments, inline_comments, commented)."""
+    block_comments: list[str] = []
+    inline_comments: list[str] = []
+    commented = False
+    current = val
+    while isinstance(current, AnnotatedExpr):
+        if current.inline and not include_inline:
+            break
+        if current.comment:
+            if current.inline:
+                inline_comments.append(current.comment)
+            else:
+                block_comments.append(current.comment)
+        commented = commented or current.commented
+        current = current.value
+    return current, block_comments, inline_comments, commented
+
+
 def collect_expr_assets(val: Any) -> list[Asset]:
     """Recursively collects all Asset instances referenced inside a value or NixExpr in deterministic order."""
     collected: list[Asset] = []

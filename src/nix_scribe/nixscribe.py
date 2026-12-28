@@ -235,8 +235,17 @@ class NixScribe:
                                 if conflict.secret
                                 else repr(conflict.rejected_value)
                             )
+                            opt_path = (
+                                ".".join(conflict.path)
+                                if conflict.path
+                                else "<unknown>"
+                            )
                             logger.warning(
-                                f"Conflict from '{conflict.source}': rejected {rejected}"
+                                "Conflict on '%s' from '%s' (kept '%s'): rejected %s",
+                                opt_path,
+                                conflict.source,
+                                conflict.winner or "<unknown>",
+                                rejected,
                             )
                         typed_claims = scan_data.resolve_typed_claims()
                         if typed_claims:

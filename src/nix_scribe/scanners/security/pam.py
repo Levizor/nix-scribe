@@ -50,7 +50,7 @@ def scan(context: SystemContext) -> Pam | None:
                 ),
                 duo_security_enable=True if service_config.get("has_duo") else None,
             )
-            if svc.to_dict():
+            if svc.configured_fields():
                 mod.services[filename] = svc
 
     if has_pam_conf:

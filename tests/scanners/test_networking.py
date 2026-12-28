@@ -33,7 +33,7 @@ def test_networking_scanner_empty(tmp_path, monkeypatch):
     mod = networking.scan(context)
     assert isinstance(mod, Networking)
     assert mod.useDHCP is False
-    assert mod.to_dict() == {"useDHCP": False}
+    assert {f.name: v for f, v in mod.configured_fields()} == {"useDHCP": False}
 
 
 def test_networking_scanner(tmp_path, monkeypatch):
@@ -107,7 +107,7 @@ def test_networking_scanner_dynamic_resolv(tmp_path, monkeypatch):
     mod = networking.scan(context)
     assert isinstance(mod, Networking)
     assert mod.nameservers == []
-    assert mod.to_dict() == {"useDHCP": False}
+    assert {f.name: v for f, v in mod.configured_fields()} == {"useDHCP": False}
 
 
 def test_networking_scanner_hosts_preserves_custom_alongside_boilerplate(
