@@ -218,4 +218,7 @@ def test_cloudflare_warp_evaluates_against_nixos(
 
     mod = cloudflare_warp.scan(SystemContext(tmp_path))
     assert mod is not None
-    assert assert_nix_evaluates(mod).ok
+    cfg = emit_config(mod, source="services.cloudflare-warp", prefix=mod.prefix)
+    # pkgs.cloudflare-warp is unfree; enable allowUnfree for toplevel evaluation.
+    cfg.set_option(("nixpkgs", "config", "allowUnfree"), True, source="test")
+    assert assert_nix_evaluates(cfg).ok
