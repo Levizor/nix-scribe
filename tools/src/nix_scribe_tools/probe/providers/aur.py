@@ -7,7 +7,11 @@ import re
 import tarfile
 import urllib.parse
 
-from nix_scribe_tools.probe.archives import normalize_archive_path, strip_tar_prefix
+from nix_scribe_tools.probe.archives import (
+    normalize_archive_path,
+    strip_arch_dep,
+    strip_tar_prefix,
+)
 from nix_scribe_tools.probe.models import ArchiveContents
 from nix_scribe_tools.probe.providers.base import DistroProvider, ProbeContext
 
@@ -47,7 +51,7 @@ def _parse_srcinfo(
         if key == "backup" and val:
             backups.append(normalize_archive_path(val))
         elif key == "depends" and val:
-            pkg_name = re.split(r"[<>=:]", val, maxsplit=1)[0].strip()
+            pkg_name = strip_arch_dep(val)
             if pkg_name and pkg_name not in seen_deps:
                 seen_deps.add(pkg_name)
                 depends.append(pkg_name)
@@ -189,9 +193,9 @@ class AurProvider(DistroProvider):
         contents = parse_aur_snapshot(tar_gz)
         if not contents.depends and isinstance(chosen.get("Depends"), list):
             contents.depends = [
-                re.split(r"[<>=:]", str(dep), maxsplit=1)[0].strip()
+                pkg_name
                 for dep in chosen["Depends"]
-                if str(dep).strip()
+                if (pkg_name := strip_arch_dep(str(dep)))
             ]
         version = str(chosen.get("Version") or "") or None
         return version, contents

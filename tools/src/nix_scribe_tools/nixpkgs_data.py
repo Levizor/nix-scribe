@@ -2,18 +2,20 @@ from __future__ import annotations
 
 import json
 import math
-import os
 import re
-import tempfile
-import time
 import urllib.request
 from pathlib import Path
 from typing import Any
 
+from nix_scribe_tools.cache import (
+    DEFAULT_CACHE_TTL_SECONDS,
+    get_base_cache_dir,
+    is_cache_fresh as _is_cache_fresh,
+    write_atomic as _write_atomic,
+)
 from nix_scribe_tools.nix_literal import NixLiteral, parse_nix_literal
 
 DEFAULT_CHANNEL = "nixos-unstable"
-DEFAULT_CACHE_TTL_SECONDS = 86400
 ARTIFACT_URL_TEMPLATE = "https://channels.nixos.org/{channel}/{artifact}.json.br"
 
 NIX_PACKAGE_SET_ALIASES: tuple[tuple[re.Pattern[str], str], ...] = (
@@ -35,34 +37,7 @@ def normalize_nix_package_set(attr_path: str) -> str:
 
 def get_cache_dir(channel: str = DEFAULT_CHANNEL) -> Path:
     """Returns the cache directory for downloaded nixpkgs artifacts."""
-    env_dir = os.environ.get("NIX_SCRIBE_CACHE_DIR")
-    if env_dir:
-        base = Path(env_dir)
-    else:
-        xdg_cache = os.environ.get("XDG_CACHE_HOME")
-        base = (Path(xdg_cache) if xdg_cache else Path.home() / ".cache") / "nix-scribe"
-    return base / "nixpkgs" / channel
-
-
-def _is_cache_fresh(path: Path, ttl_seconds: int, force_refresh: bool) -> bool:
-    if force_refresh or not path.exists():
-        return False
-    return (time.time() - path.stat().st_mtime) < ttl_seconds
-
-
-def _write_atomic(path: Path, data: bytes) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(
-        prefix=f".{path.name}.", suffix=".tmp", dir=path.parent
-    )
-    tmp_path = Path(tmp_name)
-    try:
-        with os.fdopen(fd, "wb") as fh:
-            fh.write(data)
-        os.replace(tmp_path, path)
-    except Exception:
-        tmp_path.unlink(missing_ok=True)
-        raise
+    return get_base_cache_dir() / "nixpkgs" / channel
 
 
 def _download_brotli(artifact: str, channel: str) -> bytes:
