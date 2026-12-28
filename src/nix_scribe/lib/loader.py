@@ -178,7 +178,25 @@ def _record_entry_point_scanner(
 def discover_entry_point_scanners(
     group: str = SCANNER_ENTRY_POINT_GROUP,
 ) -> dict[str, Scanner]:
-    """Load scanners exposed via Python packaging entry points."""
+    """Load scanners exposed via Python packaging entry points.
+
+    Entry points registered under ``nix_scribe.scanners`` may resolve to:
+    - a single ``Scanner`` instance,
+    - a Python module containing owned ``Scanner`` definitions,
+    - a ``dict[str, Scanner]`` mapping scanner names to instances (keys must
+      match ``scanner.name``), or
+    - a zero-arg factory callable returning any of the above.
+
+    Example ``pyproject.toml``::
+
+        [project.entry-points."nix_scribe.scanners"]
+        my_scanner = "my_plugin:scanner"
+        my_pack = "my_plugin:get_scanners"
+
+    Scanners without a registered scan function are skipped with a warning.
+    Invalid targets, mismatched mapping keys, or load/factory exceptions raise
+    ``PluginLoadError``. Name collisions log a warning and last entry wins.
+    """
     discovered: dict[str, Scanner] = {}
     for ep in importlib.metadata.entry_points(group=group):
         try:
