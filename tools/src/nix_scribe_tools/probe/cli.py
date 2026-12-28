@@ -11,6 +11,7 @@ from nix_scribe_tools.probe.models import (
     DEFAULT_MAX_PREVIEW_BYTES,
     DEFAULT_MAX_PREVIEW_LINES,
     ProbeReport,
+    format_truncated_list,
 )
 from nix_scribe_tools.probe.providers import DEFAULT_REGISTRY
 from nix_scribe_tools.probe.providers.ubuntu import DEFAULT_UBUNTU_RELEASE
@@ -70,10 +71,9 @@ def format_probe_text(report: ProbeReport) -> str:
                 lines.append(f"    - {path}")
 
         if res.related_packages:
-            rel_list = ", ".join(res.related_packages[:15])
-            if len(res.related_packages) > 15:
-                rel_list += f", ... (+{len(res.related_packages) - 15} more)"
-            lines.append(f"  Related packages (same source): {rel_list}")
+            lines.append(
+                f"  Related packages (same source): {format_truncated_list(res.related_packages)}"
+            )
 
         if res.is_metapackage or (
             res.source_type == "archive" and not res.etc_files and res.depends
@@ -83,9 +83,7 @@ def format_probe_text(report: ProbeReport) -> str:
                 res.depends,
                 key=lambda d: (0 if pkg_prefix and d.startswith(pkg_prefix) else 1, d),
             )
-            dep_list = ", ".join(ordered_deps[:15])
-            if len(ordered_deps) > 15:
-                dep_list += f", ... (+{len(ordered_deps) - 15} more)"
+            dep_list = format_truncated_list(ordered_deps)
             if res.is_metapackage:
                 lines.append(
                     f"  Metapackage hint: no configs/units/binaries found; direct depends: {dep_list}"

@@ -68,3 +68,11 @@ class DistroProbeResult:
 class ProbeReport:
     nix_package: str
     results: list[DistroProbeResult] = field(default_factory=list)
+
+
+def format_truncated_list(items: list[str], *, limit: int = 15) -> str:
+    """Formats a comma-separated list, appending a remainder count past limit."""
+    preview = ", ".join(items[:limit])
+    if len(items) > limit:
+        return f"{preview}, ... (+{len(items) - limit} more)"
+    return preview

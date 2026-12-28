@@ -112,21 +112,27 @@ def probe_distro_package(
     active_progress = progress if progress is not None else ProbeProgress()
     options = dict(provider_options or {})
 
-    cache_path = probe_cache_path(
-        resolved_cache,
-        provider.name,
-        package,
-        scope=provider.cache_scope(options),
-    )
-    cached = load_cached_distro_result(
-        cache_path,
-        resolution_source=resolution_source,
-        include_previews=include_previews,
-        include_scripts=include_scripts,
-        max_preview_lines=max_preview_lines,
-        max_preview_bytes=max_preview_bytes,
-        force_refresh=force_refresh,
-    )
+    def _load_cached(
+        target_provider: DistroProvider, source: str
+    ) -> tuple[Path, DistroProbeResult | None]:
+        path = probe_cache_path(
+            resolved_cache,
+            target_provider.name,
+            package,
+            scope=target_provider.cache_scope(options),
+        )
+        result = load_cached_distro_result(
+            path,
+            resolution_source=source,
+            include_previews=include_previews,
+            include_scripts=include_scripts,
+            max_preview_lines=max_preview_lines,
+            max_preview_bytes=max_preview_bytes,
+            force_refresh=force_refresh,
+        )
+        return path, result
+
+    cache_path, cached = _load_cached(provider, resolution_source)
     if cached is not None:
         return cached
 
@@ -148,21 +154,8 @@ def probe_distro_package(
             if provider.fallback_provider is None:
                 raise
             fallback = registry.get(provider.fallback_provider)
-            fb_cache_path = probe_cache_path(
-                resolved_cache,
-                fallback.name,
-                package,
-                scope=fallback.cache_scope(options),
-            )
-            fb_cached = load_cached_distro_result(
-                fb_cache_path,
-                resolution_source=f"{resolution_source}:{fallback.name}",
-                include_previews=include_previews,
-                include_scripts=include_scripts,
-                max_preview_lines=max_preview_lines,
-                max_preview_bytes=max_preview_bytes,
-                force_refresh=force_refresh,
-            )
+            fb_source = f"{resolution_source}:{fallback.name}"
+            fb_cache_path, fb_cached = _load_cached(fallback, fb_source)
             if fb_cached is not None:
                 return fb_cached
             active_progress.set_status(
@@ -170,7 +163,7 @@ def probe_distro_package(
             )
             version, contents = fallback.fetch_and_parse(package, ctx)
             effective_provider = fallback
-            effective_source = f"{resolution_source}:{fallback.name}"
+            effective_source = fb_source
             cache_path = fb_cache_path
 
         result = analyze_archive(
