@@ -1,4 +1,5 @@
 # nix-scribe
+<img src="https://raw.githubusercontent.com/Levizor/nix-scribe/main/.github/assets/professionally-made-diagram.png" width=360>
 
 Generate a NixOS configuration from your existing Linux system. 
 
@@ -11,7 +12,7 @@ It is meant to provide a good starting point for a new configuration.
 The tool implements filesystem scanning. It takes a root of the system as an input and 
 runs various scanners that output NixOS option values based on the filesystem state.
 
-You can find all supported scanners in [src/nix_scribe/scanners](./src/nix_scribe/scanners).
+You can find all supported scanners in [src/nix_scribe/scanners](https://github.com/Levizor/nix-scribe/tree/main/src/nix_scribe/scanners).
 Currently nix-scribe supports mapping:
 
 - **Packages:** explicit packages from `apt`, `dnf`, `pacman`, and `flatpak`, mapped to `nixpkgs` attributes using [pkgmap](https://github.com/Levizor/pkgmap)
@@ -185,7 +186,7 @@ By default, `nix-scribe` scans `/` and writes output to `./nix-config` (change w
 Contributions are welcome.
 Adding as many modules as possible is the main target of the project.
 
-Read [CONTRIBUTING.md](./CONTRIBUTING.md) to better understand how to do that.
+Read [CONTRIBUTING.md](https://github.com/Levizor/nix-scribe/blob/main/CONTRIBUTING.md) to better understand how to do that.
 
 ---
 <small>The project was developed as a bachelor's thesis for the Polish-Japanese Academy of Information Technology</small>
