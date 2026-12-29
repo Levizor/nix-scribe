@@ -245,17 +245,48 @@ def test_ui_print_summary(tmp_path):
     output = string_io.getvalue()
     assert "nix-scribe generation complete" in output
     assert "Target OS:" in output
-    assert "1 configured" in output
-    assert "test" in output
-    assert "configured" in output
-    assert "1 skipped" in output
+    assert "1 configured, 1 skipped" in output
     assert "Packages:" in output
     assert "1 resolved" in output
     assert "1 claimed" in output
     assert "Artifacts:" in output
-    assert "configuration.nix" in output
+    assert "2 files written to" in output
     assert "nix-scribe.log" in output
     assert "pre_existing_stale.txt" not in output
+
+
+def test_ui_print_summary_verbose_shows_trees(tmp_path):
+    output_path = tmp_path / "nix-config"
+    log_file = output_path / "nix-scribe.log"
+    log_file.parent.mkdir(parents=True, exist_ok=True)
+    log_file.write_text("log content", encoding="utf-8")
+
+    string_io = StringIO()
+    console = Console(file=string_io, force_terminal=False, color_system=None)
+
+    script = NixScribe(
+        scanners={},
+        root_path=tmp_path,
+    )
+
+    print_summary(
+        console,
+        context=script.context,
+        claims=script.state.claims,
+        configured=["test.configured"],
+        skipped=["test.skipped"],
+        total_duration=1.23,
+        output_path=output_path,
+        written_paths=[output_path / "configuration.nix"],
+        log_file=log_file,
+        verbose=True,
+    )
+
+    output = string_io.getvalue()
+    assert "test" in output
+    assert "configured" in output
+    assert "configuration.nix" in output
+    assert "nix-scribe.log" in output
 
 
 def test_ui_build_scanners_tree():
