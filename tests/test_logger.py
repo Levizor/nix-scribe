@@ -57,6 +57,27 @@ def test_setup_logging_debug_flag_configures_rich_handler():
     assert mod_handler._log_render.show_path is True
 
 
+def test_cli_version_flag_does_not_create_log_file(tmp_path: Path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    result = runner.invoke(app, ["--version"])
+    assert result.exit_code == 0
+    assert result.output.startswith("nix-scribe ")
+    assert not (tmp_path / "nix-scribe.log").exists()
+
+
+def test_cli_version_flag_handles_missing_metadata(tmp_path: Path, monkeypatch):
+    from importlib.metadata import PackageNotFoundError
+
+    monkeypatch.chdir(tmp_path)
+    with patch(
+        "nix_scribe.cli.main.pkg_version",
+        side_effect=PackageNotFoundError("nix-scribe-py"),
+    ):
+        result = runner.invoke(app, ["--version"])
+    assert result.exit_code == 0
+    assert result.output.strip() == "nix-scribe unknown"
+
+
 def test_cli_list_scanners_does_not_create_log_file(tmp_path: Path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     result = runner.invoke(app, ["--list-scanners"])
