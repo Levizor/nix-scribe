@@ -322,6 +322,7 @@ def main(
             omitted_defaults=len(scribe.stripped_defaults),
             secrets_count=len(scribe.matched_secrets),
             secrets_handler=secrets_handler.name,
+            verbose=verbosity >= 2,
         )
     except (
         InvalidScannerError,

@@ -154,6 +154,7 @@ def print_summary(
     omitted_defaults: int = 0,
     secrets_count: int = 0,
     secrets_handler: str = "redact",
+    verbose: bool = False,
 ) -> None:
     """Renders the end-of-run Rich execution summary panel."""
     grid = Table.grid(padding=(0, 2))
@@ -177,15 +178,29 @@ def print_summary(
 
     grid.add_row("", "")
 
-    grid.add_row("Scanners:", build_scanners_tree(configured))
-
-    if skipped:
-        reason = (
-            "no non-default configuration"
-            if omitted_defaults > 0
-            else "no configuration detected"
+    if verbose:
+        grid.add_row("Scanners:", build_scanners_tree(configured))
+        if skipped:
+            reason = (
+                "no non-default configuration"
+                if omitted_defaults > 0
+                else "no configuration detected"
+            )
+            grid.add_row("", f"[dim]{len(skipped)} skipped ({reason})[/dim]")
+    else:
+        configured_text = (
+            f"[bold green]{len(configured)} configured[/bold green]"
+            if configured
+            else "[yellow]0 configured[/yellow]"
         )
-        grid.add_row("", f"[dim]{len(skipped)} skipped ({reason})[/dim]")
+        if skipped:
+            reason = (
+                "no non-default configuration"
+                if omitted_defaults > 0
+                else "no configuration detected"
+            )
+            configured_text += f", [dim]{len(skipped)} skipped ({reason})[/dim]"
+        grid.add_row("Scanners:", configured_text)
 
     if omitted_defaults:
         noun = "option" if omitted_defaults == 1 else "options"
@@ -247,7 +262,20 @@ def print_summary(
 
     if artifacts:
         grid.add_row("", "")
-        grid.add_row("Artifacts:", build_artifacts_tree(artifacts))
+        if verbose:
+            grid.add_row("Artifacts:", build_artifacts_tree(artifacts))
+        else:
+            file_noun = "file" if len(artifacts) == 1 else "files"
+            summary = (
+                f"[bold]{len(artifacts)} {file_noun}[/bold] written to {output_path}"
+            )
+            if log_file and log_file.exists():
+                try:
+                    log_display = str(log_file.relative_to(output_path))
+                except ValueError:
+                    log_display = str(log_file)
+                summary += f" [dim](incl. {log_display})[/dim]"
+            grid.add_row("Artifacts:", summary)
 
     panel = Panel(
         grid,
