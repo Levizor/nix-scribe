@@ -412,3 +412,22 @@ def test_limine_modern_evaluates_against_nixos(
     mod = limine.scan(SystemContext(tmp_path))
     assert mod is not None
     assert assert_nix_evaluates(mod).ok
+
+
+def test_limine_scanner_skips_non_image_wallpaper_entries(tmp_path: Path) -> None:
+    limine_dir = tmp_path / "boot/limine"
+    limine_dir.mkdir(parents=True)
+    (limine_dir / "bg.jpg").write_bytes(b"\xff\xd8\xff")
+    (limine_dir / "PREVIEW.md").write_text("# preview\n", encoding="utf-8")
+    (limine_dir / "credit.md").write_text("artist credit\n", encoding="utf-8")
+    (tmp_path / "boot/limine.conf").write_text(
+        "wallpaper: boot():/limine/bg.jpg\n"
+        "wallpaper: boot():/limine/PREVIEW.md\n"
+        "wallpaper: boot():/limine/credit.md\n",
+        encoding="utf-8",
+    )
+
+    mod = limine.scan(SystemContext(tmp_path))
+    assert mod is not None
+    assert mod.style is not None
+    assert [str(a) for a in mod.style.wallpapers] == ["./boot-loader-limine-bg.jpg"]

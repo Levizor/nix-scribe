@@ -31,15 +31,19 @@ def test_read_config_skips_unreadable_file_in_directory(tmp_path: Path) -> None:
     assert reader.read_config("/etc/app.d") == {"FOO": "bar", "BAZ": 42}
 
 
-def test_read_config_missing_and_symlink_loop_return_empty(tmp_path: Path) -> None:
+def test_read_config_missing_and_symlink_loop_return_empty(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     etc = tmp_path / "etc"
     etc.mkdir()
     (etc / "loop_a").symlink_to("/etc/loop_b")
     (etc / "loop_b").symlink_to("/etc/loop_a")
 
     reader = ConfigReader(SystemContext(tmp_path), parse_kv)
-    assert reader.read_config("/etc/does-not-exist.conf") == {}
-    assert reader.read_config("/etc/loop_a") == {}
+    with caplog.at_level(logging.WARNING):
+        assert reader.read_config("/etc/does-not-exist.conf") == {}
+        assert reader.read_config("/etc/loop_a") == {}
+    assert "Failed to read" not in caplog.text
 
 
 def test_read_config_propagates_elevation_request(
