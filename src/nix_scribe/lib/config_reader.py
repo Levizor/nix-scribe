@@ -104,7 +104,7 @@ class ConfigReader:
         return normalize_config(data) if self.normalize else data
 
     def _read_and_parse(self, path: str) -> dict[str, Any] | None:
-        content = self.context.read_file(path)
+        content = self.context.read_optional_file(path)
         if content is None:
             return None
         try:

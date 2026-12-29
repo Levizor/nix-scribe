@@ -62,6 +62,7 @@ BIOS_STAGE2_PATHS = (
     "/boot/limine.sys",
 )
 VALID_WALLPAPER_STYLES = frozenset({"centered", "stretched", "tiled"})
+WALLPAPER_SUFFIXES = frozenset({".png", ".jpg", ".jpeg", ".bmp"})
 _HEX_RGB_RE = re.compile(r"^[0-9a-fA-F]{6}$")
 _HEX_ARGB_RE = re.compile(r"^[0-9a-fA-F]{8}$")
 # Only path-free Limine global options are forwarded to extraConfig; timeout and
@@ -168,6 +169,8 @@ def _load_wallpapers(
             continue
         resource, rel_path = parsed
         if resource != "boot()":
+            continue
+        if Path(rel_path).suffix.lower() not in WALLPAPER_SUFFIXES:
             continue
         full_path = posixpath.normpath(
             posixpath.join(partition_root, rel_path.lstrip("/"))
