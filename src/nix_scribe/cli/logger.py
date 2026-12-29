@@ -106,7 +106,7 @@ def setup_logging(
     )
     core_console.setLevel(core_level)
     # Keep scanner/module records off core_console so they are not printed twice
-    # and --mod-verbosity 0 silences them while still propagating to the root file handler.
+    # and --scanner-verbosity 0 silences them while still propagating to the root file handler.
     core_console.addFilter(
         lambda record: not record.name.startswith(
             ("nix_scribe.scanners", "nix_scribe.modules")

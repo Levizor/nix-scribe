@@ -7,7 +7,7 @@ import typer
 
 from nix_scribe.cli.arguments import validate_paths
 from nix_scribe.cli.logger import attach_log_file, setup_logging
-from nix_scribe.cli.modules_view import print_modules_table, print_modules_tree
+from nix_scribe.cli.scanners_view import print_scanners_table, print_scanners_tree
 from nix_scribe.cli.ui import (
     RichScanObserver,
     create_scan_progress,
@@ -29,7 +29,7 @@ from nix_scribe.lib.loader import (
     discover_entry_point_scanners,
 )
 from nix_scribe.lib.scanner import (
-    InvalidModuleError,
+    InvalidScannerError,
     ScannerFilter,
 )
 from nix_scribe.nixscribe import NixScribe
@@ -108,34 +108,34 @@ def main(
             help="Set verbosity level: 0 - silent, 1 - INFO, 2 - DEBUG",
         ),
     ] = 1,
-    mod_verbosity: Annotated[
+    scanner_verbosity: Annotated[
         int | None,
         typer.Option(
-            "--mod-verbosity",
-            help="Set modules verbosity level: 0 - silent, 1 - INFO, 2 - DEBUG",
+            "--scanner-verbosity",
+            help="Set scanners verbosity level: 0 - silent, 1 - INFO, 2 - DEBUG",
         ),
     ] = None,
-    enable_module: Annotated[
+    enable_scanner: Annotated[
         list[str] | None,
         typer.Option(
             "-e",
-            "--enable-module",
-            help="Enable/whitelist specific module(s) (comma-separated or repeated flags)",
+            "--enable-scanner",
+            help="Enable/whitelist specific scanner(s) (comma-separated or repeated flags)",
         ),
     ] = None,
-    disable_module: Annotated[
+    disable_scanner: Annotated[
         list[str] | None,
         typer.Option(
             "-d",
-            "--disable-module",
-            help="Disable/blacklist specific module(s) (comma-separated or repeated flags)",
+            "--disable-scanner",
+            help="Disable/blacklist specific scanner(s) (comma-separated or repeated flags)",
         ),
     ] = None,
     only: Annotated[
         list[str] | None,
         typer.Option(
             "--only",
-            help="Only run specific module(s) (comma-separated or repeated flags)",
+            help="Only run specific scanner(s) (comma-separated or repeated flags)",
         ),
     ] = None,
     plugin: Annotated[
@@ -146,18 +146,18 @@ def main(
             help="Load plugin Python package location or file/directory path (comma-separated or repeated flags)",
         ),
     ] = None,
-    list_modules: Annotated[
+    list_scanners: Annotated[
         bool,
         typer.Option(
-            "--list-modules",
-            help="List all available modules and their default states, then exit",
+            "--list-scanners",
+            help="List all available scanners and their default states, then exit",
         ),
     ] = False,
-    list_modules_tree: Annotated[
+    list_scanners_tree: Annotated[
         bool,
         typer.Option(
-            "--list-modules-tree",
-            help="List all available modules in a hierarchical tree view, then exit",
+            "--list-scanners-tree",
+            help="List all available scanners in a hierarchical tree view, then exit",
         ),
     ] = False,
     log_file: Annotated[
@@ -176,24 +176,26 @@ def main(
     ] = False,
 ):
     mod_level = ModularizationLevel(modularization)
-    resolved_mod_verbosity = verbosity if mod_verbosity is None else mod_verbosity
+    resolved_scanner_verbosity = (
+        verbosity if scanner_verbosity is None else scanner_verbosity
+    )
     plugins = ScannerFilter._parse(plugin)
     resolved_log_file = (
         None if no_log_file else (log_file or (output_path / "nix-scribe.log"))
     )
 
-    console = setup_logging(verbosity, resolved_mod_verbosity, log_file=None)
+    console = setup_logging(verbosity, resolved_scanner_verbosity, log_file=None)
 
     loader = ScannerLoader()
-    valid_modules = loader.discover()
+    valid_scanners = loader.discover()
     log_init = logging.getLogger(__name__)
     try:
         for name, scanner in discover_entry_point_scanners().items():
-            if name in valid_modules:
+            if name in valid_scanners:
                 log_init.warning(
                     "Entry-point scanner '%s' overrides existing scanner.", name
                 )
-            valid_modules[name] = scanner
+            valid_scanners[name] = scanner
     except PluginLoadError as e:
         console.print(f"[bold red]Error:[/] {e}")
         raise typer.Exit(code=1) from e
@@ -206,34 +208,38 @@ def main(
             else:
                 plugin_loader = ScannerLoader(scanners_package=plugin_item)
             for name, scanner in plugin_loader.discover().items():
-                if name in valid_modules:
+                if name in valid_scanners:
                     log_init.warning(
                         "Plugin scanner '%s' from '%s' overrides existing scanner.",
                         name,
                         plugin_item,
                     )
-                valid_modules[name] = scanner
+                valid_scanners[name] = scanner
         except (ImportError, FileNotFoundError, PluginLoadError) as e:
             raise typer.BadParameter(
                 f"Failed to load plugin '{plugin_item}': {e}"
             ) from e
 
     filter_spec = ScannerFilter.from_raw(
-        enable=enable_module,
-        disable=disable_module,
+        enable=enable_scanner,
+        disable=disable_scanner,
         only=only,
     )
 
     try:
-        if list_modules_tree:
-            print_modules_tree(console, modules=valid_modules, filter_spec=filter_spec)
+        if list_scanners_tree:
+            print_scanners_tree(
+                console, scanners=valid_scanners, filter_spec=filter_spec
+            )
             raise typer.Exit(code=0)
 
-        if list_modules:
-            print_modules_table(console, modules=valid_modules, filter_spec=filter_spec)
+        if list_scanners:
+            print_scanners_table(
+                console, scanners=valid_scanners, filter_spec=filter_spec
+            )
             raise typer.Exit(code=0)
 
-        active_modules = filter_spec.filter(valid_modules)
+        active_scanners = filter_spec.filter(valid_scanners)
         exporter = get_exporter(export_format)
         secrets_handler = get_secrets_handler(secrets)
 
@@ -256,7 +262,7 @@ def main(
 
         overall_start = time.perf_counter()
         scribe = NixScribe(
-            scanners=active_modules,
+            scanners=active_scanners,
             root_path=root_path,
             prompt_sudo=lambda scanner, path: prompt_for_sudo(
                 console, scanner, path, auto_confirm=confirm
@@ -296,7 +302,11 @@ def main(
             secrets_count=len(scribe.matched_secrets),
             secrets_handler=secrets_handler.name,
         )
-    except (InvalidModuleError, UnknownExporterError, UnknownSecretsHandlerError) as e:
+    except (
+        InvalidScannerError,
+        UnknownExporterError,
+        UnknownSecretsHandlerError,
+    ) as e:
         raise typer.BadParameter(str(e)) from e
 
 

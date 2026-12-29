@@ -121,8 +121,8 @@ def build_artifacts_tree(artifact_paths: list[str]) -> Tree | str:
     )
 
 
-def build_modules_tree(configured_names: list[str]) -> Tree | str:
-    """Builds a hierarchical Rich tree representation of configured module paths."""
+def build_scanners_tree(configured_names: list[str]) -> Tree | str:
+    """Builds a hierarchical Rich tree representation of configured scanner paths."""
     if not configured_names:
         return "[yellow]0 configured[/yellow]"
 
@@ -177,7 +177,7 @@ def print_summary(
 
     grid.add_row("", "")
 
-    grid.add_row("Modules:", build_modules_tree(configured))
+    grid.add_row("Scanners:", build_scanners_tree(configured))
 
     if skipped:
         reason = (
