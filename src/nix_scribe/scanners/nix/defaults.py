@@ -14,7 +14,7 @@ LATEST_STATE_VERSION = "26.11"
 
 STATE_VERSION_COMMENT = (
     "Set to the NixOS release you originally installed. "
-    "Do not bump this blindly on an existing system. "
+    "Do not bump this blindly on an existing system.\n"
     "Read more: https://search.nixos.org/options?query=system.stateVersion&type=options#show=option%253Asystem.stateVersion"
 )
 EXPERIMENTAL_FEATURES_COMMENT = r"Still experimental btw ¯\_(ツ)_/¯"
