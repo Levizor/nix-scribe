@@ -5,7 +5,6 @@ from pathlib import Path
 from typing import Any
 
 import pkgmap
-
 from nix_scribe_tools.probe.analyzer import analyze_archive
 from nix_scribe_tools.probe.cache import (
     get_probe_cache_dir,
