@@ -1,5 +1,6 @@
 import logging
 import time
+from importlib.metadata import PackageNotFoundError, version as pkg_version
 from pathlib import Path
 from typing import Annotated
 
@@ -39,6 +40,17 @@ app = typer.Typer(
     help="Generate nix configuration from existing system",
     add_completion=True,
 )
+
+
+def _version_callback(value: bool) -> None:
+    if not value:
+        return
+    try:
+        installed_version = pkg_version("nix-scribe-py")
+    except PackageNotFoundError:
+        installed_version = "unknown"
+    typer.echo(f"nix-scribe {installed_version}")
+    raise typer.Exit()
 
 
 @app.command()
@@ -172,6 +184,15 @@ def main(
         typer.Option(
             "--no-log-file",
             help="Disable writing log file",
+        ),
+    ] = False,
+    version: Annotated[
+        bool,
+        typer.Option(
+            "--version",
+            callback=_version_callback,
+            is_eager=True,
+            help="Show the version and exit",
         ),
     ] = False,
 ):
