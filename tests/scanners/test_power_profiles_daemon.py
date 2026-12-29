@@ -70,14 +70,28 @@ def test_power_profiles_daemon_enabled_and_masked(tmp_path: Path) -> None:
     "conflicting_unit",
     ["tlp.service", "tlp-pd.service", "auto-cpufreq.service"],
 )
-def test_power_profiles_daemon_yields_when_conflicting_service_enabled(
+def test_power_profiles_daemon_disables_when_conflicting_service_enabled(
     tmp_path: Path,
     conflicting_unit: str,
 ) -> None:
     _write_unit(tmp_path, "power-profiles-daemon.service")
     _enable_unit(tmp_path, conflicting_unit)
 
-    assert power_profiles_daemon.scan(SystemContext(tmp_path)) is None
+    mod = power_profiles_daemon.scan(SystemContext(tmp_path))
+    assert mod is not None
+    assert mod.enable is False
+    assert mod.resolve_claims() == set()
+
+
+def test_power_profiles_daemon_disables_without_unit_when_tlp_enabled(
+    tmp_path: Path,
+) -> None:
+    _enable_unit(tmp_path, "tlp.service")
+
+    mod = power_profiles_daemon.scan(SystemContext(tmp_path))
+    assert mod is not None
+    assert mod.enable is False
+    assert mod.resolve_claims() == set()
 
 
 def test_power_profiles_daemon_ignores_disabled_tlp_unit(tmp_path: Path) -> None:
