@@ -57,16 +57,16 @@ def test_setup_logging_debug_flag_configures_rich_handler():
     assert mod_handler._log_render.show_path is True
 
 
-def test_cli_list_modules_does_not_create_log_file(tmp_path: Path, monkeypatch):
+def test_cli_list_scanners_does_not_create_log_file(tmp_path: Path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    result = runner.invoke(app, ["--list-modules"])
+    result = runner.invoke(app, ["--list-scanners"])
     assert result.exit_code == 0
     assert not (tmp_path / "nix-scribe.log").exists()
 
 
-def test_cli_list_modules_tree_does_not_create_log_file(tmp_path: Path, monkeypatch):
+def test_cli_list_scanners_tree_does_not_create_log_file(tmp_path: Path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    result = runner.invoke(app, ["--list-modules-tree"])
+    result = runner.invoke(app, ["--list-scanners-tree"])
     assert result.exit_code == 0
     assert not (tmp_path / "nix-scribe.log").exists()
 

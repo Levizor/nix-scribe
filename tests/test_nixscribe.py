@@ -6,7 +6,7 @@ from unittest.mock import MagicMock
 import pytest
 from rich.console import Console
 
-from nix_scribe.cli.ui import build_artifacts_tree, build_modules_tree, print_summary
+from nix_scribe.cli.ui import build_artifacts_tree, build_scanners_tree, print_summary
 from nix_scribe.export import (
     ClassicExporter,
     NixRenderer,
@@ -258,10 +258,10 @@ def test_ui_print_summary(tmp_path):
     assert "pre_existing_stale.txt" not in output
 
 
-def test_ui_build_modules_tree():
-    assert build_modules_tree([]) == "[yellow]0 configured[/yellow]"
+def test_ui_build_scanners_tree():
+    assert build_scanners_tree([]) == "[yellow]0 configured[/yellow]"
 
-    tree = build_modules_tree(
+    tree = build_scanners_tree(
         [
             "boot.kernel",
             "boot.loader.systemd-boot",

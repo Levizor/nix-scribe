@@ -2,7 +2,7 @@ import pytest
 
 from nix_scribe.lib.claims import ClaimRegistry
 from nix_scribe.lib.context import SystemContext
-from nix_scribe.lib.scanner import InvalidModuleError, Scanner, ScannerFilter
+from nix_scribe.lib.scanner import InvalidScannerError, Scanner, ScannerFilter
 from nix_scribe.lib.state import ScanState
 
 
@@ -62,32 +62,32 @@ def test_filter_modules_default_and_disable():
     assert list(filtered_only.keys()) == ["security.pam"]
 
 
-def test_validate_patterns_invalid_module():
-    mock_modules = {"boot.loader.grub": Scanner("boot.loader.grub")}
+def test_validate_patterns_invalid_scanner():
+    mock_scanners = {"boot.loader.grub": Scanner("boot.loader.grub")}
 
-    with pytest.raises(InvalidModuleError) as exc_info:
-        ScannerFilter.from_raw(disable=["non_existent_module"]).filter(mock_modules)
+    with pytest.raises(InvalidScannerError) as exc_info:
+        ScannerFilter.from_raw(disable=["non_existent_scanner"]).filter(mock_scanners)
 
-    assert "non_existent_module" in str(exc_info.value)
+    assert "non_existent_scanner" in str(exc_info.value)
 
 
-def test_print_modules_table(capsys):
-    from nix_scribe.cli.modules_view import print_modules_table
+def test_print_scanners_table(capsys):
+    from nix_scribe.cli.scanners_view import print_scanners_table
 
     sample = {"programs.git": Scanner("programs.git")}
-    print_modules_table(modules=sample)
+    print_scanners_table(scanners=sample)
     captured = capsys.readouterr()
-    assert "Discovered Modules" in captured.out or "Module Name" in captured.out
+    assert "Discovered Scanners" in captured.out or "Scanner Name" in captured.out
     assert "programs.git" in captured.out
 
 
-def test_print_modules_tree(capsys):
-    from nix_scribe.cli.modules_view import print_modules_tree
+def test_print_scanners_tree(capsys):
+    from nix_scribe.cli.scanners_view import print_scanners_tree
 
     sample = {"programs.git": Scanner("programs.git")}
-    print_modules_tree(modules=sample)
+    print_scanners_tree(scanners=sample)
     captured = capsys.readouterr()
-    assert "nix-scribe Modules" in captured.out or "Modules Tree" in captured.out
+    assert "nix-scribe Scanners" in captured.out
     assert "git" in captured.out
 
 

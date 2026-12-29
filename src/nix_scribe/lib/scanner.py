@@ -52,14 +52,14 @@ class ScannerFilter:
         ]
 
     def matches(self, name: str, patterns: Sequence[str]) -> bool:
-        """Returns True if module name matches any pattern in patterns."""
+        """Returns True if scanner name matches any pattern in patterns."""
         return any(
             fnmatch.fnmatch(name, pat) or fnmatch.fnmatch(name, f"{pat}.*")
             for pat in patterns
         )
 
     def is_active(self, name: str, is_default_blacklisted: bool) -> bool:
-        """Determines if a module is active under this filter spec."""
+        """Determines if a scanner is active under this filter spec."""
         if self.only and not self.matches(name, self.only):
             return False
 
@@ -72,7 +72,7 @@ class ScannerFilter:
         return True
 
     def get_status(self, name: str, is_default_blacklisted: bool) -> str:
-        """Computes the status label for a module under this filter spec."""
+        """Computes the status label for a scanner under this filter spec."""
         if self.is_active(name, is_default_blacklisted):
             if is_default_blacklisted and self.matches(name, self.enable):
                 return "[green]enabled (via CLI)[/green]"
@@ -86,27 +86,27 @@ class ScannerFilter:
                 return "[yellow]disabled (default)[/yellow]"
             return "[yellow]disabled[/yellow]"
 
-    def validate_patterns(self, modules: dict[str, Scanner]) -> None:
+    def validate_patterns(self, scanners: dict[str, Scanner]) -> None:
         """Validates that every user-supplied pattern matches at least one scanner."""
         options = (
-            (self.enable, "--enable-module (-e)"),
-            (self.disable, "--disable-module (-d)"),
+            (self.enable, "--enable-scanner (-e)"),
+            (self.disable, "--disable-scanner (-d)"),
             (self.only, "--only"),
         )
         for patterns, option_name in options:
             for pattern in patterns:
-                if not any(self.matches(name, [pattern]) for name in modules):
-                    raise InvalidModuleError(
-                        f"Module pattern '{pattern}' specified in {option_name} did not match any available module."
+                if not any(self.matches(name, [pattern]) for name in scanners):
+                    raise InvalidScannerError(
+                        f"Scanner pattern '{pattern}' specified in {option_name} did not match any available scanner."
                     )
 
-    def filter(self, modules: dict[str, Scanner]) -> dict[str, Scanner]:
+    def filter(self, scanners: dict[str, Scanner]) -> dict[str, Scanner]:
         """Filters scanners using default_enabled plus --only, -e, and -d rules."""
-        self.validate_patterns(modules)
+        self.validate_patterns(scanners)
         return {
-            name: mod
-            for name, mod in modules.items()
-            if self.is_active(name, not mod.default_enabled)
+            name: scanner
+            for name, scanner in scanners.items()
+            if self.is_active(name, not scanner.default_enabled)
         }
 
 
@@ -184,8 +184,8 @@ class Scanner:
         return decorator
 
 
-class InvalidModuleError(ValueError):
-    """Raised when a user-specified module pattern does not match any available module."""
+class InvalidScannerError(ValueError):
+    """Raised when a user-specified scanner pattern does not match any available scanner."""
 
 
 def presence_scanner(
