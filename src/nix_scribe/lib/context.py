@@ -14,8 +14,9 @@ import subprocess
 from collections import deque
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
+from functools import cached_property
 from pathlib import Path
-from typing import Optional, TypeVar
+from typing import Literal, Optional, TypeVar
 
 from nix_scribe.lib.packages import (
     DiscoveredPackage,
@@ -85,13 +86,14 @@ def format_os_display(os_info: dict[str, str], arch: str | None = None) -> str:
     return f"{pretty_name}{version_str} ({resolved_arch})"
 
 
-# Inherit from BaseException so broad `except Exception` blocks in scanners/managers
-# cannot swallow sudo elevation prompts.
-class ElevationRequest(BaseException):
-    def __init__(self, target: str, description: str):
-        self.target = target
-        self.description = description
-        super().__init__(f"Access denied to {target}. {description}")
+class _CommandError(RuntimeError):
+    """Internal error raised when a privileged helper subprocess fails."""
+
+    def __init__(self, stderr: str, *, returncode: int | None = None) -> None:
+        self.stderr = stderr.strip()
+        self.returncode = returncode
+        msg = f"Command failed: {self.stderr}" if self.stderr else "Command failed"
+        super().__init__(msg)
 
 
 class SystemContext:
@@ -100,20 +102,63 @@ class SystemContext:
         root: Path,
         use_sudo: bool = False,
         *,
+        request_elevation: Callable[[str], bool] | None = None,
+        on_permission_denied: Callable[[str], None] | None = None,
         package_managers: Sequence[type[PackageManager]] | None = None,
         package_resolver: PackageResolver | None = None,
     ):
         self.root = root
-        self.use_sudo = use_sudo
+        self._sudo_state: Literal["unknown", "granted", "declined"] = (
+            "granted" if use_sudo else "unknown"
+        )
+        self._request_elevation = request_elevation
+        self._on_permission_denied = on_permission_denied
+        self._denial_capture_stack: list[list[str]] = []
+        self._suppress_denial_depth: int = 0
         self._registered_package_managers = (
             tuple(package_managers) if package_managers is not None else None
         )
         self._package_resolver = package_resolver
-        self._os_info: dict[str, str] | None = None
-        self._systemctl: Systemctl | None = None
-        self._user_systemctl: Systemctl | None = None
         self._packages: PackageState | None = None
-        self._package_managers: list[PackageManager] | None = None
+
+    @property
+    def use_sudo(self) -> bool:
+        return self._sudo_state == "granted"
+
+    @use_sudo.setter
+    def use_sudo(self, value: bool) -> None:
+        if value:
+            self._mark_sudo_granted()
+        elif self._sudo_state == "granted":
+            self._sudo_state = "unknown"
+
+    @contextmanager
+    def capture_permission_denials(self) -> Iterator[list[str]]:
+        """Captures paths denied due to permissions within the active block."""
+        bucket: list[str] = []
+        self._denial_capture_stack.append(bucket)
+        try:
+            yield bucket
+        finally:
+            self._denial_capture_stack.pop()
+
+    @contextmanager
+    def suppress_permission_denials(self) -> Iterator[None]:
+        """Suppresses permission-denied recording for opportunistic probes."""
+        self._suppress_denial_depth += 1
+        try:
+            yield
+        finally:
+            self._suppress_denial_depth -= 1
+
+    def _record_permission_denied(self, path: str) -> None:
+        if self._suppress_denial_depth > 0:
+            return
+        for bucket in self._denial_capture_stack:
+            if path not in bucket:
+                bucket.append(path)
+        if self._on_permission_denied is not None:
+            self._on_permission_denied(path)
 
     def detect_os_info(self) -> dict[str, str]:
         """Reads and parses distribution info from /etc/os-release or /usr/lib/os-release."""
@@ -127,11 +172,9 @@ class SystemContext:
                     logger.debug("Failed to read os-release at %s: %s", path, e)
         return {}
 
-    @property
+    @cached_property
     def os_info(self) -> dict[str, str]:
-        if self._os_info is None:
-            self._os_info = self.detect_os_info()
-        return self._os_info
+        return self.detect_os_info()
 
     def log_target_info(self) -> None:
         """Logs the target root path, detected OS, and host architecture."""
@@ -145,23 +188,17 @@ class SystemContext:
                 platform.machine(),
             )
 
-    @property
+    @cached_property
     def systemctl(self) -> Systemctl:
-        if self._systemctl is None:
-            self._systemctl = Systemctl(self)
-        return self._systemctl
+        return Systemctl(self)
 
-    @property
+    @cached_property
     def user_systemctl(self) -> Systemctl:
-        if self._user_systemctl is None:
-            self._user_systemctl = Systemctl(self, paths=USER_UNIT_PATHS)
-        return self._user_systemctl
+        return Systemctl(self, paths=USER_UNIT_PATHS)
 
-    @property
-    def package_managers(self) -> list[PackageManager]:
-        if self._package_managers is None:
-            self._package_managers = self._detect_package_managers()
-        return self._package_managers
+    @cached_property
+    def package_managers(self) -> tuple[PackageManager, ...]:
+        return tuple(self._detect_package_managers())
 
     @property
     def package_manager(self) -> PackageManager | None:
@@ -180,16 +217,19 @@ class SystemContext:
             candidates = BUILTIN_PACKAGE_MANAGERS
         for pm_cls in candidates:
             pm = pm_cls()
-            if pm.detect(self):
-                logger.info("Detected package manager: %s", pm.name)
-                detected.append(pm)
+            try:
+                if pm.detect(self):
+                    logger.info("Detected package manager: %s", pm.name)
+                    detected.append(pm)
+            except Exception as e:
+                logger.warning("Failed detecting package manager %s: %s", pm.name, e)
         if not detected:
             logger.warning("No supported package manager detected")
         return detected
 
     @property
     def cached_packages(self) -> PackageState | None:
-        """Returns already-resolved package state without triggering discovery."""
+        """Returns already-discovered packages without triggering package discovery."""
         return self._packages
 
     @property
@@ -297,44 +337,48 @@ class SystemContext:
 
     def _privileged_test(self, rpath: Path, flag: str) -> bool:
         try:
-            self._run_command(["sudo", "-n", "test", flag, str(rpath)])
+            self._run_command(["sudo", "-n", "test", flag, str(rpath)], text=True)
             return True
-        except RuntimeError:
-            return False
-
-    def path_exists(self, path: str | Path) -> bool:
-        try:
-            rpath = self.resolve_path(path) if isinstance(path, str) else path
-            return self._with_elevation(
-                str(path),
-                unprivileged=lambda: rpath.stat() is not None,
-                privileged=lambda: self._privileged_test(rpath, "-e"),
-            )
-        except (FileNotFoundError, NotADirectoryError):
-            return False
-        except OSError as e:
-            if e.errno == errno.ELOOP:
+        except _CommandError as e:
+            # `test` returns exit code 1 with empty stderr when the predicate is false;
+            # non-1 exits or non-empty stderr indicate sudo/test itself failed.
+            if e.returncode == 1 and not e.stderr:
                 return False
             raise
 
-    def is_symlink(self, path: str | Path) -> bool:
+    def _check_path(
+        self,
+        path: str | Path,
+        unprivileged: Callable[[Path], bool],
+        sudo_flag: str,
+        *,
+        follow_final: bool = True,
+    ) -> bool:
         try:
             rpath = (
-                self.resolve_path(path, follow_final=False)
+                self.resolve_path(path, follow_final=follow_final)
                 if isinstance(path, str)
                 else path
             )
             return self._with_elevation(
                 str(path),
-                unprivileged=lambda: rpath.is_symlink(),
-                privileged=lambda: self._privileged_test(rpath, "-h"),
+                unprivileged=lambda: unprivileged(rpath),
+                privileged=lambda: self._privileged_test(rpath, sudo_flag),
             )
-        except (FileNotFoundError, NotADirectoryError):
+        except (FileNotFoundError, NotADirectoryError, PermissionError):
             return False
         except OSError as e:
             if e.errno == errno.ELOOP:
                 return False
             raise
+
+    def path_exists(self, path: str | Path) -> bool:
+        return self._check_path(path, lambda p: p.stat() is not None, "-e")
+
+    def is_symlink(self, path: str | Path) -> bool:
+        return self._check_path(
+            path, lambda p: p.is_symlink(), "-h", follow_final=False
+        )
 
     def is_masked(self, path: str) -> bool:
         """Returns True when path is a symlink that resolves to /dev/null."""
@@ -348,37 +392,29 @@ class SystemContext:
         )
 
     def stat(self, path: str) -> os.stat_result | None:
+        """Performs an unprivileged stat, recording permission denials without elevating.
+
+        May still record denials under sudo on mode-0700 parents (which can trigger
+        ``--strict`` failures).
+        """
         try:
             resolved = self.resolve_path(path)
             return resolved.stat()
+        except PermissionError:
+            self._record_permission_denied(path)
+            return None
         except OSError:
             return None
 
-    def _stat_mode_matches(
-        self,
-        path: str,
-        predicate: Callable[[int], bool],
-        sudo_flag: str,
-    ) -> bool:
-        try:
-            rpath = self.resolve_path(path)
-            return self._with_elevation(
-                path,
-                unprivileged=lambda: predicate(rpath.stat().st_mode),
-                privileged=lambda: self._privileged_test(rpath, sudo_flag),
-            )
-        except (FileNotFoundError, NotADirectoryError):
-            return False
-        except OSError as e:
-            if e.errno == errno.ELOOP:
-                return False
-            raise
-
     def is_dir(self, path: str) -> bool:
-        return self._stat_mode_matches(path, stat_module.S_ISDIR, "-d")
+        return self._check_path(
+            path, lambda p: stat_module.S_ISDIR(p.stat().st_mode), "-d"
+        )
 
     def is_file(self, path: str) -> bool:
-        return self._stat_mode_matches(path, stat_module.S_ISREG, "-f")
+        return self._check_path(
+            path, lambda p: stat_module.S_ISREG(p.stat().st_mode), "-f"
+        )
 
     def is_setuid(self, path: str) -> bool:
         st = self.stat(path)
@@ -445,38 +481,91 @@ class SystemContext:
                 capture_output=True,
                 text=text,
             )
+        except FileNotFoundError as e:
+            raise _CommandError("sudo binary not found") from e
         except subprocess.CalledProcessError as e:
             err = e.stderr.decode() if isinstance(e.stderr, bytes) else (e.stderr or "")
-            raise RuntimeError(f"Command failed: {err.strip()}") from e
+            raise _CommandError(err, returncode=e.returncode) from e
+
+    def _mark_sudo_granted(self) -> None:
+        self._sudo_state = "granted"
+        # Keep non-empty os_info; invalidate caches that may gain visibility under sudo.
+        if not self.__dict__.get("os_info"):
+            self.__dict__.pop("os_info", None)
+        for attr in ("systemctl", "user_systemctl", "package_managers"):
+            self.__dict__.pop(attr, None)
 
     def _with_elevation(
         self,
         path: str,
         unprivileged: Callable[[], T],
         privileged: Callable[[], T],
+        *,
+        missing_check_flag: str | None = None,
+        rpath: Path | None = None,
     ) -> T:
         try:
             return unprivileged()
         except PermissionError as exc:
-            if self.use_sudo:
+            if (
+                self._sudo_state == "unknown"
+                and self._request_elevation is not None
+                and self._suppress_denial_depth == 0
+            ):
+                granted = self._request_elevation(path)
+                if granted and self._sudo_state != "granted":
+                    self._mark_sudo_granted()
+                elif not granted:
+                    self._sudo_state = "declined"
+
+            if self._sudo_state == "granted":
                 logger.debug("Falling back to privileged access for %s", path)
-                return privileged()
+                try:
+                    return privileged()
+                except RuntimeError as priv_exc:
+                    if missing_check_flag is not None and rpath is not None:
+                        try:
+                            if not self._privileged_test(rpath, missing_check_flag):
+                                raise FileNotFoundError(path) from priv_exc
+                        except RuntimeError:
+                            pass
+                    logger.warning(
+                        "Privileged access failed for %s: %s", path, priv_exc
+                    )
+                    self._record_permission_denied(path)
+                    raise PermissionError(
+                        f"Privileged access failed for {path}"
+                    ) from priv_exc
+
             logger.debug("Permission denied accessing %s without elevation", path)
-            raise ElevationRequest(path, "Permission denied.") from exc
+            self._record_permission_denied(path)
+            raise PermissionError(f"Permission denied accessing {path}") from exc
 
     def verify_sudo(self) -> bool:
-        logger.debug("Verifying sudo access via 'sudo -v'")
+        # Try passwordless `sudo -n true` before `sudo -v`; cloud images with
+        # NOPASSWD:ALL and a locked password reject `sudo -v`.
+        def _probe_non_interactive() -> bool:
+            subprocess.run(["sudo", "-n", "true"], check=True, capture_output=True)
+            self._mark_sudo_granted()
+            return True
+
+        try:
+            return _probe_non_interactive()
+        except FileNotFoundError:
+            self._sudo_state = "declined"
+            logger.debug("sudo binary not found")
+            return False
+        except subprocess.CalledProcessError:
+            pass
+
         try:
             subprocess.run(["sudo", "-v"], check=True)
-            self.use_sudo = True
-            self._systemctl = None
-            self._user_systemctl = None
-            logger.debug("Sudo verification succeeded")
+            # Confirm non-interactive `sudo -n` works (e.g. not timestamp_timeout=0).
+            return _probe_non_interactive()
         except (subprocess.CalledProcessError, FileNotFoundError):
-            self.use_sudo = False
+            self._sudo_state = "declined"
             logger.debug("Sudo verification failed")
-
-        return self.use_sudo
+            return False
 
     def read_optional_file(self, path: str) -> str | None:
         """Returns file contents if path is a readable regular file, else None."""
@@ -493,7 +582,11 @@ class SystemContext:
                 privileged=lambda: self._run_command(
                     ["sudo", "-n", "cat", str(rpath)], text=True
                 ).stdout,
+                missing_check_flag="-f",
+                rpath=rpath,
             )
+        except (FileNotFoundError, PermissionError):
+            return None
         except (OSError, UnicodeDecodeError, RuntimeError) as e:
             logger.warning("Failed to read %s: %s", path, e)
             return None
@@ -507,7 +600,11 @@ class SystemContext:
                 privileged=lambda: self._run_command(
                     ["sudo", "-n", "cat", str(rpath)]
                 ).stdout,
+                missing_check_flag="-f",
+                rpath=rpath,
             )
+        except (FileNotFoundError, PermissionError):
+            return None
         except (OSError, RuntimeError) as e:
             logger.warning("Failed to read %s: %s", path, e)
             return None
@@ -523,8 +620,10 @@ class SystemContext:
                         ["sudo", "-n", "ls", "-1A", str(rpath)], text=True
                     ).stdout.splitlines()
                 ),
+                missing_check_flag="-d",
+                rpath=rpath,
             )
-        except (FileNotFoundError, NotADirectoryError, RuntimeError):
+        except (FileNotFoundError, NotADirectoryError, PermissionError, RuntimeError):
             return []
         except OSError as e:
             if e.errno == errno.ELOOP:
@@ -600,6 +699,8 @@ class SystemContext:
                 privileged=lambda: self._run_command(
                     ["sudo", "-n", "readlink", str(rpath)], text=True
                 ).stdout.rstrip("\r\n"),
+                missing_check_flag="-h",
+                rpath=rpath,
             )
         except (OSError, RuntimeError):
             return None
@@ -641,8 +742,21 @@ class SystemContext:
     def open_sqlite(self, path: str) -> Iterator[sqlite3.Connection]:
         """Opens a read-only SQLite database connection within the target root."""
         rpath = self.resolve_path(path)
-        conn = sqlite3.connect(f"file:{rpath}?mode=ro", uri=True)
+        data: bytes | None = None
         try:
+            conn = sqlite3.connect(f"file:{rpath}?mode=ro", uri=True)
+        except sqlite3.OperationalError:
+            if not self.path_exists(path):
+                raise
+            # Restricted SQLite DBs (e.g. mode-0600 RPM/DNF DBs) fail direct open;
+            # fall back to an in-memory copy (reads main DB only, skipping WAL sidecars).
+            data = self.read_file_bytes(path)
+            if data is None:
+                raise
+            conn = sqlite3.connect(":memory:")
+        try:
+            if data is not None:
+                conn.deserialize(data)
             yield conn
         finally:
             conn.close()

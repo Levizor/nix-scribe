@@ -123,8 +123,7 @@ def test_systemctl_elevation_fallback(monkeypatch, tmp_path):
     assert ctl.is_enabled("nginx") is True
 
 
-def test_systemctl_elevation_request_without_sudo(monkeypatch, tmp_path):
-    from nix_scribe.lib.context import ElevationRequest
+def test_systemctl_permission_denied_records_denial(monkeypatch, tmp_path):
     from nix_scribe.lib.systemctl import Systemctl
 
     ctx = SystemContext(tmp_path, use_sudo=False)
@@ -134,26 +133,47 @@ def test_systemctl_elevation_request_without_sudo(monkeypatch, tmp_path):
     )
     monkeypatch.setattr(ctx, "path_exists", lambda path: True)
 
-    with pytest.raises(ElevationRequest):
-        Systemctl(ctx)
+    with ctx.capture_permission_denials() as denied:
+        ctl = Systemctl(ctx)
+
+    assert denied
+    assert ctl.exists("nginx") is False
 
 
-def test_systemctl_elevation_request_on_readlink(monkeypatch, tmp_path):
-    from nix_scribe.lib.context import ElevationRequest
+def test_systemctl_in_place_elevation_on_readlink(monkeypatch, tmp_path):
+    import subprocess
+
     from nix_scribe.lib.systemctl import Systemctl
 
-    ctx = SystemContext(tmp_path, use_sudo=False)
-    monkeypatch.setattr(ctx, "path_exists", lambda path: True)
-    monkeypatch.setattr(ctx, "list_directory", lambda path: ["foo.service"])
-    monkeypatch.setattr(ctx, "is_symlink", lambda path: True)
+    prompts: list[str] = []
+    ctx = SystemContext(
+        tmp_path,
+        use_sudo=False,
+        request_elevation=lambda p: (prompts.append(p) or True),
+    )
+    usr_units = tmp_path / "usr/lib/systemd/system"
+    usr_units.mkdir(parents=True)
+    (usr_units / "foo.service").write_text("[Unit]\n", encoding="utf-8")
+    etc_units = tmp_path / "etc/systemd/system/multi-user.target.wants"
+    etc_units.mkdir(parents=True)
+    link = etc_units / "foo.service"
+    link.symlink_to("/usr/lib/systemd/system/foo.service")
 
-    def raise_elevation(path, recursive=False):
-        raise ElevationRequest(path, "Permission denied")
+    monkeypatch.setattr(
+        "os.readlink",
+        lambda path: (_ for _ in ()).throw(PermissionError("denied")),
+    )
+    monkeypatch.setattr(
+        ctx,
+        "_run_command",
+        lambda cmd, text=False: subprocess.CompletedProcess(
+            args=cmd, returncode=0, stdout="/usr/lib/systemd/system/foo.service\n"
+        ),
+    )
 
-    monkeypatch.setattr(ctx, "readlink", raise_elevation)
-
-    with pytest.raises(ElevationRequest):
-        Systemctl(ctx)
+    ctl = Systemctl(ctx)
+    assert prompts == ["/etc/systemd/system/multi-user.target.wants/foo.service"]
+    assert ctl.is_enabled("foo.service") is True
 
 
 def test_systemctl_socket_units(tmp_path):

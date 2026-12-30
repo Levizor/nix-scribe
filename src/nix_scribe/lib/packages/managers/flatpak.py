@@ -60,13 +60,14 @@ class FlatpakManager(PackageManager):
         if context.is_dir(f"{SYSTEM_FLATPAK_DIR}/app"):
             bases.append(SYSTEM_FLATPAK_DIR)
 
-        # Intentional /home exception: GUI stores frequently install Flatpaks with --user,
-        # so check per-user trees even though results emit as system-wide packages today
-        # (can trigger sudo elevation on mode-0700 home directories).
-        for user in context.list_directory(USER_HOME_DIR):
-            user_base = f"{USER_HOME_DIR}/{user}/{USER_FLATPAK_SUBDIR}"
-            if context.is_dir(f"{user_base}/app"):
-                bases.append(user_base)
+        # Intentional /home exception: GUI stores frequently install Flatpaks with --user.
+        # Suppress permission-denied noise on other users' mode-0700 homes so optional
+        # per-user Flatpak probes do not taint system_packages or trigger --strict failures.
+        with context.suppress_permission_denials():
+            for user in context.list_directory(USER_HOME_DIR):
+                user_base = f"{USER_HOME_DIR}/{user}/{USER_FLATPAK_SUBDIR}"
+                if context.is_dir(f"{user_base}/app"):
+                    bases.append(user_base)
 
         return bases
 

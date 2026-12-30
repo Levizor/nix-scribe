@@ -123,12 +123,16 @@ class ConfigReader:
         Results are returned raw unless ``normalize=True``.
         """
         try:
-            rpath = self.context.resolve_path(path)
+            self.context.resolve_path(path)
         except OSError as e:
             logger.warning("Failed to resolve %s: %s", path, e)
             return {}
 
-        if not os.path.isdir(rpath):
+        with self.context.capture_permission_denials() as dir_denials:
+            is_dir = self.context.is_dir(path)
+        if not is_dir:
+            if dir_denials:
+                return {}
             parsed = self._read_and_parse(path)
             return self._finalize(parsed) if parsed is not None else {}
 
@@ -140,7 +144,7 @@ class ConfigReader:
             # list_directory includes dangling symlinks (e.g. systemd /dev/null masks).
             if not self.context.path_exists(file_path):
                 continue
-            if os.path.isdir(self.context.resolve_path(file_path)):
+            if self.context.is_dir(file_path):
                 continue
             config = self._read_and_parse(file_path)
             if config is not None:
@@ -180,10 +184,11 @@ class ConfigReader:
         paths: list[str] = []
         if base_files:
             for base_path in base_files:
-                if not (
-                    self.context.is_symlink(base_path)
-                    or self.context.path_exists(base_path)
-                ):
+                with self.context.capture_permission_denials() as denials:
+                    is_link = self.context.is_symlink(base_path)
+                if denials:
+                    continue
+                if not (is_link or self.context.path_exists(base_path)):
                     continue
                 if not self.context.is_masked(base_path) and self.context.is_file(
                     base_path

@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from nix_scribe.lib.config_reader import ConfigReader
-from nix_scribe.lib.context import ElevationRequest, SystemContext
+from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.kv import parse_kv
 
 
@@ -52,26 +52,46 @@ def test_path_exists_sudo(monkeypatch, tmp_path):
     assert ctx.path_exists("protected_file") is False
 
 
-def test_path_exists_elevation_request(monkeypatch, tmp_path):
-    ctx = SystemContext(tmp_path, use_sudo=False)
+def test_path_exists_permission_denied_and_in_place_elevation(monkeypatch, tmp_path):
     monkeypatch.setattr(
         Path,
         "stat",
         lambda self: (_ for _ in ()).throw(PermissionError("denied")),
     )
-    with pytest.raises(ElevationRequest):
-        ctx.path_exists("protected_file")
+
+    declined = SystemContext(tmp_path, use_sudo=False)
+    with declined.capture_permission_denials() as denied:
+        assert declined.path_exists("protected_file") is False
+    assert denied == ["protected_file"]
+
+    prompts: list[str] = []
+    granted = SystemContext(
+        tmp_path,
+        use_sudo=False,
+        request_elevation=lambda p: (prompts.append(p) or True),
+    )
+    monkeypatch.setattr(
+        granted,
+        "_run_command",
+        lambda cmd, text=False: subprocess.CompletedProcess(
+            args=cmd, returncode=0, stdout=""
+        ),
+    )
+    assert granted.path_exists("protected_file") is True
+    assert granted.use_sudo is True
+    assert prompts == ["protected_file"]
 
 
-def test_is_symlink_elevation_request(monkeypatch, tmp_path):
+def test_is_symlink_permission_denied_records_denial(monkeypatch, tmp_path):
     ctx = SystemContext(tmp_path, use_sudo=False)
     monkeypatch.setattr(
         Path,
         "is_symlink",
         lambda self: (_ for _ in ()).throw(PermissionError("denied")),
     )
-    with pytest.raises(ElevationRequest):
-        ctx.is_symlink("protected_link")
+    with ctx.capture_permission_denials() as denied:
+        assert ctx.is_symlink("protected_link") is False
+    assert denied == ["protected_link"]
 
 
 def test_find_executable_path(context):
@@ -160,14 +180,15 @@ def test_readlink_sudo_failure(monkeypatch, tmp_path):
     assert ctx.readlink("protected_link") is None
 
 
-def test_readlink_elevation_request(monkeypatch, tmp_path):
+def test_readlink_permission_denied_records_denial(monkeypatch, tmp_path):
     ctx = SystemContext(tmp_path, use_sudo=False)
     monkeypatch.setattr(
         "os.readlink",
         lambda path: (_ for _ in ()).throw(PermissionError("denied")),
     )
-    with pytest.raises(ElevationRequest):
-        ctx.readlink("protected_link")
+    with ctx.capture_permission_denials() as denied:
+        assert ctx.readlink("protected_link") is None
+    assert denied == ["protected_link"]
 
 
 def test_readlink_recursive(tmp_path):
@@ -268,15 +289,25 @@ def test_list_directory_sudo(monkeypatch, tmp_path):
     ]
 
 
-def test_elevation_request_raised(monkeypatch, tmp_path):
-    ctx = SystemContext(tmp_path, use_sudo=False)
+def test_elevation_declined_asks_once_and_records_denials(monkeypatch, tmp_path):
+    prompts: list[str] = []
+    ctx = SystemContext(
+        tmp_path,
+        use_sudo=False,
+        request_elevation=lambda p: (prompts.append(p) and False) or False,
+    )
     monkeypatch.setattr(
         Path,
         "read_bytes",
         lambda self: (_ for _ in ()).throw(PermissionError("denied")),
     )
-    with pytest.raises(ElevationRequest, match="Permission denied"):
-        ctx.read_file_bytes("protected.bin")
+    with ctx.capture_permission_denials() as denied:
+        assert ctx.read_file_bytes("protected1.bin") is None
+        assert ctx.read_file_bytes("protected2.bin") is None
+
+    assert prompts == ["protected1.bin"]
+    assert denied == ["protected1.bin", "protected2.bin"]
+    assert ctx.use_sudo is False
 
 
 def test_open_sqlite(tmp_path):
@@ -567,17 +598,17 @@ def test_is_dir_and_is_file_sudo(monkeypatch, tmp_path):
     assert ctx.is_file("protected_file") is False
 
 
-def test_is_dir_and_is_file_elevation_request(monkeypatch, tmp_path):
+def test_is_dir_and_is_file_permission_denied(monkeypatch, tmp_path):
     ctx = SystemContext(tmp_path, use_sudo=False)
     monkeypatch.setattr(
         Path,
         "stat",
         lambda self: (_ for _ in ()).throw(PermissionError("denied")),
     )
-    with pytest.raises(ElevationRequest):
-        ctx.is_dir("protected_dir")
-    with pytest.raises(ElevationRequest):
-        ctx.is_file("protected_file")
+    with ctx.capture_permission_denials() as denied:
+        assert ctx.is_dir("protected_dir") is False
+        assert ctx.is_file("protected_file") is False
+    assert denied == ["protected_dir", "protected_file"]
 
 
 def test_is_setuid(tmp_path):
@@ -753,11 +784,7 @@ def test_read_file_returns_none_on_missing_dir_and_bad_utf8(tmp_path):
     assert ctx.read_file_bytes("/subdir") is None
 
 
-def test_read_file_still_raises_elevation_request(tmp_path, monkeypatch):
-    from pathlib import Path
-
-    from nix_scribe.lib.context import ElevationRequest
-
+def test_read_file_handles_permission_denied_in_place(tmp_path, monkeypatch):
     target = tmp_path / "secret.txt"
     target.write_text("hidden")
 
@@ -771,10 +798,257 @@ def test_read_file_still_raises_elevation_request(tmp_path, monkeypatch):
     monkeypatch.setattr(Path, "read_bytes", deny_bytes)
 
     ctx = SystemContext(tmp_path, use_sudo=False)
-    with pytest.raises(ElevationRequest):
-        ctx.read_file("/secret.txt")
-    with pytest.raises(ElevationRequest):
-        ctx.read_file_bytes("/secret.txt")
+    with ctx.capture_permission_denials() as denied:
+        assert ctx.read_file("/secret.txt") is None
+        assert ctx.read_file_bytes("/secret.txt") is None
+    assert denied == ["/secret.txt"]
+
+
+@pytest.mark.parametrize(
+    ("fail_indices", "expected_ok", "expected_calls"),
+    [
+        (set(), True, [["sudo", "-n", "true"]]),
+        ({0}, True, [["sudo", "-n", "true"], ["sudo", "-v"], ["sudo", "-n", "true"]]),
+        (
+            {0, 2},
+            False,
+            [["sudo", "-n", "true"], ["sudo", "-v"], ["sudo", "-n", "true"]],
+        ),
+    ],
+)
+def test_verify_sudo_flows(
+    tmp_path, monkeypatch, fail_indices, expected_ok, expected_calls
+):
+    calls: list[list[str]] = []
+
+    def fake_run(cmd, **kwargs):
+        idx = len(calls)
+        calls.append(list(cmd))
+        if idx in fail_indices:
+            raise subprocess.CalledProcessError(1, cmd)
+        return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    ctx = SystemContext(tmp_path, use_sudo=False)
+    _ = ctx.systemctl
+    assert ctx.verify_sudo() is expected_ok
+    assert ctx.use_sudo is expected_ok
+    assert calls == expected_calls
+    if expected_ok:
+        assert "systemctl" not in ctx.__dict__
+
+
+def test_cached_metadata_and_isolated_package_manager_detection(tmp_path):
+    from nix_scribe.lib.packages.manager import PackageManager
+    from nix_scribe.lib.packages.models import DiscoveredPackage
+
+    class WorkingPM(PackageManager):
+        name = "working"
+
+        def detect(self, context: SystemContext) -> bool:
+            return True
+
+        def discover_packages(self, context: SystemContext) -> list[DiscoveredPackage]:
+            return []
+
+    class BrokenPM(PackageManager):
+        name = "broken"
+
+        def detect(self, context: SystemContext) -> bool:
+            raise RuntimeError("boom")
+
+        def discover_packages(self, context: SystemContext) -> list[DiscoveredPackage]:
+            return []
+
+    ctx = SystemContext(tmp_path, package_managers=[WorkingPM, BrokenPM])
+    assert "os_info" not in ctx.__dict__
+    assert "package_managers" not in ctx.__dict__
+
+    detected = ctx.package_managers
+    assert [pm.name for pm in detected] == ["working"]
+    assert "package_managers" in ctx.__dict__
+    assert [pm.name for pm in ctx.__dict__["package_managers"]] == ["working"]
+
+
+@pytest.mark.parametrize(
+    ("returncode", "stderr", "expect_denied"),
+    [
+        (1, "", False),
+        (1, "sudo: a password is required\n", True),
+        (2, "", True),
+    ],
+)
+def test_privileged_failure_distinguishes_sudo_error_from_missing_path(
+    tmp_path, monkeypatch, returncode, stderr, expect_denied
+):
+    ctx = SystemContext(tmp_path, use_sudo=True)
+    monkeypatch.setattr(
+        Path,
+        "stat",
+        lambda self: (_ for _ in ()).throw(PermissionError("denied")),
+    )
+    monkeypatch.setattr(
+        subprocess,
+        "run",
+        lambda cmd, **kwargs: (_ for _ in ()).throw(
+            subprocess.CalledProcessError(returncode, cmd, stderr=stderr)
+        ),
+    )
+    with ctx.capture_permission_denials() as denied:
+        assert ctx.path_exists("/target") is False
+    assert denied == (["/target"] if expect_denied else [])
+
+
+def test_verify_sudo_missing_binary_and_cache_invalidation(tmp_path, monkeypatch):
+    from nix_scribe.lib.packages.models import PackageState
+
+    def raise_missing(cmd, **kwargs):
+        raise FileNotFoundError("sudo")
+
+    monkeypatch.setattr(subprocess, "run", raise_missing)
+    ctx_missing = SystemContext(tmp_path, use_sudo=False)
+    assert ctx_missing.verify_sudo() is False
+    assert ctx_missing._sudo_state == "declined"
+
+    # Setting use_sudo = False does not reset an explicit declined decision.
+    ctx_missing.use_sudo = False
+    assert ctx_missing._sudo_state == "declined"
+
+    monkeypatch.setattr(
+        subprocess,
+        "run",
+        lambda cmd, **kwargs: subprocess.CompletedProcess(
+            args=cmd, returncode=0, stdout=""
+        ),
+    )
+    ctx = SystemContext(tmp_path, use_sudo=False)
+    _ = ctx.os_info
+    _ = ctx.systemctl
+    _ = ctx.user_systemctl
+    _ = ctx.package_managers
+    injected = PackageState.empty()
+    ctx.packages = injected
+
+    assert ctx.verify_sudo() is True
+    # Non-empty os_info is retained so summary output keeps the detected distro.
+    assert not ctx.__dict__.get("os_info")
+    assert "systemctl" not in ctx.__dict__
+    assert "user_systemctl" not in ctx.__dict__
+    assert "package_managers" not in ctx.__dict__
+    assert ctx.cached_packages is injected
+
+    # Verify non-empty os_info is preserved when sudo is granted.
+    (tmp_path / "etc").mkdir(exist_ok=True)
+    (tmp_path / "etc" / "os-release").write_text('NAME="TestOS"\n', encoding="utf-8")
+    ctx_os = SystemContext(tmp_path, use_sudo=False)
+    assert ctx_os.os_info == {"NAME": "TestOS"}
+    assert ctx_os.verify_sudo() is True
+    assert ctx_os.__dict__.get("os_info") == {"NAME": "TestOS"}
+
+
+def test_open_sqlite_falls_back_to_elevated_memory_copy(tmp_path, monkeypatch):
+    import sqlite3
+
+    db_file = tmp_path / "restricted.db"
+    conn = sqlite3.connect(db_file)
+    conn.execute("CREATE TABLE items (name TEXT)")
+    conn.execute("INSERT INTO items VALUES ('ok')")
+    conn.commit()
+    conn.close()
+    raw_bytes = db_file.read_bytes()
+
+    real_connect = sqlite3.connect
+
+    def deny_uri_open(database, *args, **kwargs):
+        if isinstance(database, str) and database.startswith("file:"):
+            raise sqlite3.OperationalError("unable to open database file")
+        return real_connect(database, *args, **kwargs)
+
+    monkeypatch.setattr(sqlite3, "connect", deny_uri_open)
+
+    ctx = SystemContext(tmp_path, use_sudo=True)
+    monkeypatch.setattr(
+        Path,
+        "read_bytes",
+        lambda self: (_ for _ in ()).throw(PermissionError("denied")),
+    )
+    monkeypatch.setattr(
+        ctx,
+        "_run_command",
+        lambda cmd, text=False: subprocess.CompletedProcess(
+            args=cmd, returncode=0, stdout=raw_bytes
+        ),
+    )
+
+    with ctx.open_sqlite("/restricted.db") as ro_conn:
+        rows = ro_conn.execute("SELECT name FROM items").fetchall()
+    assert rows == [("ok",)]
+
+
+def test_run_command_missing_sudo_raises_command_error(tmp_path, monkeypatch):
+    from nix_scribe.lib.context import _CommandError
+
+    ctx = SystemContext(tmp_path, use_sudo=True)
+    monkeypatch.setattr(
+        Path,
+        "stat",
+        lambda self: (_ for _ in ()).throw(PermissionError("denied")),
+    )
+    monkeypatch.setattr(
+        subprocess,
+        "run",
+        lambda cmd, **kwargs: (_ for _ in ()).throw(FileNotFoundError("sudo")),
+    )
+
+    with pytest.raises(_CommandError, match="sudo binary not found"):
+        ctx._run_command(["sudo", "-n", "true"])
+
+    with ctx.capture_permission_denials() as denied:
+        assert ctx.path_exists("/restricted") is False
+    assert denied == ["/restricted"]
+
+
+def test_open_sqlite_missing_file_does_not_warn_failed_read(tmp_path, caplog):
+    import logging
+    import sqlite3
+
+    ctx = SystemContext(tmp_path)
+    with caplog.at_level(logging.WARNING):
+        with pytest.raises(sqlite3.OperationalError):
+            with ctx.open_sqlite("/does-not-exist.db"):
+                pass
+    assert "Failed to read" not in caplog.text
+
+
+def test_elevated_missing_path_under_restricted_parent_does_not_record_denial(
+    tmp_path, monkeypatch
+):
+    ctx = SystemContext(tmp_path, use_sudo=True)
+    monkeypatch.setattr(
+        Path,
+        "read_text",
+        lambda self, encoding="utf-8": (_ for _ in ()).throw(PermissionError("denied")),
+    )
+    monkeypatch.setattr(
+        "os.listdir",
+        lambda path: (_ for _ in ()).throw(PermissionError("denied")),
+    )
+    monkeypatch.setattr(
+        "os.readlink",
+        lambda path: (_ for _ in ()).throw(PermissionError("denied")),
+    )
+
+    def fake_run(cmd, **kwargs):
+        # cat/ls/readlink fail with exit 1; follow-up `sudo -n test` exits 1 with empty stderr.
+        raise subprocess.CalledProcessError(1, cmd, stderr="")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+
+    with ctx.capture_permission_denials() as denied:
+        assert ctx.read_file("/root/missing.conf") is None
+        assert ctx.list_directory("/root/missing.d") == []
+        assert ctx.readlink("/root/not-a-link") is None
+    assert denied == []
 
 
 def test_lib_dirs():

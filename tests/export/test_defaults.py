@@ -479,12 +479,8 @@ def test_nixscribe_defaults_mode_custom_contract_and_summary(tmp_path: Path) -> 
     console = Console(file=buf, force_terminal=False, color_system=None)
     print_summary(
         console,
-        context=scribe_strip.context,
-        configured=scribe_strip.configured_scanners,
-        skipped=scribe_strip.skipped_scanners,
-        total_duration=0.1,
+        scribe_strip.build_summary(duration=0.1),
         output_path=tmp_path,
-        omitted_defaults=len(scribe_strip.stripped_defaults),
     )
     summary_text = buf.getvalue()
     assert "2 skipped (no non-default configuration)" in summary_text

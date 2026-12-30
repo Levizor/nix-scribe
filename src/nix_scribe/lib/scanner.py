@@ -12,6 +12,7 @@ from typing import Any, Literal, TypeVar
 from nix_scribe.lib.claims import ClaimRegistry
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.di import ScannerSignature, analyze_signature
+from nix_scribe.lib.diagnostics import Diagnostics
 from nix_scribe.lib.nix_module import NixModule
 from nix_scribe.lib.state import ScanState
 
@@ -120,6 +121,7 @@ DEFAULT_PARAM_TYPES: dict[str, type[Any]] = {
     "ctx": SystemContext,
     "state": ScanState,
     "claims": ClaimRegistry,
+    "diagnostics": Diagnostics,
 }
 
 _ACTIVE_CAPTURE: ContextVar[list[Scanner] | None] = ContextVar(

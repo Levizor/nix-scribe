@@ -483,7 +483,7 @@ def test_nixscribe_users_secrets_handlers_and_strip_cleanup(
 
 
 def test_print_summary_reports_secrets_handlers(tmp_path: Path) -> None:
-    scribe = NixScribe(scanners={}, root_path=tmp_path)
+    from nix_scribe.lib.state import ScanSummary
 
     for handler_name, expected in (
         ("redact", "1 secret redacted (use --secrets include to include)"),
@@ -496,16 +496,14 @@ def test_print_summary_reports_secrets_handlers(tmp_path: Path) -> None:
     ):
         buf = StringIO()
         console = Console(file=buf, width=200, force_terminal=False, color_system=None)
-        print_summary(
-            console,
-            context=scribe.context,
-            configured=["users.users"],
-            skipped=[],
-            total_duration=0.1,
-            output_path=tmp_path,
+        summary = ScanSummary(
+            root=tmp_path,
+            configured=("users.users",),
             secrets_count=1,
             secrets_handler=handler_name,
+            duration=0.1,
         )
+        print_summary(console, summary, output_path=tmp_path)
         assert expected in buf.getvalue()
 
 

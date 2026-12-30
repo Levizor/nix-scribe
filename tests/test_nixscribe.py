@@ -14,7 +14,7 @@ from nix_scribe.export import (
 )
 from nix_scribe.lib.asset import Asset
 from nix_scribe.lib.claims import Claim, ClaimRegistry, PackageClaim
-from nix_scribe.lib.context import ElevationRequest
+from nix_scribe.lib.diagnostics import Diagnostics, Severity
 from nix_scribe.lib.nix_module import NixModule, option
 from nix_scribe.lib.packages import (
     DiscoveredPackage,
@@ -23,7 +23,7 @@ from nix_scribe.lib.packages import (
     ResolvedPackage,
 )
 from nix_scribe.lib.scanner import Scanner, ScannerPhase
-from nix_scribe.lib.state import ScanState
+from nix_scribe.lib.state import PackageSummary, ScanState, ScanStatus, ScanSummary
 from nix_scribe.modules.nixos.programs.git import Git
 from nix_scribe.nixscribe import NixScribe
 from nix_scribe.scanners.environment.system_packages import system_packages
@@ -137,37 +137,105 @@ def test_nixscribe_scan_progress_and_debug_logging(tmp_path, caplog):
     assert cfg.get(("programs", "dummy", "enable")).value is True
 
 
-def test_nixscribe_scan_module_elevation_pause():
-    dummy_mod = Scanner("test.restricted")
+def test_nixscribe_scan_module_elevation_declined_preserves_partial_work(
+    tmp_path, monkeypatch
+):
+    from pathlib import Path
 
-    @dummy_mod.scanner()
-    def scan(context):
-        raise ElevationRequest("/etc/shadow", "Requires root")
+    etc = tmp_path / "etc"
+    etc.mkdir()
+    (etc / "public.conf").write_text("public\n", encoding="utf-8")
+    (etc / "shadow").write_text("root:hash\n", encoding="utf-8")
+
+    real_read_text = Path.read_text
+
+    def selective_deny(self, encoding="utf-8"):
+        if self.name == "shadow":
+            raise PermissionError("denied")
+        return real_read_text(self, encoding=encoding)
+
+    monkeypatch.setattr(Path, "read_text", selective_deny)
+
+    class PartialMod(NixModule, prefix="services.partial"):
+        public_val: str = option()
+        secret_val: str = option()
+
+    partial_scanner = Scanner("services.partial")
+
+    @partial_scanner.scanner()
+    def scan_partial(context) -> PartialMod:
+        return PartialMod(
+            public_val=(context.read_file("/etc/public.conf") or "").strip(),
+            secret_val=context.read_file("/etc/shadow"),
+        )
+
+    restricted_only = Scanner("services.restricted_only")
+
+    @restricted_only.scanner()
+    def scan_restricted(context) -> PartialMod | None:
+        if context.read_file("/etc/shadow") is None:
+            return None
+        return PartialMod(secret_val="ok")
 
     prompt_mock = MagicMock(return_value=False)
     observer = MagicMock()
     script = NixScribe(
-        scanners={"test.restricted": dummy_mod},
+        scanners={
+            "services.partial": partial_scanner,
+            "services.restricted_only": restricted_only,
+        },
+        root_path=tmp_path,
+        use_sudo=False,
         prompt_sudo=prompt_mock,
     )
 
-    script.scan(observer=observer)
+    cfg = script.scan(observer=observer)
 
+    # Prompted once globally; declined decision is remembered without re-prompting.
     observer.on_pause.assert_called_once()
     observer.on_resume.assert_called_once()
-    prompt_mock.assert_called_once_with("test.restricted", "/etc/shadow")
-    assert script.results["test.restricted"] is None
+    prompt_mock.assert_called_once_with("services.partial", "/etc/shadow")
+
+    # Readable data from services.partial is kept while services.restricted_only is marked PERMISSION_DENIED.
+    assert cfg.get(("services", "partial", "public_val")).value == "public"
+    assert script.configured_scanners == ["services.partial"]
+    assert script.permission_denied_scanners == ["services.restricted_only"]
+    assert script.skipped_scanners == []
+    assert (
+        script.records["services.restricted_only"].status
+        == ScanStatus.PERMISSION_DENIED
+    )
+    assert any(
+        d.code == "permission.denied" and d.path == "/etc/shadow"
+        for d in script.diagnostics.warnings
+    )
 
 
-def test_nixscribe_scan_module_elevation_verifies_sudo_while_paused(monkeypatch):
-    events = []
+def test_nixscribe_scan_module_elevation_continues_in_place_while_paused(
+    tmp_path, monkeypatch
+):
+    import subprocess
+    from pathlib import Path
+
+    etc = tmp_path / "etc"
+    etc.mkdir()
+    (etc / "polkit.rules").write_text("allow\n", encoding="utf-8")
+
+    events: list[object] = []
+    calls = {"n": 0}
+
+    class PolkitMod(NixModule, prefix="security.polkit"):
+        rule: str = option()
+
     dummy_mod = Scanner("test.restricted")
 
     @dummy_mod.scanner()
-    def scan(context):
-        if not context.use_sudo:
-            raise ElevationRequest("/etc/polkit-1/rules.d", "Permission denied.")
-        return None
+    def scan(context) -> PolkitMod | None:
+        calls["n"] += 1
+        events.append("scan_enter")
+        content = context.read_file("/etc/polkit.rules")
+        events.append(("scan_got", content))
+        return PolkitMod(rule=content.strip()) if content else None
 
     class RecordingObserver:
         def on_scanner_start(self, scanner_name):
@@ -188,7 +256,22 @@ def test_nixscribe_scan_module_elevation_verifies_sudo_while_paused(monkeypatch)
 
     script = NixScribe(
         scanners={"test.restricted": dummy_mod},
+        root_path=tmp_path,
+        use_sudo=False,
         prompt_sudo=prompt_sudo,
+    )
+
+    monkeypatch.setattr(
+        Path,
+        "read_text",
+        lambda self, encoding="utf-8": (_ for _ in ()).throw(PermissionError("denied")),
+    )
+    monkeypatch.setattr(
+        script.context,
+        "_run_command",
+        lambda cmd, text=False: subprocess.CompletedProcess(
+            args=cmd, returncode=0, stdout="allow\n"
+        ),
     )
 
     def fake_verify_sudo():
@@ -198,14 +281,526 @@ def test_nixscribe_scan_module_elevation_verifies_sudo_while_paused(monkeypatch)
 
     monkeypatch.setattr(script.context, "verify_sudo", fake_verify_sudo)
 
-    script.scan(observer=RecordingObserver())
+    cfg = script.scan(observer=RecordingObserver())
 
+    # Scanner ran ONCE and continued in-place after sudo was granted while paused.
+    assert calls["n"] == 1
+    assert cfg.get(("security", "polkit", "rule")).value == "allow"
     assert events == [
+        "scan_enter",
         "pause",
-        ("prompt", "test.restricted", "/etc/polkit-1/rules.d"),
+        ("prompt", "test.restricted", "/etc/polkit.rules"),
         "verify_sudo",
         "resume",
+        ("scan_got", "allow\n"),
     ]
+
+
+def test_nixscribe_failed_scanner_and_diagnostics_di(tmp_path):
+    class WarnMod(NixModule, prefix="services.warn"):
+        enable: bool = option()
+
+    warn_scanner = Scanner("services.warn")
+
+    @warn_scanner.scanner()
+    def scan_warn(diagnostics: Diagnostics) -> WarnMod:
+        diagnostics.warn("warn.custom", "something could not be migrated")
+        return WarnMod(enable=True)
+
+    broken_scanner = Scanner("environment.system_packages")
+
+    @broken_scanner.scanner()
+    def scan_broken() -> None:
+        raise RuntimeError("pkgmap database unavailable")
+
+    script = NixScribe(
+        scanners={
+            "services.warn": warn_scanner,
+            "environment.system_packages": broken_scanner,
+        },
+        root_path=tmp_path,
+    )
+    script.scan()
+
+    assert script.configured_scanners == ["services.warn"]
+    assert script.failed_scanners == ["environment.system_packages"]
+    assert script.skipped_scanners == []
+    assert script.records["environment.system_packages"].status == ScanStatus.FAILED
+    assert (
+        script.records["environment.system_packages"].error
+        == "pkgmap database unavailable"
+    )
+    assert len(script.diagnostics.warnings) == 1
+    assert script.diagnostics.warnings[0].source == "services.warn"
+    assert len(script.diagnostics.errors) == 1
+    assert script.diagnostics.errors[0].severity == Severity.ERROR
+    assert script.diagnostics.errors[0].source == "environment.system_packages"
+
+
+def test_ui_print_summary_does_not_discover_packages_or_prompt_and_shows_errors(
+    tmp_path,
+):
+    from nix_scribe.lib.packages.managers.apt import AptManager
+
+    (tmp_path / "var/lib/dpkg").mkdir(parents=True)
+    (tmp_path / "var/lib/dpkg/status").write_text("", encoding="utf-8")
+
+    prompt_mock = MagicMock(return_value=False)
+    script = NixScribe(
+        scanners={},
+        root_path=tmp_path,
+        use_sudo=False,
+        prompt_sudo=prompt_mock,
+        package_managers=[AptManager],
+    )
+
+    script.state.diagnostics.error(
+        "scanner.failed",
+        "pkgmap database unavailable",
+        source="environment.system_packages",
+    )
+    script.state.diagnostics.warn(
+        "permission.denied",
+        "Permission denied accessing /etc/shadow",
+        source="users.users",
+    )
+    script.state.record_result(
+        "services.openssh",
+        Git(enable=True),
+        status=ScanStatus.CONFIGURED,
+    )
+    script.state.record_result("console.console", None, status=ScanStatus.NOT_DETECTED)
+    script.state.record_result(
+        "security.sudo", None, status=ScanStatus.PERMISSION_DENIED
+    )
+    script.state.record_result(
+        "environment.system_packages",
+        None,
+        status=ScanStatus.FAILED,
+        error="pkgmap database unavailable",
+    )
+
+    summary = script.build_summary(duration=0.42)
+    prompt_mock.assert_not_called()
+    assert script.context.cached_packages is None
+    assert summary.package_managers == ("apt",)
+    buf = StringIO()
+    console = Console(file=buf, width=200, force_terminal=False, color_system=None)
+    print_summary(console, summary, output_path=tmp_path)
+    out = buf.getvalue()
+    assert "nix-scribe generation completed with errors" in out
+    assert "Package Manager:" in out
+    assert "apt" in out
+    assert "1 permission denied" in out
+    assert "1 failed" in out
+    assert "Errors:" in out
+    assert "pkgmap database unavailable" in out
+    assert "Warnings:" in out
+    assert "Permission denied accessing /etc/shadow" in out
+
+
+@pytest.mark.parametrize(
+    ("case", "extra_args", "expected_code"),
+    [
+        ("raised", [], 1),
+        ("diag_error", [], 1),
+        ("warn", [], 0),
+        ("warn", ["--strict"], 1),
+        ("denied", ["--strict"], 1),
+    ],
+)
+def test_cli_exit_codes(tmp_path, monkeypatch, case, extra_args, expected_code):
+    from pathlib import Path
+
+    from typer.testing import CliRunner
+
+    from nix_scribe.cli.main import app
+
+    root = tmp_path / "root"
+    (root / "etc").mkdir(parents=True)
+    (root / "etc/secret").write_text("x", encoding="utf-8")
+    out_dir = tmp_path / "out"
+
+    scanner = Scanner(f"services.{case}")
+    if case == "raised":
+        scanner.scanner()(lambda: (_ for _ in ()).throw(RuntimeError("broken db")))
+    elif case == "diag_error":
+        scanner.scanner()(
+            lambda diagnostics: diagnostics.error("custom.err", "fatal issue") and None
+        )
+    elif case == "warn":
+        scanner.scanner()(
+            lambda diagnostics: diagnostics.warn("warn.note", "minor caveat") and None
+        )
+    else:
+        real_read = Path.read_text
+        monkeypatch.setattr(
+            Path,
+            "read_text",
+            lambda self, encoding="utf-8": (
+                (_ for _ in ()).throw(PermissionError("denied"))
+                if self.name == "secret"
+                else real_read(self, encoding=encoding)
+            ),
+        )
+        monkeypatch.setattr(
+            "nix_scribe.cli.main.prompt_for_sudo", lambda *a, **kw: False
+        )
+        scanner.scanner()(lambda context: context.read_file("/etc/secret") and None)
+
+    monkeypatch.setattr(
+        "nix_scribe.cli.main.ScannerLoader.discover",
+        lambda self: {scanner.name: scanner},
+    )
+    res = CliRunner().invoke(
+        app, [str(root), "-o", str(out_dir), "--no-log-file", "--confirm", *extra_args]
+    )
+    assert res.exit_code == expected_code
+    assert (out_dir / "configuration.nix").exists()
+
+
+def test_nixscribe_status_transitions_and_preserves_failed_and_denied(tmp_path):
+    from nix_scribe.export import DefaultsMode
+
+    class DefaultOnly(NixModule, prefix="services.default_only"):
+        flag: bool = option(nix_default=True)
+
+    class SecretOnly(NixModule, prefix="services.secret_only"):
+        token: str = option(secret=True)
+
+    s_def = Scanner("services.default_only")
+    s_def.scanner()(lambda: DefaultOnly(flag=True))
+
+    s_sec = Scanner("services.secret_only")
+    s_sec.scanner()(lambda: SecretOnly(token="secret"))
+
+    s_fail = Scanner("services.fail")
+    s_fail.scanner()(lambda: (_ for _ in ()).throw(RuntimeError("boom")))
+
+    s_none = Scanner("services.none")
+    s_none.scanner()(lambda: None)
+
+    script = NixScribe(
+        scanners={
+            "services.default_only": s_def,
+            "services.secret_only": s_sec,
+            "services.fail": s_fail,
+            "services.none": s_none,
+        },
+        root_path=tmp_path,
+        defaults_mode=DefaultsMode.STRIP,
+        secrets_handler="strip",
+    )
+    script.scan()
+
+    assert script.records["services.default_only"].status == ScanStatus.ALL_DEFAULTS
+    assert script.records["services.secret_only"].status == ScanStatus.SECRETS_STRIPPED
+    assert script.records["services.fail"].status == ScanStatus.FAILED
+    assert script.records["services.none"].status == ScanStatus.NOT_DETECTED
+    assert set(script.skipped_scanners) == {
+        "services.default_only",
+        "services.secret_only",
+        "services.none",
+    }
+    assert script.failed_scanners == ["services.fail"]
+
+
+def test_nixscribe_merge_conflict_emits_diagnostic_and_redacts_secret(tmp_path):
+    class SharedA(NixModule, prefix="services.shared"):
+        token: str = option(secret=True)
+
+    class SharedB(NixModule, prefix="services.shared"):
+        token: str = option(secret=True)
+
+    class DefaultContract(NixModule, prefix="services.defonly"):
+        port: int = option(nix_default=80)
+
+    s_a = Scanner("services.a")
+    s_a.scanner()(lambda: SharedA(token="secret-a"))
+    s_b = Scanner("services.b")
+    s_b.scanner()(lambda: SharedB(token="secret-b"))
+    s_d = Scanner("services.defonly")
+    s_d.scanner()(lambda: DefaultContract(port=80))
+
+    script = NixScribe(
+        scanners={"services.a": s_a, "services.b": s_b, "services.defonly": s_d},
+        root_path=tmp_path,
+    )
+    script.scan()
+
+    conflict_diags = [
+        d for d in script.diagnostics.warnings if d.code == "config.conflict"
+    ]
+    assert len(conflict_diags) == 1
+    assert conflict_diags[0].source == "services.b"
+    assert "<redacted>" in conflict_diags[0].message
+    assert "secret-b" not in conflict_diags[0].message
+    assert script.records["services.defonly"].status == ScanStatus.ALL_DEFAULTS
+    assert script.records["services.b"].status != ScanStatus.ALL_DEFAULTS
+
+
+def test_nixscribe_users_keeps_accounts_when_shadow_denied(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    from nix_scribe.scanners.users.users import users_module
+
+    etc = tmp_path / "etc"
+    etc.mkdir()
+    (etc / "passwd").write_text(
+        "root:x:0:0:root:/root:/bin/bash\n"
+        "alice:x:1000:1000:Alice:/home/alice:/bin/bash\n",
+        encoding="utf-8",
+    )
+    (etc / "group").write_text("alice:x:1000:\n", encoding="utf-8")
+    (etc / "shadow").write_text("alice:$6$hash:19000:0:99999:7:::\n", encoding="utf-8")
+
+    real_read_text = Path.read_text
+
+    def deny_shadow(self, encoding="utf-8"):
+        if self.name == "shadow":
+            raise PermissionError("denied")
+        return real_read_text(self, encoding=encoding)
+
+    monkeypatch.setattr(Path, "read_text", deny_shadow)
+
+    script = NixScribe(
+        scanners={"users.users": users_module},
+        root_path=tmp_path,
+        use_sudo=False,
+        prompt_sudo=lambda _scanner, _path: False,
+    )
+    cfg = script.scan()
+
+    assert cfg.get(("users", "users", "alice", "isNormalUser")).value is True
+    assert ("users", "users", "alice", "hashedPassword") not in cfg
+    assert script.configured_scanners == ["users.users"]
+    assert any(
+        d.code == "permission.denied" and d.path == "/etc/shadow"
+        for d in script.diagnostics.warnings
+    )
+
+
+def test_nixscribe_flatpak_private_home_does_not_taint_system_packages(
+    tmp_path, monkeypatch
+):
+    from pathlib import Path
+
+    from nix_scribe.lib.packages.managers.apt import AptManager
+    from nix_scribe.lib.packages.managers.flatpak import FlatpakManager
+    from nix_scribe.lib.packages.resolver import PackageResolver
+
+    (tmp_path / "var/lib/dpkg").mkdir(parents=True)
+    (tmp_path / "var/lib/dpkg/status").write_text(
+        "Package: curl\nStatus: install ok installed\nPriority: optional\n"
+        "Section: web\nVersion: 8.0\n\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "var/lib/apt").mkdir(parents=True)
+    (tmp_path / "var/lib/apt/extended_states").write_text(
+        "Package: curl\nAuto-Installed: 0\n\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "home/private").mkdir(parents=True)
+
+    real_stat = Path.stat
+
+    def deny_private_home(self):
+        if "private" in self.parts:
+            raise PermissionError("denied")
+        return real_stat(self)
+
+    monkeypatch.setattr(Path, "stat", deny_private_home)
+
+    class StubResolver(PackageResolver):
+        def resolve(self, package):
+            return ResolvedPackage("curl", package)
+
+        def resolve_many(self, packages):
+            return [ResolvedPackage("curl", p) for p in packages], []
+
+    prompt_mock = MagicMock(return_value=False)
+    script = NixScribe(
+        scanners={"environment.system_packages": system_packages},
+        root_path=tmp_path,
+        use_sudo=False,
+        prompt_sudo=prompt_mock,
+        package_managers=[AptManager, FlatpakManager],
+        package_resolver=StubResolver(),
+    )
+    cfg = script.scan()
+
+    prompt_mock.assert_not_called()
+    assert script.context._sudo_state == "unknown"
+    assert ("environment", "systemPackages") in cfg
+    assert script.configured_scanners == ["environment.system_packages"]
+    assert script.permission_denied_scanners == []
+    assert not script.diagnostics.has_warnings
+
+
+def test_nixscribe_system_packages_resolver_failure_sets_failed(tmp_path):
+    from nix_scribe.lib.packages.managers.apt import AptManager
+    from nix_scribe.lib.packages.resolver import PackageResolver
+
+    (tmp_path / "var/lib/dpkg").mkdir(parents=True)
+    (tmp_path / "var/lib/dpkg/status").write_text(
+        "Package: curl\nStatus: install ok installed\nPriority: optional\n"
+        "Section: web\nVersion: 8.0\n\n",
+        encoding="utf-8",
+    )
+
+    class FailingResolver(PackageResolver):
+        def resolve(self, package):
+            raise RuntimeError("file is not a database")
+
+        def resolve_many(self, packages):
+            raise RuntimeError("file is not a database")
+
+    script = NixScribe(
+        scanners={"environment.system_packages": system_packages},
+        root_path=tmp_path,
+        package_managers=[AptManager],
+        package_resolver=FailingResolver(),
+    )
+    script.scan()
+
+    assert script.failed_scanners == ["environment.system_packages"]
+    assert script.skipped_scanners == []
+    assert script.diagnostics.has_errors
+    assert "file is not a database" in script.diagnostics.errors[0].message
+
+
+def test_nixscribe_pre_scan_denial_pauses_observer_and_records_diagnostic(
+    tmp_path, monkeypatch
+):
+    from pathlib import Path
+
+    etc = tmp_path / "etc"
+    etc.mkdir()
+    (etc / "os-release").write_text("ID=debian\n", encoding="utf-8")
+
+    monkeypatch.setattr(
+        Path,
+        "read_text",
+        lambda self, encoding="utf-8": (_ for _ in ()).throw(PermissionError("denied")),
+    )
+
+    observer = MagicMock()
+    prompt_mock = MagicMock(return_value=False)
+    script = NixScribe(
+        scanners={},
+        root_path=tmp_path,
+        use_sudo=False,
+        prompt_sudo=prompt_mock,
+    )
+    script.scan(observer=observer)
+
+    observer.on_pause.assert_called_once()
+    observer.on_resume.assert_called_once()
+    prompt_mock.assert_called_once_with("nix-scribe", "/etc/os-release")
+    assert any(
+        d.source == "nix-scribe" and d.path == "/etc/os-release"
+        for d in script.diagnostics.warnings
+    )
+
+
+def test_nixscribe_prompt_yes_but_verify_sudo_fails_declines_without_reprompt(
+    tmp_path, monkeypatch
+):
+    from pathlib import Path
+
+    etc = tmp_path / "etc"
+    etc.mkdir()
+    (etc / "a").write_text("a", encoding="utf-8")
+    (etc / "b").write_text("b", encoding="utf-8")
+
+    monkeypatch.setattr(
+        Path,
+        "read_text",
+        lambda self, encoding="utf-8": (_ for _ in ()).throw(PermissionError("denied")),
+    )
+
+    s = Scanner("services.test")
+    s.scanner()(
+        lambda context: (context.read_file("/etc/a"), context.read_file("/etc/b"))
+        and None
+    )
+
+    prompt_mock = MagicMock(return_value=True)
+    observer = MagicMock()
+    script = NixScribe(
+        scanners={"services.test": s},
+        root_path=tmp_path,
+        use_sudo=False,
+        prompt_sudo=prompt_mock,
+    )
+    monkeypatch.setattr(script.context, "verify_sudo", lambda: False)
+
+    script.scan(observer=observer)
+
+    prompt_mock.assert_called_once_with("services.test", "/etc/a")
+    observer.on_pause.assert_called_once()
+    observer.on_resume.assert_called_once()
+    assert script.permission_denied_scanners == ["services.test"]
+
+
+def test_ui_print_summary_warnings_verbose_truncation_hints_and_pm_states(tmp_path):
+    # Warning-only yellow panel + hint + markup escaping + Package Manager omitted when unprobed.
+    warn_diags = Diagnostics()
+    for i in range(7):
+        warn_diags.warn(
+            f"warn.{i}",
+            f"issue [bracket] #{i}",
+            source="services.test",
+            hint="check config" if i == 0 else None,
+        )
+
+    buf = StringIO()
+    console = Console(file=buf, width=200, force_terminal=False, color_system=None)
+    print_summary(
+        console,
+        ScanSummary(
+            root=tmp_path,
+            configured=("services.test",),
+            diagnostics=warn_diags.items,
+            duration=0.1,
+        ),
+        output_path=tmp_path,
+    )
+    out = buf.getvalue()
+    assert "nix-scribe generation complete (with warnings)" in out
+    assert "Package Manager:" not in out
+    assert "issue [bracket] #0 (check config)" in out
+    assert "+2 more warnings" in out
+
+    # Verbose mode shows all errors, escaped failed names, and Package Manager when probed empty.
+    err_diags = Diagnostics()
+    for i in range(12):
+        err_diags.error(f"err.{i}", f"err msg {i}", source="services.[weird]")
+
+    buf_v = StringIO()
+    console_v = Console(file=buf_v, width=200, force_terminal=False, color_system=None)
+    print_summary(
+        console_v,
+        ScanSummary(
+            root=tmp_path,
+            package_managers=(),
+            configured=("services.ok",),
+            skipped=("services.skip",),
+            permission_denied=("services.denied",),
+            failed=("services.[weird]",),
+            diagnostics=err_diags.items,
+            duration=0.2,
+        ),
+        output_path=tmp_path,
+        verbose=True,
+    )
+    out_v = buf_v.getvalue()
+    assert "Package Manager:" in out_v
+    assert "None detected" in out_v
+    assert "1 permission denied" in out_v
+    assert "1 failed (services.[weird])" in out_v
+    assert "err msg 11" in out_v
+    assert "more errors" not in out_v
 
 
 def test_ui_print_summary(tmp_path):
@@ -220,23 +815,23 @@ def test_ui_print_summary(tmp_path):
     string_io = StringIO()
     console = Console(file=string_io, force_terminal=False, color_system=None)
 
-    script = NixScribe(
-        scanners={},
-        root_path=tmp_path,
+    summary = ScanSummary(
+        root=tmp_path,
+        configured=("test.configured",),
+        skipped=("test.skipped",),
+        packages=PackageSummary(
+            resolved=1,
+            explicit=1,
+            preinstalled=0,
+            claimed=1,
+            unmapped=0,
+        ),
+        duration=1.23,
     )
-    pkg = ResolvedPackage(
-        "curl", DiscoveredPackage("curl", "arch", InstallReason.EXPLICIT)
-    )
-    script.context.packages = PackageState(packages=[pkg])
-    script.state.claims.add(PackageClaim("curl"), by="test.configured")
 
     print_summary(
         console,
-        context=script.context,
-        claims=script.state.claims,
-        configured=["test.configured"],
-        skipped=["test.skipped"],
-        total_duration=1.23,
+        summary,
         output_path=output_path,
         written_paths=[output_path / "configuration.nix"],
         log_file=log_file,
@@ -264,18 +859,16 @@ def test_ui_print_summary_verbose_shows_trees(tmp_path):
     string_io = StringIO()
     console = Console(file=string_io, force_terminal=False, color_system=None)
 
-    script = NixScribe(
-        scanners={},
-        root_path=tmp_path,
+    summary = ScanSummary(
+        root=tmp_path,
+        configured=("test.configured",),
+        skipped=("test.skipped",),
+        duration=1.23,
     )
 
     print_summary(
         console,
-        context=script.context,
-        claims=script.state.claims,
-        configured=["test.configured"],
-        skipped=["test.skipped"],
-        total_duration=1.23,
+        summary,
         output_path=output_path,
         written_paths=[output_path / "configuration.nix"],
         log_file=log_file,

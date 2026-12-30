@@ -19,6 +19,7 @@ from nix_scribe.lib.claims import (
     SysctlClaim,
 )
 from nix_scribe.lib.context import SystemContext
+from nix_scribe.lib.diagnostics import Diagnostic, Diagnostics, Severity
 from nix_scribe.lib.loader import (
     PluginLoadError,
     ScannerLoader,
@@ -32,7 +33,13 @@ from nix_scribe.lib.packages import (
 )
 from nix_scribe.lib.packages.managers import BUILTIN_PACKAGE_MANAGERS
 from nix_scribe.lib.scanner import Scanner, ScannerPhase
-from nix_scribe.lib.state import ScanState
+from nix_scribe.lib.state import (
+    PackageSummary,
+    ScannerRecord,
+    ScanState,
+    ScanStatus,
+    ScanSummary,
+)
 from nix_scribe.nixscribe import NixScribe
 
 __all__ = [
@@ -41,6 +48,8 @@ __all__ = [
     "Claim",
     "ClaimRegistry",
     "DefaultsMode",
+    "Diagnostic",
+    "Diagnostics",
     "ExportOptions",
     "InlineComment",
     "ModularizationLevel",
@@ -49,13 +58,18 @@ __all__ = [
     "PackageClaim",
     "PackageManager",
     "PackageResolver",
+    "PackageSummary",
     "PkgmapPackageResolver",
     "PluginLoadError",
     "PortClaim",
     "ScanState",
+    "ScanStatus",
+    "ScanSummary",
     "Scanner",
     "ScannerLoader",
     "ScannerPhase",
+    "ScannerRecord",
+    "Severity",
     "SysctlClaim",
     "SystemConfiguration",
     "SystemContext",

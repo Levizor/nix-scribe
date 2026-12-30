@@ -112,6 +112,13 @@ def main(
     confirm: Annotated[
         bool, typer.Option("--confirm", help="Don't ask for confirmation")
     ] = False,
+    strict: Annotated[
+        bool,
+        typer.Option(
+            "--strict",
+            help="Exit with non-zero status on warnings or permission denials as well as errors",
+        ),
+    ] = False,
     verbosity: Annotated[
         int,
         typer.Option(
@@ -309,21 +316,20 @@ def main(
         written_files = tree.write(output_path)
         log.info(f"Done. Saved configuration to {output_path}")
 
+        summary = scribe.build_summary(duration=time.perf_counter() - overall_start)
         print_summary(
             console,
-            context=scribe.context,
-            claims=scribe.state.claims,
-            configured=scribe.configured_scanners,
-            skipped=scribe.skipped_scanners,
-            total_duration=time.perf_counter() - overall_start,
+            summary,
             output_path=output_path,
             written_paths=written_files,
             log_file=resolved_log_file,
-            omitted_defaults=len(scribe.stripped_defaults),
-            secrets_count=len(scribe.matched_secrets),
-            secrets_handler=secrets_handler.name,
             verbose=verbosity >= 2,
         )
+
+        if summary.has_errors:
+            raise typer.Exit(code=1)
+        if strict and summary.has_warnings:
+            raise typer.Exit(code=1)
     except (
         InvalidScannerError,
         UnknownExporterError,

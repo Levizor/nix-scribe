@@ -1,10 +1,11 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
 
 from rich import box
 from rich.console import Console
+from rich.markup import escape as escape_markup
 from rich.panel import Panel
 from rich.progress import (
     BarColumn,
@@ -19,8 +20,8 @@ from rich.table import Table
 from rich.tree import Tree
 
 from nix_scribe.cli.arguments import confirm
-from nix_scribe.lib.claims import ClaimRegistry, PackageClaim
-from nix_scribe.lib.context import SystemContext, format_os_display
+from nix_scribe.lib.context import format_os_display
+from nix_scribe.lib.state import ScanSummary
 
 
 def create_scan_progress(console: Console) -> Progress:
@@ -66,10 +67,12 @@ def prompt_for_sudo(
     *,
     auto_confirm: bool = False,
 ) -> bool:
-    """Prompts the user interactively to retry a restricted scan with sudo."""
+    """Prompts the user interactively to elevate restricted reads with sudo."""
     try:
+        safe_scanner = escape_markup(scanner_name)
+        safe_path = escape_markup(path)
         return confirm(
-            f"[bold yellow]Permission required[/] by [cyan]{scanner_name}[/] to read [dim]{path}[/]. Retry with sudo?",
+            f"[bold yellow]Permission required[/] by [cyan]{safe_scanner}[/] to read [dim]{safe_path}[/]. Enable sudo for restricted files during this scan?",
             console=console,
             default=True,
             auto_confirm=auto_confirm,
@@ -121,7 +124,7 @@ def build_artifacts_tree(artifact_paths: list[str]) -> Tree | str:
     )
 
 
-def build_scanners_tree(configured_names: list[str]) -> Tree | str:
+def build_scanners_tree(configured_names: Sequence[str]) -> Tree | str:
     """Builds a hierarchical Rich tree representation of configured scanner paths."""
     if not configured_names:
         return "[yellow]0 configured[/yellow]"
@@ -140,125 +143,135 @@ def build_scanners_tree(configured_names: list[str]) -> Tree | str:
     )
 
 
+def _rel_path(path: Path, base: Path) -> str:
+    try:
+        return str(path.relative_to(base))
+    except ValueError:
+        return str(path)
+
+
 def print_summary(
     console: Console,
+    summary: ScanSummary,
     *,
-    context: SystemContext,
-    claims: ClaimRegistry | None = None,
-    configured: list[str],
-    skipped: list[str],
-    total_duration: float,
     output_path: Path,
     written_paths: list[Path] | None = None,
     log_file: Path | None = None,
-    omitted_defaults: int = 0,
-    secrets_count: int = 0,
-    secrets_handler: str = "redact",
     verbose: bool = False,
 ) -> None:
-    """Renders the end-of-run Rich execution summary panel."""
+    """Renders the end-of-run Rich execution summary panel from a ScanSummary snapshot."""
     grid = Table.grid(padding=(0, 2))
     grid.add_column(style="bold cyan")
     grid.add_column()
 
-    os_display = format_os_display(context.os_info)
-
-    pms = context.package_managers
-    if pms:
-        pm_label = "Package Managers:" if len(pms) > 1 else "Package Manager:"
-        pm_name = ", ".join(pm.name for pm in pms)
-    else:
-        pm_label = "Package Manager:"
-        pm_name = "[dim]None detected[/dim]"
-
-    grid.add_row("Target OS:", os_display)
-    grid.add_row("Target Root:", str(context.root))
-    grid.add_row(pm_label, pm_name)
-    grid.add_row("Elapsed Time:", f"{total_duration:.2f}s")
+    grid.add_row("Target OS:", format_os_display(dict(summary.os_info)))
+    grid.add_row("Target Root:", str(summary.root))
+    if summary.package_managers is not None:
+        pm_label = (
+            "Package Managers:"
+            if len(summary.package_managers) > 1
+            else "Package Manager:"
+        )
+        pm_name = (
+            ", ".join(summary.package_managers)
+            if summary.package_managers
+            else "[dim]None detected[/dim]"
+        )
+        grid.add_row(pm_label, pm_name)
+    grid.add_row("Elapsed Time:", f"{summary.duration:.2f}s")
 
     grid.add_row("", "")
 
+    reason = (
+        "no non-default configuration"
+        if summary.omitted_defaults > 0
+        else "no configuration detected"
+    )
+    status_parts: list[str] = []
+    if summary.skipped:
+        status_parts.append(f"[dim]{len(summary.skipped)} skipped ({reason})[/dim]")
+    if summary.permission_denied:
+        status_parts.append(
+            f"[yellow]{len(summary.permission_denied)} permission denied[/yellow]"
+        )
+    if summary.failed:
+        suffix = f" ({escape_markup(', '.join(summary.failed))})" if verbose else ""
+        status_parts.append(
+            f"[bold red]{len(summary.failed)} failed{suffix}[/bold red]"
+        )
+
     if verbose:
-        grid.add_row("Scanners:", build_scanners_tree(configured))
-        if skipped:
-            reason = (
-                "no non-default configuration"
-                if omitted_defaults > 0
-                else "no configuration detected"
-            )
-            grid.add_row("", f"[dim]{len(skipped)} skipped ({reason})[/dim]")
+        grid.add_row("Scanners:", build_scanners_tree(summary.configured))
+        for part in status_parts:
+            grid.add_row("", part)
     else:
-        configured_text = (
-            f"[bold green]{len(configured)} configured[/bold green]"
-            if configured
+        configured = (
+            f"[bold green]{len(summary.configured)} configured[/bold green]"
+            if summary.configured
             else "[yellow]0 configured[/yellow]"
         )
-        if skipped:
-            reason = (
-                "no non-default configuration"
-                if omitted_defaults > 0
-                else "no configuration detected"
-            )
-            configured_text += f", [dim]{len(skipped)} skipped ({reason})[/dim]"
-        grid.add_row("Scanners:", configured_text)
+        grid.add_row("Scanners:", ", ".join([configured, *status_parts]))
 
-    if omitted_defaults:
-        noun = "option" if omitted_defaults == 1 else "options"
+    if summary.omitted_defaults:
+        noun = "option" if summary.omitted_defaults == 1 else "options"
         grid.add_row(
             "",
-            f"[dim]{omitted_defaults} default {noun} omitted (use --defaults keep to include)[/dim]",
+            f"[dim]{summary.omitted_defaults} default {noun} omitted (use --defaults keep to include)[/dim]",
         )
 
-    if secrets_count:
-        noun = "secret" if secrets_count == 1 else "secrets"
-        if secrets_handler == "include":
-            msg = (
-                f"[bold yellow]Warning: {secrets_count} {noun} included in output "
-                "— do not commit publicly[/bold yellow]"
-            )
-        elif secrets_handler == "redact":
-            msg = f"[yellow]{secrets_count} {noun} redacted (use --secrets include to include)[/yellow]"
-        elif secrets_handler == "strip":
-            msg = f"[dim]{secrets_count} {noun} omitted (use --secrets include to include)[/dim]"
-        else:
-            msg = f"[dim]{secrets_count} {noun} handled by '{secrets_handler}'[/dim]"
-        grid.add_row("", msg)
+    if summary.secrets_count:
+        n = summary.secrets_count
+        noun = "secret" if n == 1 else "secrets"
+        secret_msgs = {
+            "include": f"[bold yellow]Warning: {n} {noun} included in output — do not commit publicly[/bold yellow]",
+            "redact": f"[yellow]{n} {noun} redacted (use --secrets include to include)[/yellow]",
+            "strip": f"[dim]{n} {noun} omitted (use --secrets include to include)[/dim]",
+        }
+        grid.add_row(
+            "",
+            secret_msgs.get(
+                summary.secrets_handler,
+                f"[dim]{n} {noun} handled by '{escape_markup(summary.secrets_handler)}'[/dim]",
+            ),
+        )
 
-    pkg_state = context.cached_packages
-    if pkg_state is not None and (pkg_state.resolved or pkg_state.unmapped):
+    diag_sections = [
+        (label, items, len(items) if verbose else limit, style, noun)
+        for label, items, limit, style, noun in (
+            ("Errors:", summary.errors, 10, "bold red", "errors"),
+            ("Warnings:", summary.warnings, 5, "yellow", "warnings"),
+        )
+        if items
+    ]
+    if diag_sections:
         grid.add_row("", "")
-        explicit = sum(1 for p in pkg_state.resolved if p.is_explicit)
-        preinstalled = sum(1 for p in pkg_state.resolved if p.is_preinstalled)
-        claimed_count = (
-            sum(1 for c in claims.of_type(PackageClaim) if pkg_state.has(c.attribute))
-            if claims is not None
-            else 0
-        )
-        pkg_summary = (
-            f"{len(pkg_state.resolved)} resolved "
-            f"([dim]{explicit} explicit, {preinstalled} preinstalled[/dim]) • "
-            f"{claimed_count} claimed • "
-            f"{len(pkg_state.unmapped)} unmapped"
-        )
-        grid.add_row("Packages:", pkg_summary)
+    for label, items, limit, style, noun in diag_sections:
+        for idx, diag in enumerate(items[:limit]):
+            hint = f" [dim]({escape_markup(diag.hint)})[/dim]" if diag.hint else ""
+            grid.add_row(
+                label if idx == 0 else "",
+                f"[{style}]{escape_markup(diag.source)}:[/{style}] {escape_markup(diag.message)}{hint}",
+            )
+        if len(items) > limit:
+            grid.add_row("", f"[dim]... (+{len(items) - limit} more {noun})[/dim]")
 
-    artifacts: list[str] = []
-    if written_paths:
-        for p in sorted(written_paths):
-            try:
-                artifacts.append(str(p.relative_to(output_path)))
-            except ValueError:
-                artifacts.append(str(p))
+    if summary.packages is not None:
+        grid.add_row("", "")
+        pkg = summary.packages
+        grid.add_row(
+            "Packages:",
+            f"{pkg.resolved} resolved "
+            f"([dim]{pkg.explicit} explicit, {pkg.preinstalled} preinstalled[/dim]) • "
+            f"{pkg.claimed} claimed • "
+            f"{pkg.unmapped} unmapped",
+        )
 
-    if log_file and log_file.exists():
-        try:
-            log_rel = str(log_file.relative_to(output_path))
-            if log_rel not in artifacts:
-                artifacts.append(log_rel)
-        except ValueError:
-            log_str = str(log_file)
-            if log_str not in artifacts:
-                artifacts.append(log_str)
+    artifacts = [_rel_path(p, output_path) for p in sorted(written_paths or ())]
+    log_display = (
+        _rel_path(log_file, output_path) if log_file and log_file.exists() else None
+    )
+    if log_display and log_display not in artifacts:
+        artifacts.append(log_display)
 
     if artifacts:
         grid.add_row("", "")
@@ -266,21 +279,26 @@ def print_summary(
             grid.add_row("Artifacts:", build_artifacts_tree(artifacts))
         else:
             file_noun = "file" if len(artifacts) == 1 else "files"
-            summary = (
-                f"[bold]{len(artifacts)} {file_noun}[/bold] written to {output_path}"
+            incl = f" [dim](incl. {log_display})[/dim]" if log_display else ""
+            grid.add_row(
+                "Artifacts:",
+                f"[bold]{len(artifacts)} {file_noun}[/bold] written to {output_path}{incl}",
             )
-            if log_file and log_file.exists():
-                try:
-                    log_display = str(log_file.relative_to(output_path))
-                except ValueError:
-                    log_display = str(log_file)
-                summary += f" [dim](incl. {log_display})[/dim]"
-            grid.add_row("Artifacts:", summary)
 
-    panel = Panel(
-        grid,
-        title="[bold green]✓ nix-scribe generation complete[/bold green]",
-        border_style="green",
-        box=box.ROUNDED,
-    )
-    console.print(panel)
+    if summary.has_errors:
+        title, border_style = (
+            "[bold red]✗ nix-scribe generation completed with errors[/bold red]",
+            "red",
+        )
+    elif summary.has_warnings:
+        title, border_style = (
+            "[bold yellow]⚠ nix-scribe generation complete (with warnings)[/bold yellow]",
+            "yellow",
+        )
+    else:
+        title, border_style = (
+            "[bold green]✓ nix-scribe generation complete[/bold green]",
+            "green",
+        )
+
+    console.print(Panel(grid, title=title, border_style=border_style, box=box.ROUNDED))
