@@ -1,18 +1,18 @@
 from typing import Any
 
 from nix_scribe.lib.asset import Asset
-from nix_scribe.lib.claims import PortClaim
 from nix_scribe.lib.nix_module import NixModule, option
 
 
 class Avahi(
     NixModule,
     prefix="services.avahi",
-    claims={"avahi", PortClaim("udp", 5353)},
+    claims={"avahi"},
 ):
     """Avahi mDNS/DNS-SD service configuration."""
 
     enable: bool = option(nix_default=False)
+    openFirewall: bool = option(nix_default=True)
     nssmdns4: bool = option(claims={"nssmdns"}, nix_default=False)
     nssmdns6: bool = option(claims={"nssmdns"}, nix_default=False)
     nssmdnsFull: bool = option(nix_default=False)

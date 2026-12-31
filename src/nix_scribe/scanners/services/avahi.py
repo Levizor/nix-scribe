@@ -10,8 +10,11 @@ import posixpath
 from typing import Any
 
 from nix_scribe.lib.asset import Asset
+from nix_scribe.lib.claims import PortClaim
 from nix_scribe.lib.config_reader import ConfigReader
 from nix_scribe.lib.context import SystemContext
+from nix_scribe.lib.diagnostics import Diagnostics
+from nix_scribe.lib.firewall import apply_open_firewall
 from nix_scribe.lib.parsers.ini import parse_bool, parse_ini
 from nix_scribe.lib.parsers.nsswitch import parse_nsswitch
 from nix_scribe.lib.scanner import Scanner, ScannerPhase
@@ -220,7 +223,10 @@ def _scan_nssmdns(context: SystemContext) -> tuple[bool, bool, bool]:
 
 
 @avahi.scanner()
-def scan(context: SystemContext) -> Avahi | None:
+def scan(
+    context: SystemContext,
+    diagnostics: Diagnostics | None = None,
+) -> Avahi | None:
     if not context.systemctl.unit_activation(SERVICE_UNIT, SOCKET_UNIT)[0]:
         return None
 
@@ -247,5 +253,12 @@ def scan(context: SystemContext) -> Avahi | None:
         mod.nssmdns6 = True
     if nssmdns_full:
         mod.nssmdnsFull = True
+
+    apply_open_firewall(
+        mod,
+        context,
+        (PortClaim("udp", 5353),),
+        diagnostics=diagnostics,
+    )
 
     return mod

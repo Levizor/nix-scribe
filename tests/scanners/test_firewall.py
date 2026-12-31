@@ -6,12 +6,16 @@ from nix_scribe_tools.eval import NixEvalResult
 
 from nix_scribe.lib.claims import ClaimRegistry, PortClaim
 from nix_scribe.lib.context import SystemContext
+from nix_scribe.lib.diagnostics import Diagnostics
 from nix_scribe.lib.emitter import emit_config
 from nix_scribe.lib.scanner import ScannerPhase
+from nix_scribe.lib.state import ScanStatus
 from nix_scribe.nixscribe import NixScribe
 from nix_scribe.scanners.networking.firewall import firewall
 from nix_scribe.scanners.programs.kdeconnect import kdeconnect
+from nix_scribe.scanners.programs.localsend import localsend
 from nix_scribe.scanners.services.avahi import avahi
+from nix_scribe.scanners.services.cloudflare_warp import cloudflare_warp
 from nix_scribe.scanners.services.openssh import openssh
 
 SSH_SERVICE_XML = """\
@@ -859,3 +863,430 @@ def test_firewall_integrates_with_kdeconnect_openssh_and_avahi(
     assert cfg.get(("networking", "firewall", "allowedTCPPortRanges")) is None
     assert cfg.get(("networking", "firewall", "allowedUDPPorts")) is None
     assert cfg.get(("networking", "firewall", "allowedUDPPortRanges")) is None
+
+
+def test_openssh_open_firewall_false_for_all_five_restricted_scenarios(
+    tmp_path: Path,
+) -> None:
+    # UFW subnet-scoped port 22 + global 80.
+    r1 = tmp_path / "s1"
+    _install_unit(r1, "ssh.service", enabled=True)
+    _install_unit(r1, "ufw.service", enabled=True)
+    _write_file(r1, "/etc/ufw/ufw.conf", "ENABLED=yes\n")
+    _write_file(r1, "/etc/default/ufw", 'DEFAULT_INPUT_POLICY="DROP"\n')
+    _write_file(
+        r1,
+        "/etc/ufw/user.rules",
+        """\
+*filter
+-A ufw-user-input -p tcp --dport 22 -s 198.51.100.0/24 -j ACCEPT
+-A ufw-user-input -p tcp --dport 80 -j ACCEPT
+COMMIT
+""",
+    )
+    scribe1 = NixScribe(
+        scanners={"services.openssh": openssh, "networking.firewall": firewall},
+        root_path=r1,
+        use_sudo=False,
+    )
+    cfg1 = scribe1.scan()
+    assert cfg1.get(("services", "openssh", "openFirewall")).value is False
+    assert cfg1.get(("networking", "firewall", "allowedTCPPorts")).value == [80]
+    assert any(
+        d.code == "firewall.skipped_rule" and "198.51.100.0/24" in d.message
+        for d in scribe1.diagnostics.warnings
+    )
+
+    # UFW wg0-scoped port 22 + global 80.
+    r2 = tmp_path / "s2"
+    _install_unit(r2, "ssh.service", enabled=True)
+    _install_unit(r2, "ufw.service", enabled=True)
+    _write_file(r2, "/etc/ufw/ufw.conf", "ENABLED=yes\n")
+    _write_file(r2, "/etc/default/ufw", 'DEFAULT_INPUT_POLICY="DROP"\n')
+    _write_file(
+        r2,
+        "/etc/ufw/user.rules",
+        """\
+*filter
+-A ufw-user-input -i wg0 -p tcp --dport 22 -j ACCEPT
+-A ufw-user-input -p tcp --dport 80 -j ACCEPT
+COMMIT
+""",
+    )
+    scribe2 = NixScribe(
+        scanners={"services.openssh": openssh, "networking.firewall": firewall},
+        root_path=r2,
+        use_sudo=False,
+    )
+    cfg2 = scribe2.scan()
+    assert cfg2.get(("services", "openssh", "openFirewall")).value is False
+    assert cfg2.get(("networking", "firewall", "allowedTCPPorts")).value == [80]
+    assert cfg2.get(
+        ("networking", "firewall", "interfaces", "wg0", "allowedTCPPorts")
+    ).value == [22]
+
+    # UFW with no rule for port 22 + global 80.
+    r3 = tmp_path / "s3"
+    _install_unit(r3, "ssh.service", enabled=True)
+    _install_unit(r3, "ufw.service", enabled=True)
+    _write_file(r3, "/etc/ufw/ufw.conf", "ENABLED=yes\n")
+    _write_file(r3, "/etc/default/ufw", 'DEFAULT_INPUT_POLICY="DROP"\n')
+    _write_file(
+        r3,
+        "/etc/ufw/user.rules",
+        "*filter\n-A ufw-user-input -p tcp --dport 80 -j ACCEPT\nCOMMIT\n",
+    )
+    scribe3 = NixScribe(
+        scanners={"services.openssh": openssh, "networking.firewall": firewall},
+        root_path=r3,
+        use_sudo=False,
+    )
+    cfg3 = scribe3.scan()
+    assert cfg3.get(("services", "openssh", "openFirewall")).value is False
+    assert cfg3.get(("networking", "firewall", "allowedTCPPorts")).value == [80]
+
+    # firewalld with ssh only in a source-scoped zone + http in public.
+    r4 = tmp_path / "s4"
+    _install_unit(r4, "sshd.service", enabled=True)
+    _install_unit(r4, "firewalld.service", enabled=True)
+    _install_common_firewalld_services(r4)
+    _write_file(r4, "/etc/firewalld/firewalld.conf", "DefaultZone=public\n")
+    _write_file(
+        r4,
+        "/etc/firewalld/zones/public.xml",
+        '<zone><service name="http"/></zone>\n',
+    )
+    _write_file(
+        r4,
+        "/etc/firewalld/zones/mgmt.xml",
+        """\
+<zone>
+  <source address="198.51.100.0/24"/>
+  <service name="ssh"/>
+</zone>
+""",
+    )
+    scribe4 = NixScribe(
+        scanners={"services.openssh": openssh, "networking.firewall": firewall},
+        root_path=r4,
+        use_sudo=False,
+    )
+    cfg4 = scribe4.scan()
+    assert cfg4.get(("services", "openssh", "openFirewall")).value is False
+    assert cfg4.get(("networking", "firewall", "allowedTCPPorts")).value == [80]
+    assert any(
+        d.code == "firewall.skipped_rule" and "198.51.100.0/24" in d.message
+        for d in scribe4.diagnostics.warnings
+    )
+
+    # Raw nftables unit active.
+    r5 = tmp_path / "s5"
+    _install_unit(r5, "sshd.service", enabled=True)
+    _install_unit(r5, "nftables.service", enabled=True)
+    scribe5 = NixScribe(
+        scanners={"services.openssh": openssh, "networking.firewall": firewall},
+        root_path=r5,
+        use_sudo=False,
+    )
+    cfg5 = scribe5.scan()
+    assert cfg5.get(("services", "openssh", "openFirewall")).value is False
+    assert cfg5.get(("networking", "firewall", "enable")) is None
+    assert any(
+        d.code == "firewall.raw_backend" and "nftables.service" in d.message
+        for d in scribe5.diagnostics.warnings
+    )
+
+
+def test_openssh_multiport_partial_global_keeps_global_and_interface_rules(
+    tmp_path: Path,
+) -> None:
+    _install_unit(tmp_path, "sshd.service", enabled=True)
+    _install_unit(tmp_path, "ufw.service", enabled=True)
+    _write_file(tmp_path, "/etc/ssh/sshd_config", "Port 22\nPort 2222\n")
+    _write_file(tmp_path, "/etc/ufw/ufw.conf", "ENABLED=yes\n")
+    _write_file(tmp_path, "/etc/default/ufw", 'DEFAULT_INPUT_POLICY="DROP"\n')
+    _write_file(
+        tmp_path,
+        "/etc/ufw/user.rules",
+        """\
+*filter
+-A ufw-user-input -p tcp --dport 22 -j ACCEPT
+-A ufw-user-input -i wg0 -p tcp --dport 2222 -j ACCEPT
+COMMIT
+""",
+    )
+
+    scribe = NixScribe(
+        scanners={"services.openssh": openssh, "networking.firewall": firewall},
+        root_path=tmp_path,
+        use_sudo=False,
+    )
+    cfg = scribe.scan()
+
+    assert cfg.get(("services", "openssh", "openFirewall")).value is False
+    assert cfg.get(("services", "openssh", "ports")).value == [22, 2222]
+    assert cfg.get(("networking", "firewall", "allowedTCPPorts")).value == [22]
+    assert cfg.get(
+        ("networking", "firewall", "interfaces", "wg0", "allowedTCPPorts")
+    ).value == [2222]
+
+
+def test_only_openssh_respects_host_ufw_via_lazy_context_firewall(
+    tmp_path: Path,
+) -> None:
+    _install_unit(tmp_path, "ssh.service", enabled=True)
+    _install_unit(tmp_path, "ufw.service", enabled=True)
+    _write_file(tmp_path, "/etc/ufw/ufw.conf", "ENABLED=yes\n")
+    _write_file(tmp_path, "/etc/default/ufw", 'DEFAULT_INPUT_POLICY="DROP"\n')
+    _write_file(
+        tmp_path,
+        "/etc/ufw/user.rules",
+        "*filter\n-A ufw-user-input -p tcp --dport 22 -s 10.0.0.0/8 -j ACCEPT\nCOMMIT\n",
+    )
+
+    scribe = NixScribe(
+        scanners={"services.openssh": openssh},
+        root_path=tmp_path,
+        use_sudo=False,
+    )
+    cfg = scribe.scan()
+
+    assert cfg.get(("services", "openssh", "enable")).value is True
+    assert cfg.get(("services", "openssh", "openFirewall")).value is False
+
+
+def test_stock_ubuntu_ufw_before_rules_keeps_avahi_open_firewall_enabled(
+    tmp_path: Path,
+) -> None:
+    _install_unit(tmp_path, "avahi-daemon.service", enabled=True)
+    _install_unit(tmp_path, "ufw.service", enabled=True)
+    _write_file(tmp_path, "/etc/ufw/ufw.conf", "ENABLED=yes\n")
+    _write_file(tmp_path, "/etc/default/ufw", 'DEFAULT_INPUT_POLICY="DROP"\n')
+    _write_file(tmp_path, "/etc/ufw/before.rules", STOCK_UFW_BEFORE_RULES)
+    _write_file(
+        tmp_path,
+        "/etc/ufw/user.rules",
+        "*filter\n-A ufw-user-input -p tcp --dport 80 -j ACCEPT\nCOMMIT\n",
+    )
+
+    scribe = NixScribe(
+        scanners={"services.avahi": avahi, "networking.firewall": firewall},
+        root_path=tmp_path,
+        use_sudo=False,
+    )
+    cfg = scribe.scan()
+
+    assert cfg.get(("services", "avahi", "enable")).value is True
+    assert cfg.get(("services", "avahi", "openFirewall")) is None
+    assert cfg.get(("networking", "firewall", "allowedTCPPorts")).value == [80]
+    assert cfg.get(("networking", "firewall", "allowedUDPPorts")) is None
+
+
+def test_avahi_cloudflare_warp_kdeconnect_localsend_open_firewall_behavior(
+    tmp_path: Path,
+) -> None:
+    _install_unit(tmp_path, "avahi-daemon.service", enabled=True)
+    _install_unit(tmp_path, "warp-svc.service", enabled=True)
+    _install_unit(tmp_path, "ufw.service", enabled=True)
+    _write_file(tmp_path, "/etc/ufw/ufw.conf", "ENABLED=yes\n")
+    _write_file(tmp_path, "/etc/default/ufw", 'DEFAULT_INPUT_POLICY="DROP"\n')
+    _write_file(
+        tmp_path,
+        "/etc/ufw/user.rules",
+        "*filter\n-A ufw-user-input -p tcp --dport 443 -j ACCEPT\nCOMMIT\n",
+    )
+    bin_dir = tmp_path / "usr" / "bin"
+    bin_dir.mkdir(parents=True)
+    (bin_dir / "kdeconnect-cli").touch()
+    (bin_dir / "localsend_app").touch()
+
+    scribe = NixScribe(
+        scanners={
+            "services.avahi": avahi,
+            "services.cloudflare-warp": cloudflare_warp,
+            "programs.kdeconnect": kdeconnect,
+            "programs.localsend": localsend,
+            "networking.firewall": firewall,
+        },
+        root_path=tmp_path,
+        use_sudo=False,
+    )
+    cfg = scribe.scan()
+
+    assert cfg.get(("services", "avahi", "openFirewall")).value is False
+    assert cfg.get(("services", "cloudflare-warp", "openFirewall")).value is False
+    assert cfg.get(("programs", "kdeconnect", "openFirewall")).value is False
+    assert cfg.get(("programs", "localsend", "openFirewall")).value is False
+    assert scribe.state.claims.of_type(PortClaim) == frozenset()
+
+    # Adjacent ranges for kdeconnect satisfy interval-union coverage, keep openFirewall
+    # enabled, and are deduplicated out of networking.firewall.
+    _write_file(
+        tmp_path,
+        "/etc/ufw/user.rules",
+        """\
+*filter
+-A ufw-user-input -p tcp --dport 443 -j ACCEPT
+-A ufw-user-input -p tcp --dport 1714:1740 -j ACCEPT
+-A ufw-user-input -p tcp --dport 1741:1764 -j ACCEPT
+-A ufw-user-input -p udp --dport 1714:1740 -j ACCEPT
+-A ufw-user-input -p udp --dport 1741:1764 -j ACCEPT
+-A ufw-user-input -p udp --dport 2408 -j ACCEPT
+-A ufw-user-input -p tcp --dport 53317 -j ACCEPT
+-A ufw-user-input -p udp --dport 53317 -j ACCEPT
+COMMIT
+""",
+    )
+    open_scribe = NixScribe(
+        scanners={
+            "services.cloudflare-warp": cloudflare_warp,
+            "programs.kdeconnect": kdeconnect,
+            "programs.localsend": localsend,
+            "networking.firewall": firewall,
+        },
+        root_path=tmp_path,
+        use_sudo=False,
+    )
+    open_cfg = open_scribe.scan()
+    assert open_cfg.get(("programs", "kdeconnect", "openFirewall")) is None
+    assert open_cfg.get(("programs", "localsend", "openFirewall")) is None
+    assert open_cfg.get(("services", "cloudflare-warp", "openFirewall")) is None
+    assert open_cfg.get(("networking", "firewall", "allowedTCPPorts")).value == [443]
+    assert open_cfg.get(("networking", "firewall", "allowedTCPPortRanges")) is None
+    assert open_cfg.get(("networking", "firewall", "allowedUDPPorts")) is None
+    assert open_cfg.get(("networking", "firewall", "allowedUDPPortRanges")) is None
+
+
+def test_firewall_permission_denied_marks_scanner_and_warns_service(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _install_unit(tmp_path, "ssh.service", enabled=True)
+    _install_unit(tmp_path, "ufw.service", enabled=True)
+    _write_file(tmp_path, "/etc/ufw/ufw.conf", "ENABLED=yes\n")
+    _write_file(tmp_path, "/etc/default/ufw", 'DEFAULT_INPUT_POLICY="DROP"\n')
+    rules_path = tmp_path / "etc" / "ufw" / "user.rules"
+    rules_path.write_text("*filter\nCOMMIT\n", encoding="utf-8")
+
+    real_read_text = Path.read_text
+
+    def deny_user_rules(self: Path, *args, **kwargs):
+        if self == rules_path:
+            raise PermissionError("denied")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", deny_user_rules)
+
+    scribe = NixScribe(
+        scanners={"services.openssh": openssh, "networking.firewall": firewall},
+        root_path=tmp_path,
+        use_sudo=False,
+    )
+    cfg = scribe.scan()
+
+    # OpenSSH stays configured with default openFirewall and emits a single warning.
+    assert scribe.records["services.openssh"].status == ScanStatus.CONFIGURED
+    assert cfg.get(("services", "openssh", "openFirewall")) is None
+    ssh_warnings = [
+        d for d in scribe.diagnostics.warnings if d.source == "services.openssh"
+    ]
+    assert len(ssh_warnings) == 1
+    assert ssh_warnings[0].code == "firewall.permission_denied"
+
+    # networking.firewall is marked PERMISSION_DENIED with one warning per denied path
+    # and emits no empty firewall config.
+    assert scribe.records["networking.firewall"].status == ScanStatus.PERMISSION_DENIED
+    assert scribe.records["networking.firewall"].denied_paths == (
+        "/etc/ufw/user.rules",
+    )
+    fw_warnings = [
+        d for d in scribe.diagnostics.warnings if d.source == "networking.firewall"
+    ]
+    assert len(fw_warnings) == 1
+    assert fw_warnings[0].code == "permission.denied"
+    assert cfg.get(("networking", "firewall", "enable")) is None
+
+
+def test_firewalld_rich_rule_emits_warning(tmp_path: Path) -> None:
+    _install_unit(tmp_path, "firewalld.service", enabled=True)
+    _write_file(tmp_path, "/etc/firewalld/firewalld.conf", "DefaultZone=public\n")
+    _write_file(
+        tmp_path,
+        "/etc/firewalld/zones/public.xml",
+        """\
+<zone>
+  <rule family="ipv4">
+    <source address="10.0.0.0/8"/>
+    <service name="ssh"/>
+    <accept/>
+  </rule>
+</zone>
+""",
+    )
+    diags = Diagnostics()
+    mod = firewall.scan(SystemContext(tmp_path), diagnostics=diags)
+    assert mod is not None
+    assert any(
+        d.code == "firewall.skipped_rule" and "rich rule" in d.message
+        for d in diags.warnings
+    )
+
+
+@pytest.mark.nix_eval
+def test_openssh_ufw_restricted_evaluates_without_global_port_22(
+    tmp_path: Path,
+    assert_nix_evaluates: Callable[..., NixEvalResult],
+) -> None:
+    _install_unit(tmp_path, "ssh.service", enabled=True)
+    _install_unit(tmp_path, "ufw.service", enabled=True)
+    _write_file(tmp_path, "/etc/ufw/ufw.conf", "ENABLED=yes\n")
+    _write_file(tmp_path, "/etc/default/ufw", 'DEFAULT_INPUT_POLICY="DROP"\n')
+    _write_file(
+        tmp_path,
+        "/etc/ufw/user.rules",
+        """\
+*filter
+-A ufw-user-input -p tcp --dport 22 -s 198.51.100.0/24 -j ACCEPT
+-A ufw-user-input -p tcp --dport 80 -j ACCEPT
+COMMIT
+""",
+    )
+
+    scribe = NixScribe(
+        scanners={"services.openssh": openssh, "networking.firewall": firewall},
+        root_path=tmp_path,
+        use_sudo=False,
+    )
+    cfg = scribe.scan()
+    result = assert_nix_evaluates(cfg)
+    assert result.ok
+
+
+@pytest.mark.nix_eval
+def test_all_open_firewall_services_false_evaluate_against_nixos(
+    tmp_path: Path,
+    assert_nix_evaluates: Callable[..., NixEvalResult],
+) -> None:
+    _install_unit(tmp_path, "avahi-daemon.service", enabled=True)
+    _install_unit(tmp_path, "warp-svc.service", enabled=True)
+    _install_unit(tmp_path, "nftables.service", enabled=True)
+    bin_dir = tmp_path / "usr" / "bin"
+    bin_dir.mkdir(parents=True)
+    (bin_dir / "kdeconnect-cli").touch()
+    (bin_dir / "localsend_app").touch()
+
+    scribe = NixScribe(
+        scanners={
+            "services.avahi": avahi,
+            "services.cloudflare-warp": cloudflare_warp,
+            "programs.kdeconnect": kdeconnect,
+            "programs.localsend": localsend,
+        },
+        root_path=tmp_path,
+        use_sudo=False,
+    )
+    cfg = scribe.scan()
+    assert cfg.get(("services", "avahi", "openFirewall")).value is False
+    assert cfg.get(("services", "cloudflare-warp", "openFirewall")).value is False
+    assert cfg.get(("programs", "kdeconnect", "openFirewall")).value is False
+    assert cfg.get(("programs", "localsend", "openFirewall")).value is False
+    assert assert_nix_evaluates(cfg).ok

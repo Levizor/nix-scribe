@@ -16,7 +16,7 @@ from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from functools import cached_property
 from pathlib import Path
-from typing import Literal, Optional, TypeVar
+from typing import TYPE_CHECKING, Literal, Optional, TypeVar
 
 from nix_scribe.lib.packages import (
     DiscoveredPackage,
@@ -26,6 +26,9 @@ from nix_scribe.lib.packages import (
 )
 from nix_scribe.lib.parsers.kv import parse_kv
 from nix_scribe.lib.systemctl import USER_UNIT_PATHS, Systemctl
+
+if TYPE_CHECKING:
+    from nix_scribe.lib.firewall import HostFirewallPolicy
 
 logger = logging.getLogger(__name__)
 
@@ -113,7 +116,7 @@ class SystemContext:
         )
         self._request_elevation = request_elevation
         self._on_permission_denied = on_permission_denied
-        self._denial_capture_stack: list[list[str]] = []
+        self._denial_capture_stack: list[tuple[list[str], bool]] = []
         self._suppress_denial_depth: int = 0
         self._registered_package_managers = (
             tuple(package_managers) if package_managers is not None else None
@@ -133,10 +136,17 @@ class SystemContext:
             self._sudo_state = "unknown"
 
     @contextmanager
-    def capture_permission_denials(self) -> Iterator[list[str]]:
-        """Captures paths denied due to permissions within the active block."""
+    def capture_permission_denials(
+        self, *, isolate: bool = False
+    ) -> Iterator[list[str]]:
+        """Captures paths denied due to permissions within the active block.
+
+        When ``isolate=True``, denials are captured only in this block (and any
+        nested non-isolated blocks inside it) without propagating to outer frames
+        or ``on_permission_denied``.
+        """
         bucket: list[str] = []
-        self._denial_capture_stack.append(bucket)
+        self._denial_capture_stack.append((bucket, isolate))
         try:
             yield bucket
         finally:
@@ -154,11 +164,20 @@ class SystemContext:
     def _record_permission_denied(self, path: str) -> None:
         if self._suppress_denial_depth > 0:
             return
-        for bucket in self._denial_capture_stack:
+        isolated = False
+        for bucket, is_isolated in reversed(self._denial_capture_stack):
             if path not in bucket:
                 bucket.append(path)
-        if self._on_permission_denied is not None:
+            if is_isolated:
+                isolated = True
+                break
+        if not isolated and self._on_permission_denied is not None:
             self._on_permission_denied(path)
+
+    def record_permission_denied(self, *paths: str) -> None:
+        """Records previously captured permission-denied paths into the active capture frame."""
+        for path in paths:
+            self._record_permission_denied(path)
 
     def detect_os_info(self) -> dict[str, str]:
         """Reads and parses distribution info from /etc/os-release or /usr/lib/os-release."""
@@ -195,6 +214,13 @@ class SystemContext:
     @cached_property
     def user_systemctl(self) -> Systemctl:
         return Systemctl(self, paths=USER_UNIT_PATHS)
+
+    @cached_property
+    def firewall(self) -> HostFirewallPolicy:
+        """Lazily reads and caches the host firewall policy once per SystemContext."""
+        from nix_scribe.lib.firewall import read_host_firewall_policy
+
+        return read_host_firewall_policy(self)
 
     @cached_property
     def package_managers(self) -> tuple[PackageManager, ...]:
@@ -377,7 +403,10 @@ class SystemContext:
 
     def is_symlink(self, path: str | Path) -> bool:
         return self._check_path(
-            path, lambda p: p.is_symlink(), "-h", follow_final=False
+            path,
+            lambda p: stat_module.S_ISLNK(p.lstat().st_mode),
+            "-h",
+            follow_final=False,
         )
 
     def is_masked(self, path: str) -> bool:
@@ -492,7 +521,7 @@ class SystemContext:
         # Keep non-empty os_info; invalidate caches that may gain visibility under sudo.
         if not self.__dict__.get("os_info"):
             self.__dict__.pop("os_info", None)
-        for attr in ("systemctl", "user_systemctl", "package_managers"):
+        for attr in ("systemctl", "user_systemctl", "package_managers", "firewall"):
             self.__dict__.pop(attr, None)
 
     def _with_elevation(

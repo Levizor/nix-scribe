@@ -3,8 +3,8 @@
 Reads systemd unit overrides/drop-ins for ``WorkingDirectory=`` (mapped to ``rootDir``)
 and ``<rootDir>/mdm.xml`` for ``override_warp_endpoint`` (mapped to ``udpPort``).
 Runtime state files (``settings.json``, ``conf.json``) are ignored to avoid pinning
-daemon-managed edge endpoints. Claims ``PortClaim("udp", port)`` dynamically because
-upstream ``services.cloudflare-warp.openFirewall`` defaults to ``true``.
+daemon-managed edge endpoints. Reconciles ``openFirewall`` (default ``true``) and
+``PortClaim("udp", port)`` against ``context.firewall``.
 """
 
 import posixpath
@@ -13,6 +13,8 @@ from typing import Any
 from nix_scribe.lib.claims import PortClaim
 from nix_scribe.lib.config_reader import ConfigReader
 from nix_scribe.lib.context import SystemContext
+from nix_scribe.lib.diagnostics import Diagnostics
+from nix_scribe.lib.firewall import apply_open_firewall
 from nix_scribe.lib.parsers.networking import parse_host_port
 from nix_scribe.lib.parsers.plist import parse_plist_dict
 from nix_scribe.lib.scanner import Scanner, ScannerPhase
@@ -41,7 +43,10 @@ def _extract_override_endpoint(mdm_data: dict[str, Any]) -> str | None:
 
 
 @cloudflare_warp.scanner()
-def scan(context: SystemContext) -> CloudflareWarp | None:
+def scan(
+    context: SystemContext,
+    diagnostics: Diagnostics | None = None,
+) -> CloudflareWarp | None:
     if not context.systemctl.is_enabled(UNIT_NAME):
         return None
 
@@ -67,8 +72,12 @@ def scan(context: SystemContext) -> CloudflareWarp | None:
             mod.udpPort = parsed[1]
 
     # Upstream services.cloudflare-warp.openFirewall defaults to true, opening udpPort.
-    mod.claim(
-        PortClaim("udp", mod.udpPort if mod.udpPort is not None else DEFAULT_UDP_PORT)
+    udp_port = mod.udpPort if mod.udpPort is not None else DEFAULT_UDP_PORT
+    apply_open_firewall(
+        mod,
+        context,
+        (PortClaim("udp", udp_port),),
+        diagnostics=diagnostics,
     )
 
     return mod

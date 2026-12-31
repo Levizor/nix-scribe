@@ -64,6 +64,8 @@ def test_parse_firewalld_zone_full() -> None:
             {"protocol": "tcp", "start": 80, "end": 80},
             {"protocol": "udp", "start": 6000, "end": 6010},
         ],
+        "sources": [],
+        "rich_rules": [],
         "icmp_blocks": ["echo-request"],
         "icmp_block_inversion": False,
     }
@@ -104,6 +106,31 @@ def test_parse_firewalld_zone_ignores_incomplete_elements() -> None:
     assert parsed["services"] == []
     assert parsed["ports"] == []
     assert parsed["icmp_blocks"] == []
+
+
+def test_parse_firewalld_zone_sources_and_rich_rules() -> None:
+    xml = """\
+    <zone>
+      <source address="198.51.100.0/24"/>
+      <source mac="00:11:22:33:44:55"/>
+      <source ipset="trusted-nets"/>
+      <source/>
+      <rule family="ipv4">
+        <source address="10.0.0.0/8"/>
+        <service name="ssh"/>
+        <accept/>
+      </rule>
+    </zone>
+    """
+    parsed = parse_firewalld_zone(xml)
+
+    assert parsed["sources"] == [
+        {"address": "198.51.100.0/24"},
+        {"mac": "00:11:22:33:44:55"},
+        {"ipset": "trusted-nets"},
+    ]
+    assert len(parsed["rich_rules"]) == 1
+    assert 'family="ipv4"' in parsed["rich_rules"][0]
 
 
 def test_parse_firewalld_zone_invalid_root_raises() -> None:

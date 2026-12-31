@@ -86,7 +86,7 @@ def test_is_symlink_permission_denied_records_denial(monkeypatch, tmp_path):
     ctx = SystemContext(tmp_path, use_sudo=False)
     monkeypatch.setattr(
         Path,
-        "is_symlink",
+        "lstat",
         lambda self: (_ for _ in ()).throw(PermissionError("denied")),
     )
     with ctx.capture_permission_denials() as denied:
@@ -118,7 +118,7 @@ def test_is_symlink_sudo(monkeypatch, tmp_path):
     ctx = SystemContext(tmp_path, use_sudo=True)
     monkeypatch.setattr(
         Path,
-        "is_symlink",
+        "lstat",
         lambda self: (_ for _ in ()).throw(PermissionError("denied")),
     )
     monkeypatch.setattr(
