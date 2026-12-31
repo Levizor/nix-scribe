@@ -95,10 +95,12 @@ def test_cli_list_scanners_tree_does_not_create_log_file(tmp_path: Path, monkeyp
 def test_cli_no_log_file_flag(tmp_path: Path):
     out_dir = tmp_path / "nix-out"
     with (
-        patch("nix_scribe.cli.main.NixScribe"),
+        patch("nix_scribe.cli.main.NixScribe") as mock_scribe_cls,
         patch("nix_scribe.cli.main.get_exporter") as mock_get_exporter,
         patch("nix_scribe.cli.main.print_summary"),
     ):
+        mock_scribe_cls.return_value.build_summary.return_value.has_errors = False
+        mock_scribe_cls.return_value.build_summary.return_value.has_warnings = False
         mock_get_exporter.return_value.export.return_value.write.return_value = []
         result = runner.invoke(app, ["-o", str(out_dir), "--no-log-file"])
         assert result.exit_code == 0
@@ -108,10 +110,12 @@ def test_cli_no_log_file_flag(tmp_path: Path):
 def test_cli_default_log_file_in_output_directory(tmp_path: Path):
     out_dir = tmp_path / "nix-out"
     with (
-        patch("nix_scribe.cli.main.NixScribe"),
+        patch("nix_scribe.cli.main.NixScribe") as mock_scribe_cls,
         patch("nix_scribe.cli.main.get_exporter") as mock_get_exporter,
         patch("nix_scribe.cli.main.print_summary"),
     ):
+        mock_scribe_cls.return_value.build_summary.return_value.has_errors = False
+        mock_scribe_cls.return_value.build_summary.return_value.has_warnings = False
         mock_get_exporter.return_value.export.return_value.write.return_value = []
         result = runner.invoke(app, ["-o", str(out_dir)])
         assert result.exit_code == 0
@@ -122,10 +126,12 @@ def test_cli_custom_log_file_flag(tmp_path: Path):
     out_dir = tmp_path / "nix-out"
     custom_log = tmp_path / "custom" / "run.log"
     with (
-        patch("nix_scribe.cli.main.NixScribe"),
+        patch("nix_scribe.cli.main.NixScribe") as mock_scribe_cls,
         patch("nix_scribe.cli.main.get_exporter") as mock_get_exporter,
         patch("nix_scribe.cli.main.print_summary"),
     ):
+        mock_scribe_cls.return_value.build_summary.return_value.has_errors = False
+        mock_scribe_cls.return_value.build_summary.return_value.has_warnings = False
         mock_get_exporter.return_value.export.return_value.write.return_value = []
         result = runner.invoke(app, ["-o", str(out_dir), "--log-file", str(custom_log)])
         assert result.exit_code == 0
@@ -271,7 +277,7 @@ def test_context_os_and_root_logging(tmp_path: Path, caplog):
         from nix_scribe.lib.context import SystemContext
 
         ctx = SystemContext(tmp_path)
-        assert ctx._os_info is None
+        assert "os_info" not in ctx.__dict__
         ctx.log_target_info()
 
     assert f"Target root: {tmp_path}" in caplog.text

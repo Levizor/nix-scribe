@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from nix_scribe.lib.config_reader import ConfigReader, collect_shadowed_files
-from nix_scribe.lib.context import ElevationRequest, SystemContext
+from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.parsers.ini import parse_ini
 from nix_scribe.lib.parsers.kv import parse_kv
 
@@ -46,24 +46,105 @@ def test_read_config_missing_and_symlink_loop_return_empty(
     assert "Failed to read" not in caplog.text
 
 
-def test_read_config_propagates_elevation_request(
+def test_read_config_triggers_in_place_elevation_and_handles_denial(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    import subprocess
+
     etc = tmp_path / "etc"
     etc.mkdir()
     (etc / "secret.conf").write_text("KEY=value\n", encoding="utf-8")
 
-    ctx = SystemContext(tmp_path, use_sudo=False)
     monkeypatch.setattr(
         Path,
         "read_text",
         lambda self, encoding=None: (_ for _ in ()).throw(PermissionError("denied")),
     )
 
-    reader = ConfigReader(ctx, parse_kv)
-    with pytest.raises(ElevationRequest):
-        reader.read_config("/etc/secret.conf")
+    declined_ctx = SystemContext(tmp_path, use_sudo=False)
+    with declined_ctx.capture_permission_denials() as denied:
+        assert (
+            ConfigReader(declined_ctx, parse_kv).read_config("/etc/secret.conf") == {}
+        )
+    assert denied == ["/etc/secret.conf"]
+
+    prompts: list[str] = []
+    granted_ctx = SystemContext(
+        tmp_path,
+        use_sudo=False,
+        request_elevation=lambda p: (prompts.append(p) or True),
+    )
+    monkeypatch.setattr(
+        granted_ctx,
+        "_run_command",
+        lambda cmd, text=False: subprocess.CompletedProcess(
+            args=cmd, returncode=0, stdout="KEY=value\n"
+        ),
+    )
+    assert ConfigReader(granted_ctx, parse_kv).read_config("/etc/secret.conf") == {
+        "KEY": "value"
+    }
+    assert prompts == ["/etc/secret.conf"]
+
+
+def test_read_config_directory_elevates_under_restricted_parent(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import subprocess
+
+    restricted_dir = tmp_path / "etc" / "polkit-1" / "rules.d"
+    restricted_dir.mkdir(parents=True)
+    (restricted_dir / "10-custom.conf").write_text("ALLOW=yes\n", encoding="utf-8")
+
+    monkeypatch.setattr(
+        Path,
+        "stat",
+        lambda self: (_ for _ in ()).throw(PermissionError("denied")),
+    )
+    monkeypatch.setattr(
+        "os.listdir",
+        lambda path: (_ for _ in ()).throw(PermissionError("denied")),
+    )
+    monkeypatch.setattr(
+        Path,
+        "read_text",
+        lambda self, encoding=None: (_ for _ in ()).throw(PermissionError("denied")),
+    )
+
+    prompts: list[str] = []
+    ctx = SystemContext(
+        tmp_path,
+        use_sudo=False,
+        request_elevation=lambda p: (prompts.append(p) or True),
+    )
+
+    def fake_run(cmd, text=False):
+        from nix_scribe.lib.context import _CommandError
+
+        if cmd[:3] == ["sudo", "-n", "test"]:
+            flag, target = cmd[3], cmd[4]
+            if flag == "-d" and target.endswith("rules.d"):
+                return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="")
+            if flag in ("-e", "-f") and target.endswith("10-custom.conf"):
+                return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="")
+            raise _CommandError("", returncode=1)
+        if cmd[:4] == ["sudo", "-n", "ls", "-1A"]:
+            return subprocess.CompletedProcess(
+                args=cmd, returncode=0, stdout="10-custom.conf\n"
+            )
+        if cmd[:3] == ["sudo", "-n", "cat"]:
+            return subprocess.CompletedProcess(
+                args=cmd, returncode=0, stdout="ALLOW=yes\n"
+            )
+        raise AssertionError(f"unexpected cmd: {cmd}")
+
+    monkeypatch.setattr(ctx, "_run_command", fake_run)
+
+    result = ConfigReader(ctx, parse_kv).read_config("/etc/polkit-1/rules.d")
+    assert result == {"ALLOW": "yes"}
+    assert prompts == ["/etc/polkit-1/rules.d"]
 
 
 def test_read_config_skips_malformed_single_file(
