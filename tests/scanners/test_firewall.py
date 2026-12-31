@@ -1289,4 +1289,6 @@ def test_all_open_firewall_services_false_evaluate_against_nixos(
     assert cfg.get(("services", "cloudflare-warp", "openFirewall")).value is False
     assert cfg.get(("programs", "kdeconnect", "openFirewall")).value is False
     assert cfg.get(("programs", "localsend", "openFirewall")).value is False
+    # pkgs.cloudflare-warp is unfree; enable allowUnfree for toplevel evaluation.
+    cfg.set_option(("nixpkgs", "config", "allowUnfree"), True, source="test")
     assert assert_nix_evaluates(cfg).ok
