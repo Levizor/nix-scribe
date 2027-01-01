@@ -435,3 +435,162 @@ def test_unbound_firewalld_zone_rich_rule_does_not_warn(tmp_path: Path) -> None:
 
     policy = SystemContext(tmp_path).firewall
     assert policy.warnings == ()
+
+
+def test_ufw_explicit_deny_and_reject_rules_warn_and_block_later_accepts(
+    tmp_path: Path,
+) -> None:
+    _install_unit(tmp_path, "ufw.service")
+    _write_file(tmp_path, "/etc/ufw/ufw.conf", "ENABLED=yes\n")
+    _write_file(tmp_path, "/etc/default/ufw", 'DEFAULT_INPUT_POLICY="DROP"\n')
+    _write_file(
+        tmp_path,
+        "/etc/ufw/user.rules",
+        """\
+*filter
+-A ufw-user-input -p tcp --dport 22 -j DROP
+-A ufw-user-input -p tcp --dport 1:1024 -j ACCEPT
+-A ufw-user-input -p tcp --dport 8080 -s 203.0.113.5 -j REJECT
+-A ufw-user-input -p tcp --dport 8080 -j ACCEPT
+-A ufw-user-input -p tcp --dport 9090 -j ACCEPT
+-A ufw-user-input -p tcp --dport 9090 -j DROP
+COMMIT
+""",
+    )
+
+    policy = SystemContext(tmp_path).firewall
+    assert policy.allows_globally("tcp", 22) is False
+    assert policy.allows_globally("tcp", 80) is True
+    assert policy.allows_globally("tcp", 8080) is True
+    # Earlier ACCEPT wins over later DROP in iptables first-match order.
+    assert policy.allows_globally("tcp", 9090) is True
+    assert policy.ports[None]["tcp"] == (
+        (1, 21),
+        (23, 1024),
+        (8080, 8080),
+        (9090, 9090),
+    )
+
+    skipped = [w for w in policy.warnings if w.code == "firewall.skipped_rule"]
+    assert len(skipped) == 3
+    assert any("drop rule tcp/22" in w.message for w in skipped)
+    assert any("reject rule tcp/8080 (from 203.0.113.5)" in w.message for w in skipped)
+
+
+def test_ufw_ipv6_disabled_skips_user6_and_before6_rules(tmp_path: Path) -> None:
+    _install_unit(tmp_path, "ufw.service")
+    _write_file(tmp_path, "/etc/ufw/ufw.conf", "ENABLED=yes\n")
+    _write_file(
+        tmp_path,
+        "/etc/default/ufw",
+        'DEFAULT_INPUT_POLICY="DROP"\nIPV6=no\n',
+    )
+    _write_file(
+        tmp_path,
+        "/etc/ufw/user.rules",
+        "*filter\n-A ufw-user-input -p tcp --dport 80 -j ACCEPT\nCOMMIT\n",
+    )
+    _write_file(
+        tmp_path,
+        "/etc/ufw/user6.rules",
+        "*filter\n-A ufw6-user-input -p tcp --dport 22 -j ACCEPT\nCOMMIT\n",
+    )
+    _write_file(
+        tmp_path,
+        "/etc/ufw/before.rules",
+        "*filter\n-A ufw-before-input -p udp -d 224.0.0.251 --dport 5353 -j ACCEPT\nCOMMIT\n",
+    )
+    _write_file(
+        tmp_path,
+        "/etc/ufw/before6.rules",
+        "*filter\n-A ufw6-before-input -i lo -j ACCEPT\nCOMMIT\n",
+    )
+
+    policy = SystemContext(tmp_path).firewall
+    assert policy.allows_globally("tcp", 80) is True
+    assert policy.allows_globally("tcp", 22) is False
+    assert policy.allows_globally("udp", 5353) is True
+
+
+def test_ufw_before_rules_mdns_respects_sport_module_and_any_destination(
+    tmp_path: Path,
+) -> None:
+    _install_unit(tmp_path, "ufw.service")
+    _write_file(tmp_path, "/etc/ufw/ufw.conf", "ENABLED=yes\n")
+    _write_file(tmp_path, "/etc/default/ufw", 'DEFAULT_INPUT_POLICY="DROP"\n')
+    _write_file(
+        tmp_path,
+        "/etc/ufw/before.rules",
+        "*filter\n-A ufw-before-input -p udp -d 224.0.0.251 --sport 5353 --dport 5353 -j ACCEPT\nCOMMIT\n",
+    )
+    assert SystemContext(tmp_path).firewall.allows_globally("udp", 5353) is False
+
+    _write_file(
+        tmp_path,
+        "/etc/ufw/before.rules",
+        "*filter\n-A ufw-before-input -p udp --dport 5353 -j ACCEPT\nCOMMIT\n",
+    )
+    assert SystemContext(tmp_path).firewall.allows_globally("udp", 5353) is True
+
+
+def test_first_existing_path_does_not_probe_path_exists_after_symlink_denial(
+    tmp_path: Path,
+) -> None:
+    _install_unit(tmp_path, "ufw.service")
+    _write_file(tmp_path, "/etc/ufw/ufw.conf", "ENABLED=yes\n")
+    _write_file(tmp_path, "/etc/default/ufw", 'DEFAULT_INPUT_POLICY="DROP"\n')
+    rules_path = _write_file(tmp_path, "/etc/ufw/user.rules", "*filter\nCOMMIT\n")
+
+    lstat_calls = 0
+    stat_calls = 0
+    real_lstat = Path.lstat
+    real_stat = Path.stat
+
+    def deny_lstat(self: Path):
+        nonlocal lstat_calls
+        if self == rules_path:
+            lstat_calls += 1
+            raise PermissionError("denied")
+        return real_lstat(self)
+
+    def count_stat(self: Path, *args, **kwargs):
+        nonlocal stat_calls
+        if self == rules_path:
+            stat_calls += 1
+            raise PermissionError("denied")
+        return real_stat(self, *args, **kwargs)
+
+    ctx = SystemContext(tmp_path, use_sudo=False)
+    with (
+        patch.object(Path, "lstat", deny_lstat),
+        patch.object(Path, "stat", count_stat),
+    ):
+        policy = ctx.firewall
+
+    assert policy.permission_denied is True
+    assert lstat_calls >= 1
+    # path_exists (stat) is not probed after is_symlink (lstat) already denied.
+    assert stat_calls == 0
+
+
+def test_firewalld_trusted_default_warns_on_bound_restrictive_zone(
+    tmp_path: Path,
+) -> None:
+    _install_unit(tmp_path, "firewalld.service")
+    _write_file(tmp_path, "/etc/firewalld/firewalld.conf", "DefaultZone=trusted\n")
+    _write_file(
+        tmp_path,
+        "/usr/lib/firewalld/zones/trusted.xml",
+        '<zone target="ACCEPT"/>\n',
+    )
+    _write_file(
+        tmp_path,
+        "/etc/firewalld/zones/drop.xml",
+        '<zone target="DROP"><interface name="eth0"/></zone>\n',
+    )
+
+    policy = SystemContext(tmp_path).firewall
+    assert policy.active is False
+    assert policy.explicitly_disabled is True
+    assert len(policy.warnings) == 1
+    assert "drop" in policy.warnings[0].message

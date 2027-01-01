@@ -1,9 +1,17 @@
+import json
 from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 from nix_scribe_tools.eval import NixEvalResult
+from nix_scribe_tools.eval.nix_expr import (
+    escape_nix_string,
+    resolve_nixpkgs_path,
+    run_nix_instantiate_eval,
+)
 
+from nix_scribe.export.classic import ClassicExporter
+from nix_scribe.export.exporter import ExportOptions, ModularizationLevel
 from nix_scribe.lib.claims import ClaimRegistry, PortClaim
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.diagnostics import Diagnostics
@@ -1257,8 +1265,30 @@ COMMIT
         use_sudo=False,
     )
     cfg = scribe.scan()
+    assert cfg.get(("services", "openssh", "openFirewall")).value is False
+    assert cfg.get(("networking", "firewall", "allowedTCPPorts")).value == [80]
     result = assert_nix_evaluates(cfg)
     assert result.ok
+
+    # Also verify the evaluated NixOS networking.firewall.allowedTCPPorts omits port 22.
+    exported = tmp_path / "exported"
+    ClassicExporter().export(
+        cfg, ExportOptions(modularization=ModularizationLevel.SINGLE_FILE)
+    ).write(exported)
+    nixpkgs_path = resolve_nixpkgs_path()
+    eval_config = escape_nix_string(
+        str(nixpkgs_path / "nixos" / "lib" / "eval-config.nix")
+    )
+    target_mod = escape_nix_string(str((exported / "configuration.nix").resolve()))
+    expr = (
+        f"(import {eval_config} {{ "
+        f'system = "x86_64-linux"; '
+        f"modules = [ (import {target_mod}) ]; "
+        f"}}).config.networking.firewall.allowedTCPPorts"
+    )
+    proc = run_nix_instantiate_eval(expr, json_output=True)
+    assert proc.returncode == 0, proc.stderr
+    assert json.loads(proc.stdout) == [80]
 
 
 @pytest.mark.nix_eval
