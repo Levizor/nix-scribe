@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.0](https://github.com/Levizor/nix-scribe/compare/v0.2.0...v0.3.0) (2027-01-01)
+
+
+### Features
+
+* **core:** add in-place sudo elevation, ScanStatus, and Diagnostics ([#437](https://github.com/Levizor/nix-scribe/issues/437)) ([f5a6844](https://github.com/Levizor/nix-scribe/commit/f5a6844c7baf6e90173ce1a8241d6a3c8e8dbc90))
+* **core:** lazy context.firewall policy and apply_open_firewall() ([#439](https://github.com/Levizor/nix-scribe/issues/439)) ([3289802](https://github.com/Levizor/nix-scribe/commit/328980201dc517fc2c57d13e0d783b7865226916))
+
 ## [0.2.0](https://github.com/Levizor/nix-scribe/compare/v0.1.0...v0.2.0) (2026-12-29)
 
 
