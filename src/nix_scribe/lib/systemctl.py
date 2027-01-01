@@ -10,7 +10,7 @@ from nix_scribe.lib.config_reader import collect_shadowed_files
 from nix_scribe.lib.parsers.systemd import SystemdUnit, parse_systemd_unit_files
 
 if TYPE_CHECKING:
-    from nix_scribe.lib.context import SystemContext
+    from nix_scribe.lib.target_fs import TargetFS
 
 logger = logging.getLogger(__name__)
 
@@ -34,7 +34,7 @@ USER_UNIT_PATHS = [
 class Systemctl:
     def __init__(
         self,
-        system_context: SystemContext,
+        system_context: TargetFS,
         paths: list[str] | None = None,
     ):
         self.context = system_context

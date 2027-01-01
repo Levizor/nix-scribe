@@ -177,7 +177,6 @@ def test_nixscribe_scan_module_elevation_declined_preserves_partial_work(
             return None
         return PartialMod(secret_val="ok")
 
-    prompt_mock = MagicMock(return_value=False)
     observer = MagicMock()
     script = NixScribe(
         scanners={
@@ -186,15 +185,9 @@ def test_nixscribe_scan_module_elevation_declined_preserves_partial_work(
         },
         root_path=tmp_path,
         use_sudo=False,
-        prompt_sudo=prompt_mock,
     )
 
     cfg = script.scan(observer=observer)
-
-    # Prompted once globally; declined decision is remembered without re-prompting.
-    observer.on_pause.assert_called_once()
-    observer.on_resume.assert_called_once()
-    prompt_mock.assert_called_once_with("services.partial", "/etc/shadow")
 
     # Readable data from services.partial is kept while services.restricted_only is marked PERMISSION_DENIED.
     assert cfg.get(("services", "partial", "public_val")).value == "public"
@@ -211,7 +204,7 @@ def test_nixscribe_scan_module_elevation_declined_preserves_partial_work(
     )
 
 
-def test_nixscribe_scan_module_elevation_continues_in_place_while_paused(
+def test_nixscribe_scan_module_with_upfront_sudo_reads_restricted_file(
     tmp_path, monkeypatch
 ):
     import subprocess
@@ -221,9 +214,6 @@ def test_nixscribe_scan_module_elevation_continues_in_place_while_paused(
     etc.mkdir()
     (etc / "polkit.rules").write_text("allow\n", encoding="utf-8")
 
-    events: list[object] = []
-    calls = {"n": 0}
-
     class PolkitMod(NixModule, prefix="security.polkit"):
         rule: str = option()
 
@@ -231,34 +221,13 @@ def test_nixscribe_scan_module_elevation_continues_in_place_while_paused(
 
     @dummy_mod.scanner()
     def scan(context) -> PolkitMod | None:
-        calls["n"] += 1
-        events.append("scan_enter")
         content = context.read_file("/etc/polkit.rules")
-        events.append(("scan_got", content))
         return PolkitMod(rule=content.strip()) if content else None
-
-    class RecordingObserver:
-        def on_scanner_start(self, scanner_name):
-            pass
-
-        def on_scanner_done(self, scanner_name):
-            pass
-
-        def on_pause(self):
-            events.append("pause")
-
-        def on_resume(self):
-            events.append("resume")
-
-    def prompt_sudo(scanner_name, path):
-        events.append(("prompt", scanner_name, path))
-        return True
 
     script = NixScribe(
         scanners={"test.restricted": dummy_mod},
         root_path=tmp_path,
-        use_sudo=False,
-        prompt_sudo=prompt_sudo,
+        use_sudo=True,
     )
 
     monkeypatch.setattr(
@@ -274,26 +243,37 @@ def test_nixscribe_scan_module_elevation_continues_in_place_while_paused(
         ),
     )
 
-    def fake_verify_sudo():
-        events.append("verify_sudo")
-        script.context.use_sudo = True
-        return True
-
-    monkeypatch.setattr(script.context, "verify_sudo", fake_verify_sudo)
-
-    cfg = script.scan(observer=RecordingObserver())
-
-    # Scanner ran ONCE and continued in-place after sudo was granted while paused.
-    assert calls["n"] == 1
+    cfg = script.scan()
     assert cfg.get(("security", "polkit", "rule")).value == "allow"
-    assert events == [
-        "scan_enter",
-        "pause",
-        ("prompt", "test.restricted", "/etc/polkit.rules"),
-        "verify_sudo",
-        "resume",
-        ("scan_got", "allow\n"),
-    ]
+    assert script.configured_scanners == ["test.restricted"]
+    assert script.permission_denied_scanners == []
+
+
+def test_nixscribe_strict_permission_error_marks_scanner_permission_denied(tmp_path):
+    strict_scanner = Scanner("services.strict_denied")
+
+    @strict_scanner.scanner()
+    def scan(context) -> None:
+        raise PermissionError(13, "denied", "/etc/secret.conf")
+
+    script = NixScribe(
+        scanners={"services.strict_denied": strict_scanner},
+        root_path=tmp_path,
+        use_sudo=False,
+    )
+    script.scan()
+
+    assert script.permission_denied_scanners == ["services.strict_denied"]
+    assert script.failed_scanners == []
+    assert script.records["services.strict_denied"].denied_paths == (
+        "/etc/secret.conf",
+    )
+    assert any(
+        d.source == "services.strict_denied"
+        and d.code == "permission.denied"
+        and d.path == "/etc/secret.conf"
+        for d in script.diagnostics.warnings
+    )
 
 
 def test_nixscribe_failed_scanner_and_diagnostics_di(tmp_path):
@@ -345,12 +325,10 @@ def test_ui_print_summary_does_not_discover_packages_or_prompt_and_shows_errors(
     (tmp_path / "var/lib/dpkg").mkdir(parents=True)
     (tmp_path / "var/lib/dpkg/status").write_text("", encoding="utf-8")
 
-    prompt_mock = MagicMock(return_value=False)
     script = NixScribe(
         scanners={},
         root_path=tmp_path,
         use_sudo=False,
-        prompt_sudo=prompt_mock,
         package_managers=[AptManager],
     )
 
@@ -381,7 +359,6 @@ def test_ui_print_summary_does_not_discover_packages_or_prompt_and_shows_errors(
     )
 
     summary = script.build_summary(duration=0.42)
-    prompt_mock.assert_not_called()
     assert script.context.cached_packages is None
     assert summary.package_managers == ("apt",)
     buf = StringIO()
@@ -442,9 +419,6 @@ def test_cli_exit_codes(tmp_path, monkeypatch, case, extra_args, expected_code):
                 if self.name == "secret"
                 else real_read(self, encoding=encoding)
             ),
-        )
-        monkeypatch.setattr(
-            "nix_scribe.cli.main.prompt_for_sudo", lambda *a, **kw: False
         )
         scanner.scanner()(lambda context: context.read_file("/etc/secret") and None)
 
@@ -567,7 +541,6 @@ def test_nixscribe_users_keeps_accounts_when_shadow_denied(tmp_path, monkeypatch
         scanners={"users.users": users_module},
         root_path=tmp_path,
         use_sudo=False,
-        prompt_sudo=lambda _scanner, _path: False,
     )
     cfg = script.scan()
 
@@ -618,19 +591,15 @@ def test_nixscribe_flatpak_private_home_does_not_taint_system_packages(
         def resolve_many(self, packages):
             return [ResolvedPackage("curl", p) for p in packages], []
 
-    prompt_mock = MagicMock(return_value=False)
     script = NixScribe(
         scanners={"environment.system_packages": system_packages},
         root_path=tmp_path,
         use_sudo=False,
-        prompt_sudo=prompt_mock,
         package_managers=[AptManager, FlatpakManager],
         package_resolver=StubResolver(),
     )
     cfg = script.scan()
 
-    prompt_mock.assert_not_called()
-    assert script.context._sudo_state == "unknown"
     assert ("environment", "systemPackages") in cfg
     assert script.configured_scanners == ["environment.system_packages"]
     assert script.permission_denied_scanners == []
@@ -669,9 +638,7 @@ def test_nixscribe_system_packages_resolver_failure_sets_failed(tmp_path):
     assert "file is not a database" in script.diagnostics.errors[0].message
 
 
-def test_nixscribe_pre_scan_denial_pauses_observer_and_records_diagnostic(
-    tmp_path, monkeypatch
-):
+def test_nixscribe_pre_scan_denial_records_diagnostic(tmp_path, monkeypatch):
     from pathlib import Path
 
     etc = tmp_path / "etc"
@@ -684,63 +651,59 @@ def test_nixscribe_pre_scan_denial_pauses_observer_and_records_diagnostic(
         lambda self, encoding="utf-8": (_ for _ in ()).throw(PermissionError("denied")),
     )
 
-    observer = MagicMock()
-    prompt_mock = MagicMock(return_value=False)
     script = NixScribe(
         scanners={},
         root_path=tmp_path,
         use_sudo=False,
-        prompt_sudo=prompt_mock,
     )
-    script.scan(observer=observer)
+    script.scan()
 
-    observer.on_pause.assert_called_once()
-    observer.on_resume.assert_called_once()
-    prompt_mock.assert_called_once_with("nix-scribe", "/etc/os-release")
     assert any(
         d.source == "nix-scribe" and d.path == "/etc/os-release"
         for d in script.diagnostics.warnings
     )
 
 
-def test_nixscribe_prompt_yes_but_verify_sudo_fails_declines_without_reprompt(
-    tmp_path, monkeypatch
-):
+def test_cli_resolve_sudo_upfront_behavior(tmp_path, monkeypatch):
     from pathlib import Path
 
-    etc = tmp_path / "etc"
-    etc.mkdir()
-    (etc / "a").write_text("a", encoding="utf-8")
-    (etc / "b").write_text("b", encoding="utf-8")
+    from nix_scribe.cli.main import _resolve_sudo
 
-    monkeypatch.setattr(
-        Path,
-        "read_text",
-        lambda self, encoding="utf-8": (_ for _ in ()).throw(PermissionError("denied")),
-    )
+    console = Console(file=StringIO(), force_terminal=False, color_system=None)
+    monkeypatch.setattr("nix_scribe.cli.main.os.geteuid", lambda: 1000)
 
-    s = Scanner("services.test")
-    s.scanner()(
-        lambda context: (context.read_file("/etc/a"), context.read_file("/etc/b"))
-        and None
-    )
-
+    # Non-root directory skips prompt unless --sudo is passed.
     prompt_mock = MagicMock(return_value=True)
-    observer = MagicMock()
-    script = NixScribe(
-        scanners={"services.test": s},
-        root_path=tmp_path,
-        use_sudo=False,
-        prompt_sudo=prompt_mock,
-    )
-    monkeypatch.setattr(script.context, "verify_sudo", lambda: False)
+    verify_mock = MagicMock(return_value=True)
+    monkeypatch.setattr("nix_scribe.cli.main.prompt_for_sudo", prompt_mock)
+    monkeypatch.setattr("nix_scribe.cli.main.verify_sudo", verify_mock)
 
-    script.scan(observer=observer)
+    assert _resolve_sudo(console, tmp_path, sudo=None, auto_confirm=False) is False
+    prompt_mock.assert_not_called()
+    verify_mock.assert_not_called()
 
-    prompt_mock.assert_called_once_with("services.test", "/etc/a")
-    observer.on_pause.assert_called_once()
-    observer.on_resume.assert_called_once()
-    assert script.permission_denied_scanners == ["services.test"]
+    # --no-sudo skips prompt even on '/'.
+    assert _resolve_sudo(console, Path("/"), sudo=False, auto_confirm=False) is False
+    prompt_mock.assert_not_called()
+
+    # --sudo verifies directly without prompting.
+    assert _resolve_sudo(console, tmp_path, sudo=True, auto_confirm=False) is True
+    prompt_mock.assert_not_called()
+    verify_mock.assert_called_once()
+
+    # Default on '/' prompts once upfront and verifies when accepted.
+    verify_mock.reset_mock()
+    assert _resolve_sudo(console, Path("/"), sudo=None, auto_confirm=False) is True
+    prompt_mock.assert_called_once()
+    verify_mock.assert_called_once()
+
+    # Already root never prompts or invokes sudo.
+    prompt_mock.reset_mock()
+    verify_mock.reset_mock()
+    monkeypatch.setattr("nix_scribe.cli.main.os.geteuid", lambda: 0)
+    assert _resolve_sudo(console, Path("/"), sudo=None, auto_confirm=False) is False
+    prompt_mock.assert_not_called()
+    verify_mock.assert_not_called()
 
 
 def test_ui_print_summary_warnings_verbose_truncation_hints_and_pm_states(tmp_path):

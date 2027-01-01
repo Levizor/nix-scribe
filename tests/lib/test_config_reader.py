@@ -46,7 +46,7 @@ def test_read_config_missing_and_symlink_loop_return_empty(
     assert "Failed to read" not in caplog.text
 
 
-def test_read_config_triggers_in_place_elevation_and_handles_denial(
+def test_read_config_handles_denial_sudo_and_strict_view(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -62,33 +62,32 @@ def test_read_config_triggers_in_place_elevation_and_handles_denial(
         lambda self, encoding=None: (_ for _ in ()).throw(PermissionError("denied")),
     )
 
-    declined_ctx = SystemContext(tmp_path, use_sudo=False)
-    with declined_ctx.capture_permission_denials() as denied:
-        assert (
-            ConfigReader(declined_ctx, parse_kv).read_config("/etc/secret.conf") == {}
-        )
+    denied: list[str] = []
+    ctx = SystemContext(tmp_path, use_sudo=False, on_permission_denied=denied.append)
+    assert ConfigReader(ctx, parse_kv).read_config("/etc/secret.conf") == {}
     assert denied == ["/etc/secret.conf"]
 
-    prompts: list[str] = []
-    granted_ctx = SystemContext(
-        tmp_path,
-        use_sudo=False,
-        request_elevation=lambda p: (prompts.append(p) or True),
-    )
+    # Strict view propagates PermissionError directly without notifying on_permission_denied.
+    denied.clear()
+    with pytest.raises(PermissionError) as exc_info:
+        ConfigReader(ctx.strict, parse_kv).read_config("/etc/secret.conf")
+    assert exc_info.value.filename == "/etc/secret.conf"
+    assert denied == []
+
+    sudo_ctx = SystemContext(tmp_path, use_sudo=True)
     monkeypatch.setattr(
-        granted_ctx,
+        sudo_ctx,
         "_run_command",
         lambda cmd, text=False: subprocess.CompletedProcess(
             args=cmd, returncode=0, stdout="KEY=value\n"
         ),
     )
-    assert ConfigReader(granted_ctx, parse_kv).read_config("/etc/secret.conf") == {
+    assert ConfigReader(sudo_ctx, parse_kv).read_config("/etc/secret.conf") == {
         "KEY": "value"
     }
-    assert prompts == ["/etc/secret.conf"]
 
 
-def test_read_config_directory_elevates_under_restricted_parent(
+def test_read_config_directory_sudo_under_restricted_parent(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -113,15 +112,10 @@ def test_read_config_directory_elevates_under_restricted_parent(
         lambda self, encoding=None: (_ for _ in ()).throw(PermissionError("denied")),
     )
 
-    prompts: list[str] = []
-    ctx = SystemContext(
-        tmp_path,
-        use_sudo=False,
-        request_elevation=lambda p: (prompts.append(p) or True),
-    )
+    ctx = SystemContext(tmp_path, use_sudo=True)
 
     def fake_run(cmd, text=False):
-        from nix_scribe.lib.context import _CommandError
+        from nix_scribe.lib.target_fs import _CommandError
 
         if cmd[:3] == ["sudo", "-n", "test"]:
             flag, target = cmd[3], cmd[4]
@@ -144,7 +138,6 @@ def test_read_config_directory_elevates_under_restricted_parent(
 
     result = ConfigReader(ctx, parse_kv).read_config("/etc/polkit-1/rules.d")
     assert result == {"ALLOW": "yes"}
-    assert prompts == ["/etc/polkit-1/rules.d"]
 
 
 def test_read_config_skips_malformed_single_file(

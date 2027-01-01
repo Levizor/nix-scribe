@@ -1,10 +1,12 @@
 import logging
+import os
 import time
 from importlib.metadata import PackageNotFoundError, version as pkg_version
 from pathlib import Path
 from typing import Annotated
 
 import typer
+from rich.console import Console
 
 from nix_scribe.cli.arguments import validate_paths
 from nix_scribe.cli.logger import attach_log_file, setup_logging
@@ -33,6 +35,7 @@ from nix_scribe.lib.scanner import (
     InvalidScannerError,
     ScannerFilter,
 )
+from nix_scribe.lib.target_fs import verify_sudo
 from nix_scribe.nixscribe import NixScribe
 
 app = typer.Typer(
@@ -51,6 +54,40 @@ def _version_callback(value: bool) -> None:
         installed_version = "unknown"
     typer.echo(f"nix-scribe {installed_version}")
     raise typer.Exit()
+
+
+def _resolve_sudo(
+    console: Console,
+    root_path: Path,
+    *,
+    sudo: bool | None,
+    auto_confirm: bool,
+) -> bool:
+    """Resolves upfront whether to enable sudo for restricted file reads."""
+    if os.geteuid() == 0 or sudo is False:
+        return False
+
+    log = logging.getLogger(__name__)
+    if sudo is True:
+        if verify_sudo():
+            log.info("Sudo privileges acquired.")
+            return True
+        log.warning("Sudo authentication failed; continuing without sudo.")
+        return False
+
+    # Prompt once upfront when scanning the live root filesystem as non-root.
+    if root_path.resolve() != Path("/"):
+        return False
+
+    if not prompt_for_sudo(console, auto_confirm=auto_confirm):
+        log.info("Continuing scan without sudo.")
+        return False
+
+    if verify_sudo():
+        log.info("Sudo privileges acquired.")
+        return True
+    log.warning("Sudo authentication failed; continuing without sudo.")
+    return False
 
 
 @app.command()
@@ -112,6 +149,13 @@ def main(
     confirm: Annotated[
         bool, typer.Option("--confirm", help="Don't ask for confirmation")
     ] = False,
+    sudo: Annotated[
+        bool | None,
+        typer.Option(
+            "--sudo/--no-sudo",
+            help="Enable or disable sudo for restricted files (defaults to prompting on '/' as non-root)",
+        ),
+    ] = None,
     strict: Annotated[
         bool,
         typer.Option(
@@ -288,13 +332,18 @@ def main(
             secrets,
         )
 
+        use_sudo = _resolve_sudo(
+            console,
+            root_path,
+            sudo=sudo,
+            auto_confirm=confirm,
+        )
+
         overall_start = time.perf_counter()
         scribe = NixScribe(
             scanners=active_scanners,
             root_path=root_path,
-            prompt_sudo=lambda scanner, path: prompt_for_sudo(
-                console, scanner, path, auto_confirm=confirm
-            ),
+            use_sudo=use_sudo,
             defaults_mode=defaults,
             secrets_handler=secrets_handler,
         )

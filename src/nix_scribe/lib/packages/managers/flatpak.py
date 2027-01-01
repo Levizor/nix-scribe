@@ -61,13 +61,20 @@ class FlatpakManager(PackageManager):
             bases.append(SYSTEM_FLATPAK_DIR)
 
         # Intentional /home exception: GUI stores frequently install Flatpaks with --user.
-        # Suppress permission-denied noise on other users' mode-0700 homes so optional
-        # per-user Flatpak probes do not taint system_packages or trigger --strict failures.
-        with context.suppress_permission_denials():
-            for user in context.list_directory(USER_HOME_DIR):
-                user_base = f"{USER_HOME_DIR}/{user}/{USER_FLATPAK_SUBDIR}"
-                if context.is_dir(f"{user_base}/app"):
+        # Probe via context.strict so other users' mode-0700 homes are skipped quietly
+        # without notifying on_permission_denied or triggering --strict failures.
+        strict = context.strict
+        try:
+            users = strict.list_directory(USER_HOME_DIR)
+        except PermissionError:
+            users = []
+        for user in users:
+            user_base = f"{USER_HOME_DIR}/{user}/{USER_FLATPAK_SUBDIR}"
+            try:
+                if strict.is_dir(f"{user_base}/app"):
                     bases.append(user_base)
+            except PermissionError:
+                continue
 
         return bases
 

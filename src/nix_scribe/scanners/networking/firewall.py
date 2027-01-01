@@ -7,6 +7,7 @@ unreadable rule files, raw nftables/iptables units, skipped scoped UFW rules,
 and firewalld source/rich-rule entries.
 """
 
+import errno
 from typing import Any
 
 from nix_scribe.lib.claims import ClaimRegistry, PortClaim
@@ -72,15 +73,12 @@ def scan(
     policy = context.firewall
 
     if policy.permission_denied:
-        if policy.denied_paths:
-            context.record_permission_denied(*policy.denied_paths)
-        elif diagnostics is not None:
-            diagnostics.warn(
-                "firewall.permission_denied",
-                "Could not read host firewall rules; skipping firewall configuration",
-                hint="Re-run with sudo to include host firewall rules.",
-            )
-        return None
+        denied_path = policy.denied_paths[0] if policy.denied_paths else None
+        raise PermissionError(
+            errno.EACCES,
+            f"Permission denied accessing {denied_path or 'host firewall rules'}",
+            denied_path,
+        )
 
     if diagnostics is not None:
         for warning in policy.warnings:

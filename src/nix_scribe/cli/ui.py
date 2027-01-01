@@ -53,26 +53,16 @@ class RichScanObserver:
     def on_scanner_done(self, scanner_name: str) -> None:
         self._progress.advance(self._task_id)
 
-    def on_pause(self) -> None:
-        self._progress.stop()
-
-    def on_resume(self) -> None:
-        self._progress.start()
-
 
 def prompt_for_sudo(
     console: Console,
-    scanner_name: str,
-    path: str,
     *,
     auto_confirm: bool = False,
 ) -> bool:
-    """Prompts the user interactively to elevate restricted reads with sudo."""
+    """Prompts the user once upfront to enable sudo for restricted system files."""
     try:
-        safe_scanner = escape_markup(scanner_name)
-        safe_path = escape_markup(path)
         return confirm(
-            f"[bold yellow]Permission required[/] by [cyan]{safe_scanner}[/] to read [dim]{safe_path}[/]. Enable sudo for restricted files during this scan?",
+            "[bold yellow]Root privileges recommended[/] to read restricted system files (e.g. firewall rules, sudoers, shadow hashes). Enable sudo for this scan?",
             console=console,
             default=True,
             auto_confirm=auto_confirm,
