@@ -665,22 +665,28 @@ def test_nixscribe_pre_scan_denial_records_diagnostic(tmp_path, monkeypatch):
 
 
 def test_cli_resolve_sudo_upfront_behavior(tmp_path, monkeypatch):
+    import os
     from pathlib import Path
 
-    from nix_scribe.cli.main import _resolve_sudo
+    from nix_scribe.cli.main import _resolve_sudo, _root_needs_sudo
 
     console = Console(file=StringIO(), force_terminal=False, color_system=None)
-    monkeypatch.setattr("nix_scribe.cli.main.os.geteuid", lambda: 1000)
+    # Match tmp_path owner (or 1000 if running as uid 0) so tmp_path represents a user-owned root.
+    owner_uid = tmp_path.stat().st_uid
+    non_root_uid = owner_uid if owner_uid != 0 else 1000
+    monkeypatch.setattr("nix_scribe.cli.main.os.geteuid", lambda: non_root_uid)
 
-    # Non-root directory skips prompt unless --sudo is passed.
     prompt_mock = MagicMock(return_value=True)
     verify_mock = MagicMock(return_value=True)
     monkeypatch.setattr("nix_scribe.cli.main.prompt_for_sudo", prompt_mock)
     monkeypatch.setattr("nix_scribe.cli.main.verify_sudo", verify_mock)
 
-    assert _resolve_sudo(console, tmp_path, sudo=None, auto_confirm=False) is False
-    prompt_mock.assert_not_called()
-    verify_mock.assert_not_called()
+    # User-owned readable directory skips prompt unless --sudo is passed.
+    if owner_uid != 0:
+        assert _root_needs_sudo(tmp_path) is False
+        assert _resolve_sudo(console, tmp_path, sudo=None, auto_confirm=False) is False
+        prompt_mock.assert_not_called()
+        verify_mock.assert_not_called()
 
     # --no-sudo skips prompt even on '/'.
     assert _resolve_sudo(console, Path("/"), sudo=False, auto_confirm=False) is False
@@ -697,6 +703,35 @@ def test_cli_resolve_sudo_upfront_behavior(tmp_path, monkeypatch):
     prompt_mock.assert_called_once()
     verify_mock.assert_called_once()
 
+    # Mounted/root-owned directory (uid differs from euid) also prompts upfront.
+    prompt_mock.reset_mock()
+    verify_mock.reset_mock()
+    other_uid = non_root_uid + 1
+    monkeypatch.setattr("nix_scribe.cli.main.os.geteuid", lambda: other_uid)
+    assert _root_needs_sudo(tmp_path) is True
+    assert _resolve_sudo(console, tmp_path, sudo=None, auto_confirm=False) is True
+    prompt_mock.assert_called_once()
+    verify_mock.assert_called_once()
+
+    # User-owned directory containing an unreadable restricted file also triggers prompt.
+    if os.geteuid() != 0 and owner_uid != 0:
+        monkeypatch.setattr("nix_scribe.cli.main.os.geteuid", lambda: non_root_uid)
+        prompt_mock.reset_mock()
+        verify_mock.reset_mock()
+        shadow = tmp_path / "etc" / "shadow"
+        shadow.parent.mkdir(parents=True, exist_ok=True)
+        shadow.write_text("root:!:19000:0:99999:7:::\n", encoding="utf-8")
+        shadow.chmod(0o000)
+        try:
+            assert _root_needs_sudo(tmp_path) is True
+            assert (
+                _resolve_sudo(console, tmp_path, sudo=None, auto_confirm=False) is True
+            )
+            prompt_mock.assert_called_once()
+            verify_mock.assert_called_once()
+        finally:
+            shadow.chmod(0o600)
+
     # Already root never prompts or invokes sudo.
     prompt_mock.reset_mock()
     verify_mock.reset_mock()
@@ -704,6 +739,70 @@ def test_cli_resolve_sudo_upfront_behavior(tmp_path, monkeypatch):
     assert _resolve_sudo(console, Path("/"), sudo=None, auto_confirm=False) is False
     prompt_mock.assert_not_called()
     verify_mock.assert_not_called()
+
+
+def test_ui_print_summary_collapses_permission_warnings_and_shows_sudo_hint(tmp_path):
+    diags = Diagnostics()
+    for path in (
+        "/boot/efi/EFI",
+        "/boot/efi/limine/limine.conf",
+        "/boot/efi/limine.conf",
+    ):
+        diags.warn(
+            "permission.denied",
+            f"Permission denied accessing {path}",
+            source="boot.loader.limine",
+            path=path,
+        )
+    diags.warn(
+        "permission.denied",
+        "Permission denied accessing /etc/sudoers",
+        source="security.sudo",
+        path="/etc/sudoers",
+    )
+    diags.warn(
+        "permission.denied",
+        "Permission denied accessing /etc/sudoers.d",
+        source="security.sudo",
+        path="/etc/sudoers.d",
+    )
+    diags.warn(
+        "permission.denied",
+        "Permission denied accessing /etc/shadow",
+        source="users.users",
+        path="/etc/shadow",
+    )
+
+    summary = ScanSummary(
+        root=tmp_path,
+        configured=("security.sudo", "users.users"),
+        permission_denied=("boot.loader.limine",),
+        diagnostics=diags.items,
+        duration=0.1,
+    )
+
+    buf = StringIO()
+    console = Console(file=buf, width=200, force_terminal=False, color_system=None)
+    print_summary(console, summary, output_path=tmp_path, use_sudo=False)
+    out = buf.getvalue()
+    assert (
+        "boot.loader.limine: Permission denied accessing /boot/efi/EFI (+2 more paths)"
+        in out
+    )
+    assert (
+        "security.sudo: Permission denied accessing /etc/sudoers (+1 more path)" in out
+    )
+    assert "users.users: Permission denied accessing /etc/shadow" in out
+    assert "Re-run with --sudo to read restricted files" in out
+
+    # When sudo was already enabled, omit the --sudo hint; verbose shows every path uncollapsed.
+    buf_v = StringIO()
+    console_v = Console(file=buf_v, width=200, force_terminal=False, color_system=None)
+    print_summary(console_v, summary, output_path=tmp_path, verbose=True, use_sudo=True)
+    out_v = buf_v.getvalue()
+    assert "Permission denied accessing /boot/efi/limine/limine.conf" in out_v
+    assert "(+2 more paths)" not in out_v
+    assert "Re-run with --sudo" not in out_v
 
 
 def test_ui_print_summary_warnings_verbose_truncation_hints_and_pm_states(tmp_path):

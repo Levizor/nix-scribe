@@ -1,5 +1,6 @@
 import logging
 import os
+import stat
 import time
 from importlib.metadata import PackageNotFoundError, version as pkg_version
 from pathlib import Path
@@ -56,6 +57,53 @@ def _version_callback(value: bool) -> None:
     raise typer.Exit()
 
 
+_RESTRICTED_PROBE_PATHS: tuple[str, ...] = (
+    "etc/shadow",
+    "etc/sudoers",
+    "etc/sudoers.d",
+    "etc/polkit-1/rules.d",
+    "etc/cups/cupsd.conf",
+    "etc/ufw",
+    "etc/firewalld",
+    "etc/NetworkManager/system-connections",
+    "boot/efi",
+    "root",
+)
+
+
+def _root_needs_sudo(root_path: Path) -> bool:
+    """Returns True when the target root is owned by another user or has unreadable system paths."""
+    resolved = root_path.resolve()
+    if resolved == Path("/"):
+        return True
+
+    euid = os.geteuid()
+    for anchor in (resolved, resolved / "etc"):
+        try:
+            if anchor.stat().st_uid != euid:
+                return True
+        except PermissionError:
+            return True
+        except OSError:
+            pass
+
+    for rel in _RESTRICTED_PROBE_PATHS:
+        candidate = resolved / rel
+        try:
+            st = candidate.lstat()
+        except PermissionError:
+            return True
+        except OSError:
+            continue
+        if stat.S_ISLNK(st.st_mode):
+            continue
+        mode = os.R_OK | os.X_OK if stat.S_ISDIR(st.st_mode) else os.R_OK
+        if not os.access(candidate, mode):
+            return True
+
+    return False
+
+
 def _resolve_sudo(
     console: Console,
     root_path: Path,
@@ -75,8 +123,8 @@ def _resolve_sudo(
         log.warning("Sudo authentication failed; continuing without sudo.")
         return False
 
-    # Prompt once upfront when scanning the live root filesystem as non-root.
-    if root_path.resolve() != Path("/"):
+    # Prompt once upfront for '/' and mounted/root-owned target filesystems.
+    if not _root_needs_sudo(root_path):
         return False
 
     if not prompt_for_sudo(console, auto_confirm=auto_confirm):
@@ -153,7 +201,7 @@ def main(
         bool | None,
         typer.Option(
             "--sudo/--no-sudo",
-            help="Enable or disable sudo for restricted files (defaults to prompting on '/' as non-root)",
+            help="Enable or disable sudo for restricted files (defaults to prompting when the target root has restricted files)",
         ),
     ] = None,
     strict: Annotated[
@@ -373,6 +421,7 @@ def main(
             written_paths=written_files,
             log_file=resolved_log_file,
             verbose=verbosity >= 2,
+            use_sudo=use_sudo,
         )
 
         if summary.has_errors:
