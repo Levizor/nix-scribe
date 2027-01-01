@@ -664,79 +664,65 @@ def test_nixscribe_pre_scan_denial_records_diagnostic(tmp_path, monkeypatch):
     )
 
 
-def test_cli_resolve_sudo_upfront_behavior(tmp_path, monkeypatch):
-    import os
-    from pathlib import Path
-
-    from nix_scribe.cli.main import _resolve_sudo, _root_needs_sudo
+def test_cli_resolve_sudo_lazy_and_flag_behavior(monkeypatch):
+    from nix_scribe.cli.main import _resolve_sudo
 
     console = Console(file=StringIO(), force_terminal=False, color_system=None)
-    # Match tmp_path owner (or 1000 if running as uid 0) so tmp_path represents a user-owned root.
-    owner_uid = tmp_path.stat().st_uid
-    non_root_uid = owner_uid if owner_uid != 0 else 1000
-    monkeypatch.setattr("nix_scribe.cli.main.os.geteuid", lambda: non_root_uid)
+    monkeypatch.setattr("nix_scribe.cli.main.os.geteuid", lambda: 1000)
 
     prompt_mock = MagicMock(return_value=True)
     verify_mock = MagicMock(return_value=True)
+    pause_mock = MagicMock()
+    resume_mock = MagicMock()
     monkeypatch.setattr("nix_scribe.cli.main.prompt_for_sudo", prompt_mock)
     monkeypatch.setattr("nix_scribe.cli.main.verify_sudo", verify_mock)
 
-    # User-owned readable directory skips prompt unless --sudo is passed.
-    if owner_uid != 0:
-        assert _root_needs_sudo(tmp_path) is False
-        assert _resolve_sudo(console, tmp_path, sudo=None, auto_confirm=False) is False
-        prompt_mock.assert_not_called()
-        verify_mock.assert_not_called()
-
-    # --no-sudo skips prompt even on '/'.
-    assert _resolve_sudo(console, Path("/"), sudo=False, auto_confirm=False) is False
+    # --no-sudo disables both upfront sudo and lazy prompting.
+    assert _resolve_sudo(console, sudo=False, auto_confirm=False) == (False, None)
     prompt_mock.assert_not_called()
+    verify_mock.assert_not_called()
 
-    # --sudo verifies directly without prompting.
-    assert _resolve_sudo(console, tmp_path, sudo=True, auto_confirm=False) is True
+    # --sudo verifies upfront without prompting or registering a lazy callback.
+    assert _resolve_sudo(console, sudo=True, auto_confirm=False) == (True, None)
     prompt_mock.assert_not_called()
     verify_mock.assert_called_once()
 
-    # Default on '/' prompts once upfront and verifies when accepted.
+    # Default returns a lazy callback without prompting upfront.
     verify_mock.reset_mock()
-    assert _resolve_sudo(console, Path("/"), sudo=None, auto_confirm=False) is True
-    prompt_mock.assert_called_once()
+    use_sudo, on_sudo_needed = _resolve_sudo(
+        console,
+        sudo=None,
+        auto_confirm=False,
+        on_pause=pause_mock,
+        on_resume=resume_mock,
+    )
+    assert use_sudo is False
+    assert on_sudo_needed is not None
+    prompt_mock.assert_not_called()
+    verify_mock.assert_not_called()
+
+    # Invoking the lazy callback pauses progress, prompts with the denied path, verifies, and resumes.
+    assert on_sudo_needed("/boot/efi/EFI") is True
+    pause_mock.assert_called_once()
+    resume_mock.assert_called_once()
+    prompt_mock.assert_called_once_with(console, "/boot/efi/EFI", auto_confirm=False)
     verify_mock.assert_called_once()
 
-    # Mounted/root-owned directory (uid differs from euid) also prompts upfront.
-    prompt_mock.reset_mock()
+    # Declining still resumes progress and does not invoke sudo.
+    pause_mock.reset_mock()
+    resume_mock.reset_mock()
     verify_mock.reset_mock()
-    other_uid = non_root_uid + 1
-    monkeypatch.setattr("nix_scribe.cli.main.os.geteuid", lambda: other_uid)
-    assert _root_needs_sudo(tmp_path) is True
-    assert _resolve_sudo(console, tmp_path, sudo=None, auto_confirm=False) is True
-    prompt_mock.assert_called_once()
-    verify_mock.assert_called_once()
-
-    # User-owned directory containing an unreadable restricted file also triggers prompt.
-    if os.geteuid() != 0 and owner_uid != 0:
-        monkeypatch.setattr("nix_scribe.cli.main.os.geteuid", lambda: non_root_uid)
-        prompt_mock.reset_mock()
-        verify_mock.reset_mock()
-        shadow = tmp_path / "etc" / "shadow"
-        shadow.parent.mkdir(parents=True, exist_ok=True)
-        shadow.write_text("root:!:19000:0:99999:7:::\n", encoding="utf-8")
-        shadow.chmod(0o000)
-        try:
-            assert _root_needs_sudo(tmp_path) is True
-            assert (
-                _resolve_sudo(console, tmp_path, sudo=None, auto_confirm=False) is True
-            )
-            prompt_mock.assert_called_once()
-            verify_mock.assert_called_once()
-        finally:
-            shadow.chmod(0o600)
+    prompt_mock.return_value = False
+    assert on_sudo_needed("/etc/shadow") is False
+    pause_mock.assert_called_once()
+    resume_mock.assert_called_once()
+    verify_mock.assert_not_called()
 
     # Already root never prompts or invokes sudo.
     prompt_mock.reset_mock()
     verify_mock.reset_mock()
     monkeypatch.setattr("nix_scribe.cli.main.os.geteuid", lambda: 0)
-    assert _resolve_sudo(console, Path("/"), sudo=None, auto_confirm=False) is False
+    assert _resolve_sudo(console, sudo=None, auto_confirm=False) == (False, None)
     prompt_mock.assert_not_called()
     verify_mock.assert_not_called()
 

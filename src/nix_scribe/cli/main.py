@@ -1,13 +1,14 @@
 import logging
 import os
-import stat
 import time
+from collections.abc import Callable
 from importlib.metadata import PackageNotFoundError, version as pkg_version
 from pathlib import Path
 from typing import Annotated
 
 import typer
 from rich.console import Console
+from rich.progress import Progress
 
 from nix_scribe.cli.arguments import validate_paths
 from nix_scribe.cli.logger import attach_log_file, setup_logging
@@ -57,85 +58,43 @@ def _version_callback(value: bool) -> None:
     raise typer.Exit()
 
 
-_RESTRICTED_PROBE_PATHS: tuple[str, ...] = (
-    "etc/shadow",
-    "etc/sudoers",
-    "etc/sudoers.d",
-    "etc/polkit-1/rules.d",
-    "etc/cups/cupsd.conf",
-    "etc/ufw",
-    "etc/firewalld",
-    "etc/NetworkManager/system-connections",
-    "boot/efi",
-    "root",
-)
-
-
-def _root_needs_sudo(root_path: Path) -> bool:
-    """Returns True when the target root is owned by another user or has unreadable system paths."""
-    resolved = root_path.resolve()
-    if resolved == Path("/"):
-        return True
-
-    euid = os.geteuid()
-    for anchor in (resolved, resolved / "etc"):
-        try:
-            if anchor.stat().st_uid != euid:
-                return True
-        except PermissionError:
-            return True
-        except OSError:
-            pass
-
-    for rel in _RESTRICTED_PROBE_PATHS:
-        candidate = resolved / rel
-        try:
-            st = candidate.lstat()
-        except PermissionError:
-            return True
-        except OSError:
-            continue
-        if stat.S_ISLNK(st.st_mode):
-            continue
-        mode = os.R_OK | os.X_OK if stat.S_ISDIR(st.st_mode) else os.R_OK
-        if not os.access(candidate, mode):
-            return True
-
-    return False
-
-
 def _resolve_sudo(
     console: Console,
-    root_path: Path,
     *,
     sudo: bool | None,
     auto_confirm: bool,
-) -> bool:
-    """Resolves upfront whether to enable sudo for restricted file reads."""
+    on_pause: Callable[[], None] | None = None,
+    on_resume: Callable[[], None] | None = None,
+) -> tuple[bool, Callable[[str], bool] | None]:
+    """Resolves upfront sudo or returns a single-shot lazy elevation callback."""
     if os.geteuid() == 0 or sudo is False:
-        return False
+        return False, None
 
     log = logging.getLogger(__name__)
     if sudo is True:
         if verify_sudo():
             log.info("Sudo privileges acquired.")
-            return True
+            return True, None
         log.warning("Sudo authentication failed; continuing without sudo.")
-        return False
+        return False, None
 
-    # Prompt once upfront for '/' and mounted/root-owned target filesystems.
-    if not _root_needs_sudo(root_path):
-        return False
+    def request_sudo(path: str) -> bool:
+        if on_pause is not None:
+            on_pause()
+        try:
+            if not prompt_for_sudo(console, path, auto_confirm=auto_confirm):
+                log.info("Continuing scan without sudo.")
+                return False
+            if verify_sudo():
+                log.info("Sudo privileges acquired.")
+                return True
+            log.warning("Sudo authentication failed; continuing without sudo.")
+            return False
+        finally:
+            if on_resume is not None:
+                on_resume()
 
-    if not prompt_for_sudo(console, auto_confirm=auto_confirm):
-        log.info("Continuing scan without sudo.")
-        return False
-
-    if verify_sudo():
-        log.info("Sudo privileges acquired.")
-        return True
-    log.warning("Sudo authentication failed; continuing without sudo.")
-    return False
+    return False, request_sudo
 
 
 @app.command()
@@ -201,7 +160,7 @@ def main(
         bool | None,
         typer.Option(
             "--sudo/--no-sudo",
-            help="Enable or disable sudo for restricted files (defaults to prompting when the target root has restricted files)",
+            help="Enable or disable sudo for restricted files (defaults to prompting once on first permission denial)",
         ),
     ] = None,
     strict: Annotated[
@@ -380,11 +339,17 @@ def main(
             secrets,
         )
 
-        use_sudo = _resolve_sudo(
+        active_progress: Progress | None = None
+        use_sudo, on_sudo_needed = _resolve_sudo(
             console,
-            root_path,
             sudo=sudo,
             auto_confirm=confirm,
+            on_pause=lambda: (
+                active_progress.stop() if active_progress is not None else None
+            ),
+            on_resume=lambda: (
+                active_progress.start() if active_progress is not None else None
+            ),
         )
 
         overall_start = time.perf_counter()
@@ -392,16 +357,21 @@ def main(
             scanners=active_scanners,
             root_path=root_path,
             use_sudo=use_sudo,
+            on_sudo_needed=on_sudo_needed,
             defaults_mode=defaults,
             secrets_handler=secrets_handler,
         )
 
         with create_scan_progress(console) as progress:
-            scan_task = progress.add_task(
-                "[bold cyan]Scanning system[/]", total=len(scribe.scanners)
-            )
-            observer = RichScanObserver(progress, scan_task)
-            config = scribe.scan(observer=observer)
+            active_progress = progress
+            try:
+                scan_task = progress.add_task(
+                    "[bold cyan]Scanning system[/]", total=len(scribe.scanners)
+                )
+                observer = RichScanObserver(progress, scan_task)
+                config = scribe.scan(observer=observer)
+            finally:
+                active_progress = None
 
         export_options = ExportOptions(
             include_comments=not no_comment,
@@ -421,7 +391,7 @@ def main(
             written_paths=written_files,
             log_file=resolved_log_file,
             verbose=verbosity >= 2,
-            use_sudo=use_sudo,
+            use_sudo=scribe.context.use_sudo,
         )
 
         if summary.has_errors:

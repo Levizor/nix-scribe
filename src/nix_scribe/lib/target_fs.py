@@ -15,6 +15,7 @@ import subprocess
 from collections import deque
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional, TypeVar
 
@@ -102,17 +103,57 @@ def verify_sudo() -> bool:
         return False
 
 
+@dataclass
+class _SudoState:
+    """Shared sudo elevation state between a SystemContext and its strict TargetFS view."""
+
+    use_sudo: bool = False
+    on_sudo_needed: Callable[[str], bool] | None = None
+    declined: bool = False
+
+
 class TargetFS:
     """Strict filesystem facade anchored to a target root directory.
 
-    Missing paths return ``False`` / ``None`` / ``[]``. Permission denials fall
-    back to ``sudo -n`` when ``use_sudo=True`` and raise ``PermissionError``
-    (with ``filename`` set to the guest path) otherwise.
+    Missing paths return ``False`` / ``None`` / ``[]``. On ``PermissionError``,
+    falls back to ``sudo -n`` when ``use_sudo=True`` (or after ``on_sudo_needed``
+    grants elevation once lazily) and raises ``PermissionError`` (with
+    ``filename`` set to the guest path) otherwise.
     """
 
-    def __init__(self, root: Path, use_sudo: bool = False) -> None:
+    def __init__(
+        self,
+        root: Path,
+        use_sudo: bool = False,
+        *,
+        on_sudo_needed: Callable[[str], bool] | None = None,
+        _sudo_state: _SudoState | None = None,
+    ) -> None:
         self.root = root
-        self.use_sudo = use_sudo
+        self._sudo = (
+            _sudo_state
+            if _sudo_state is not None
+            else _SudoState(use_sudo=use_sudo, on_sudo_needed=on_sudo_needed)
+        )
+
+    @property
+    def use_sudo(self) -> bool:
+        return self._sudo.use_sudo
+
+    @use_sudo.setter
+    def use_sudo(self, value: bool) -> None:
+        self._sudo.use_sudo = value
+
+    def _ensure_sudo(self, path: str) -> bool:
+        if self._sudo.use_sudo:
+            return True
+        if self._sudo.declined or self._sudo.on_sudo_needed is None:
+            return False
+        if self._sudo.on_sudo_needed(path):
+            self._sudo.use_sudo = True
+            return True
+        self._sudo.declined = True
+        return False
 
     def root_path(self, path: str) -> Path:
         """
@@ -216,7 +257,7 @@ class TargetFS:
         try:
             return unprivileged()
         except PermissionError as exc:
-            if self.use_sudo:
+            if self._ensure_sudo(path):
                 logger.debug("Falling back to privileged access for %s", path)
                 try:
                     return privileged()

@@ -1116,3 +1116,61 @@ def test_glob(tmp_path: Path) -> None:
     ]
     assert ctx.glob("/etc/app/conf.d/10-a.conf") == ["/etc/app/conf.d/10-a.conf"]
     assert ctx.glob("/etc/app/conf.d/missing.conf") == []
+
+
+def test_lazy_sudo_single_shot_shared_across_context_and_strict(
+    tmp_path: Path, monkeypatch
+) -> None:
+    secret_a = tmp_path / "secret_a"
+    secret_b = tmp_path / "secret_b"
+    secret_a.write_text("alpha")
+    secret_b.write_text("beta")
+
+    def deny_read_text(self, *args, **kwargs):
+        if self in (secret_a, secret_b):
+            raise PermissionError("denied")
+        return original_read_text(self, *args, **kwargs)
+
+    original_read_text = Path.read_text
+    monkeypatch.setattr(Path, "read_text", deny_read_text)
+
+    # Accepting elevation once on ctx.strict retries immediately and shares use_sudo with ctx.
+    prompted: list[str] = []
+    denied: list[str] = []
+    ctx = SystemContext(
+        tmp_path,
+        on_sudo_needed=lambda p: prompted.append(p) or True,
+        on_permission_denied=denied.append,
+    )
+
+    def fake_run(cmd, text=False):
+        content = "alpha" if cmd[-1].endswith("secret_a") else "beta"
+        return subprocess.CompletedProcess(args=cmd, returncode=0, stdout=content)
+
+    monkeypatch.setattr(ctx.strict, "_run_command", fake_run)
+    monkeypatch.setattr(ctx, "_run_command", fake_run)
+
+    assert ctx.strict.read_file("/secret_a") == "alpha"
+    assert ctx.use_sudo is True
+    assert ctx.strict.use_sudo is True
+    assert ctx.read_file("/secret_b") == "beta"
+    assert prompted == ["/secret_a"]
+    assert denied == []
+
+    # Declining elevation once on ctx prevents re-prompting on ctx.strict too.
+    declined_prompts: list[str] = []
+    declined_denials: list[str] = []
+    ctx_no = SystemContext(
+        tmp_path,
+        on_sudo_needed=lambda p: (declined_prompts.append(p), False)[1],
+        on_permission_denied=declined_denials.append,
+    )
+
+    assert ctx_no.read_file("/secret_a") is None
+    assert ctx_no.use_sudo is False
+    assert declined_prompts == ["/secret_a"]
+    assert declined_denials == ["/secret_a"]
+
+    with pytest.raises(PermissionError):
+        ctx_no.strict.read_file("/secret_b")
+    assert declined_prompts == ["/secret_a"]

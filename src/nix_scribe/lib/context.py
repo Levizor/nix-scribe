@@ -79,12 +79,14 @@ class SystemContext(TargetFS):
         root: Path,
         use_sudo: bool = False,
         *,
+        on_sudo_needed: Callable[[str], bool] | None = None,
         on_permission_denied: Callable[[str], None] | None = None,
         package_managers: Sequence[type[PackageManager]] | None = None,
         package_resolver: PackageResolver | None = None,
     ):
-        super().__init__(root, use_sudo=use_sudo)
-        self.strict: TargetFS = TargetFS(root, use_sudo=use_sudo)
+        super().__init__(root, use_sudo=use_sudo, on_sudo_needed=on_sudo_needed)
+        # Share sudo elevation state so lazy elevation applies to both views immediately.
+        self.strict: TargetFS = TargetFS(root, _sudo_state=self._sudo)
         self._on_permission_denied = on_permission_denied
         self._registered_package_managers = (
             tuple(package_managers) if package_managers is not None else None

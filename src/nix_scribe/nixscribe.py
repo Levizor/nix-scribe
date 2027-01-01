@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 import platform
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Protocol
@@ -53,6 +53,7 @@ class NixScribe:
         *,
         root_path: Path = Path("/"),
         use_sudo: bool = False,
+        on_sudo_needed: Callable[[str], bool] | None = None,
         defaults_mode: DefaultsMode = DefaultsMode.KEEP_ENABLE,
         secrets_handler: SecretsHandler | str = "redact",
         package_managers: Sequence[type[PackageManager]] | None = None,
@@ -62,6 +63,7 @@ class NixScribe:
         self.context = SystemContext(
             root_path,
             use_sudo=use_sudo,
+            on_sudo_needed=on_sudo_needed,
             on_permission_denied=self._record_denial,
             package_managers=package_managers,
             package_resolver=package_resolver,
