@@ -63,7 +63,7 @@ def prompt_for_sudo(
     """Prompts the user once upfront to enable sudo for restricted system files."""
     try:
         return confirm(
-            "[bold yellow]Root privileges recommended[/] to read restricted system files (e.g. firewall rules, sudoers, shadow hashes). Enable sudo for this scan?",
+            "[bold yellow]Root privileges recommended[/] to read restricted system files (e.g. firewall rules, sudoers, boot loader configs). Enable sudo for this scan?",
             console=console,
             default=True,
             auto_confirm=auto_confirm,
