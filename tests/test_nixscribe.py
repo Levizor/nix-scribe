@@ -358,22 +358,38 @@ def test_ui_print_summary_does_not_discover_packages_or_prompt_and_shows_errors(
         error="pkgmap database unavailable",
     )
 
+    # build_summary() performs zero I/O: unprobed package managers stay None.
     summary = script.build_summary(duration=0.42)
-    assert script.context.cached_packages is None
-    assert summary.package_managers == ("apt",)
+    snap = script.context.snapshot()
+    assert snap.packages is None
+    assert snap.package_managers is None
+    assert summary.package_managers is None
     buf = StringIO()
     console = Console(file=buf, width=200, force_terminal=False, color_system=None)
     print_summary(console, summary, output_path=tmp_path)
     out = buf.getvalue()
     assert "nix-scribe generation completed with errors" in out
-    assert "Package Manager:" in out
-    assert "apt" in out
+    assert "Package Manager:" not in out
     assert "1 permission denied" in out
     assert "1 failed" in out
     assert "Errors:" in out
     assert "pkgmap database unavailable" in out
     assert "Warnings:" in out
     assert "Permission denied accessing /etc/shadow" in out
+
+    # Once package_managers has been probed, snapshot() and build_summary() reflect it.
+    assert [pm.name for pm in script.context.package_managers] == ["apt"]
+    summary_after = script.build_summary(duration=0.42)
+    assert summary_after.package_managers == ("apt",)
+    buf_after = StringIO()
+    print_summary(
+        Console(file=buf_after, width=200, force_terminal=False, color_system=None),
+        summary_after,
+        output_path=tmp_path,
+    )
+    out_after = buf_after.getvalue()
+    assert "Package Manager:" in out_after
+    assert "apt" in out_after
 
 
 @pytest.mark.parametrize(
@@ -1272,8 +1288,14 @@ def test_flatpak_home_probe_and_build_summary_never_trigger_lazy_sudo(
     )
     script.scan()
 
+    # build_summary() stays zero-I/O and never probes package managers.
+    assert script.context.snapshot().package_managers is None
     assert sudo_prompts == []
     assert script.diagnostics.warnings == ()
+
+    # Explicitly probing FlatpakManager on an unreadable /home/alice also never prompts.
+    assert script.context.package_managers == ()
+    assert sudo_prompts == []
 
 
 def test_shared_systemctl_denial_attributed_to_nix_scribe_not_first_scanner(

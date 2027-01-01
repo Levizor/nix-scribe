@@ -13,9 +13,11 @@ from __future__ import annotations
 import logging
 import os
 import platform
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path
+from types import MappingProxyType
 from typing import TYPE_CHECKING, TypeVar
 
 from nix_scribe.lib.packages import (
@@ -57,12 +59,23 @@ __all__ = [
     "MAX_SYMLINK_DEPTH",
     "MULTIARCH_LIB_DIRS",
     "SystemContext",
+    "SystemSnapshot",
     "TargetFS",
     "_CommandError",
     "format_os_display",
     "lib_dirs",
     "verify_sudo",
 ]
+
+
+@dataclass(frozen=True)
+class SystemSnapshot:
+    """Zero-I/O immutable snapshot of system facts already cached on a SystemContext."""
+
+    os_info: Mapping[str, str]
+    package_managers: tuple[str, ...] | None = None
+    packages: PackageState | None = None
+    shared_denied_paths: tuple[str, ...] = ()
 
 
 def format_os_display(os_info: dict[str, str], arch: str | None = None) -> str:
@@ -123,20 +136,31 @@ class SystemContext(TargetFS):
         if path not in self.shared_denied_paths:
             self.shared_denied_paths.append(path)
 
-    def _shared_context(self, *, allow_prompt: bool = True) -> SystemContext:
+    def _shared_context(self) -> SystemContext:
         """Returns a best-effort view for shared caches without scanner attribution.
 
         Denials on shared caches (such as global systemd unit discovery or
         package-manager detection) are collected in ``shared_denied_paths``
         rather than blamed on whichever scanner triggered the cache first.
-        When ``allow_prompt=False``, opportunistic probes also never initiate
-        an interactive sudo prompt (while still reusing sudo if already active).
         """
         return SystemContext(
             self.root,
             use_sudo=self.use_sudo,
             on_permission_denied=self._record_shared_denial,
-            _sudo_state=self._sudo if allow_prompt else None,
+            _sudo_state=self._sudo,
+        )
+
+    def snapshot(self) -> SystemSnapshot:
+        """Returns already-cached system facts without triggering any filesystem I/O."""
+        cached_os = self.__dict__.get("os_info")
+        cached_pms = self.__dict__.get("package_managers")
+        return SystemSnapshot(
+            os_info=MappingProxyType(dict(cached_os or {})),
+            package_managers=(
+                tuple(pm.name for pm in cached_pms) if cached_pms is not None else None
+            ),
+            packages=self._packages,
+            shared_denied_paths=tuple(self.shared_denied_paths),
         )
 
     def _best_effort(self, path: str | Path, fn: Callable[[], T], default: T) -> T:
@@ -226,14 +250,14 @@ class SystemContext(TargetFS):
         # Build global unit state via _shared_context so unrelated unreadable
         # drop-ins do not taint whichever scanner accesses systemctl first;
         # scanner-specific read_unit() calls still use self.
-        return Systemctl(self, build_context=self._shared_context(allow_prompt=True))
+        return Systemctl(self, build_context=self._shared_context())
 
     @cached_property
     def user_systemctl(self) -> Systemctl:
         return Systemctl(
             self,
             paths=USER_UNIT_PATHS,
-            build_context=self._shared_context(allow_prompt=True),
+            build_context=self._shared_context(),
         )
 
     @cached_property
@@ -262,9 +286,9 @@ class SystemContext(TargetFS):
             from nix_scribe.lib.packages.managers import BUILTIN_PACKAGE_MANAGERS
 
             candidates = BUILTIN_PACKAGE_MANAGERS
-        # Package-manager detection is an opportunistic probe (also called from
-        # build_summary), so it never triggers lazy sudo or scanner denials.
-        probe_ctx = self._shared_context(allow_prompt=False)
+        # Detect via _shared_context so denials do not taint the first scanner
+        # touching package_managers; FlatpakManager probes /home/* non-promptingly.
+        probe_ctx = self._shared_context()
         for pm_cls in candidates:
             pm = pm_cls()
             try:
@@ -276,11 +300,6 @@ class SystemContext(TargetFS):
         if not detected:
             logger.warning("No supported package manager detected")
         return detected
-
-    @property
-    def cached_packages(self) -> PackageState | None:
-        """Returns already-discovered packages without triggering package discovery."""
-        return self._packages
 
     @property
     def packages(self) -> PackageState:

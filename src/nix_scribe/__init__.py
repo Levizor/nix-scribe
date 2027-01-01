@@ -18,7 +18,7 @@ from nix_scribe.lib.claims import (
     PortClaim,
     SysctlClaim,
 )
-from nix_scribe.lib.context import SystemContext
+from nix_scribe.lib.context import SystemContext, SystemSnapshot
 from nix_scribe.lib.diagnostics import Diagnostic, Diagnostics, Severity
 from nix_scribe.lib.firewall import (
     FirewallWarning,
@@ -81,6 +81,7 @@ __all__ = [
     "SysctlClaim",
     "SystemConfiguration",
     "SystemContext",
+    "SystemSnapshot",
     "TargetFS",
     "apply_open_firewall",
     "discover_entry_point_scanners",

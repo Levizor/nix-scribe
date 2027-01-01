@@ -5,7 +5,6 @@ import platform
 import time
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from types import MappingProxyType
 from typing import Any, Protocol
 
 from nix_scribe.export import (
@@ -125,17 +124,9 @@ class NixScribe:
             self._active_denials.append(path)
 
     def build_summary(self, *, duration: float | None = None) -> ScanSummary:
-        """Builds an immutable ScanSummary snapshot for reporting and UI rendering."""
-        # Avoid triggering lazy sudo prompts just to render the summary panel.
-        raw_os_info = (
-            self.context.__dict__["os_info"]
-            if "os_info" in self.context.__dict__
-            else self.context._shared_context(allow_prompt=False).detect_os_info()
-        )
-        os_info = MappingProxyType(dict(raw_os_info))
-        package_managers = tuple(pm.name for pm in self.context.package_managers)
-
-        pkgs = self.context.cached_packages
+        """Builds an immutable ScanSummary snapshot without performing filesystem I/O."""
+        snap = self.context.snapshot()
+        pkgs = snap.packages
         pkg_summary: PackageSummary | None = None
         if pkgs is not None and (pkgs.resolved or pkgs.unmapped):
             explicit = sum(1 for p in pkgs.resolved if p.is_explicit)
@@ -155,8 +146,8 @@ class NixScribe:
 
         summary = ScanSummary(
             root=self.context.root,
-            os_info=os_info,
-            package_managers=package_managers,
+            os_info=snap.os_info,
+            package_managers=snap.package_managers,
             configured=tuple(self.configured_scanners),
             skipped=tuple(self.skipped_scanners),
             permission_denied=tuple(self.permission_denied_scanners),
@@ -249,7 +240,9 @@ class NixScribe:
                 observer.on_scanner_done(scanner.name)
 
         shared_denials = [
-            p for p in self.context.shared_denied_paths if p not in pre_denied
+            p
+            for p in self.context.snapshot().shared_denied_paths
+            if p not in pre_denied
         ]
         self._emit_denials(shared_denials, self.state.diagnostics)
 
