@@ -427,7 +427,16 @@ def test_cli_exit_codes(tmp_path, monkeypatch, case, extra_args, expected_code):
         lambda self: {scanner.name: scanner},
     )
     res = CliRunner().invoke(
-        app, [str(root), "-o", str(out_dir), "--no-log-file", "--confirm", *extra_args]
+        app,
+        [
+            str(root),
+            "-o",
+            str(out_dir),
+            "--no-log-file",
+            "--confirm",
+            "--no-sudo",
+            *extra_args,
+        ],
     )
     assert res.exit_code == expected_code
     assert (out_dir / "configuration.nix").exists()
