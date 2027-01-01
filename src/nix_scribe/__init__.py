@@ -20,6 +20,11 @@ from nix_scribe.lib.claims import (
 )
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.diagnostics import Diagnostic, Diagnostics, Severity
+from nix_scribe.lib.firewall import (
+    FirewallWarning,
+    HostFirewallPolicy,
+    apply_open_firewall,
+)
 from nix_scribe.lib.loader import (
     PluginLoadError,
     ScannerLoader,
@@ -51,6 +56,8 @@ __all__ = [
     "Diagnostic",
     "Diagnostics",
     "ExportOptions",
+    "FirewallWarning",
+    "HostFirewallPolicy",
     "InlineComment",
     "ModularizationLevel",
     "NixModule",
@@ -73,6 +80,7 @@ __all__ = [
     "SysctlClaim",
     "SystemConfiguration",
     "SystemContext",
+    "apply_open_firewall",
     "discover_entry_point_scanners",
     "nix_annotated",
     "nix_raw",

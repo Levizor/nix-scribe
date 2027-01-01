@@ -26,6 +26,8 @@ def parse_firewalld_zone(content: str) -> dict[str, Any]:
     interfaces: list[str] = []
     services: list[str] = []
     ports: list[dict[str, Any]] = []
+    sources: list[dict[str, str]] = []
+    rich_rules: list[str] = []
     icmp_blocks: list[str] = []
     icmp_block_inversion = False
 
@@ -42,6 +44,16 @@ def parse_firewalld_zone(content: str) -> dict[str, Any]:
             entry = _parse_port_element(child)
             if entry is not None:
                 ports.append(entry)
+        elif child.tag == "source":
+            source_entry = {
+                k: v.strip()
+                for k, v in child.attrib.items()
+                if k in ("address", "mac", "ipset") and v and v.strip()
+            }
+            if source_entry:
+                sources.append(source_entry)
+        elif child.tag in ("rule", "rich-rule"):
+            rich_rules.append(ET.tostring(child, encoding="unicode").strip())
         elif child.tag == "icmp-block":
             name = (child.attrib.get("name") or "").strip()
             if name:
@@ -54,6 +66,8 @@ def parse_firewalld_zone(content: str) -> dict[str, Any]:
         "interfaces": interfaces,
         "services": services,
         "ports": ports,
+        "sources": sources,
+        "rich_rules": rich_rules,
         "icmp_blocks": icmp_blocks,
         "icmp_block_inversion": icmp_block_inversion,
     }

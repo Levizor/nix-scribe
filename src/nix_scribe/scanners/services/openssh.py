@@ -3,6 +3,8 @@ from typing import Any
 from nix_scribe.lib.claims import PortClaim
 from nix_scribe.lib.config_reader import ConfigReader
 from nix_scribe.lib.context import SystemContext
+from nix_scribe.lib.diagnostics import Diagnostics
+from nix_scribe.lib.firewall import apply_open_firewall
 from nix_scribe.lib.parsers.openssh import parse_openssh_config
 from nix_scribe.lib.scanner import Scanner
 from nix_scribe.modules.nixos.services.openssh import OpenSSH
@@ -49,7 +51,10 @@ def _infer_key_type(path: str) -> str:
 
 
 @openssh.scanner()
-def scan(context: SystemContext) -> OpenSSH | None:
+def scan(
+    context: SystemContext,
+    diagnostics: Diagnostics | None = None,
+) -> OpenSSH | None:
     # Debian/Ubuntu use ssh.service (with sshd.service as an alias symlink) or ssh.socket.
     if not any(context.systemctl.is_enabled(unit) for unit in SSHD_UNIT_NAMES):
         return None
@@ -92,7 +97,11 @@ def scan(context: SystemContext) -> OpenSSH | None:
         mod.settings = settings
 
     # NixOS services.openssh.openFirewall defaults to true (opening configured ports or 22).
-    for port in mod.ports or [22]:
-        mod.claim(PortClaim("tcp", port))
+    apply_open_firewall(
+        mod,
+        context,
+        [PortClaim("tcp", port) for port in dict.fromkeys(mod.ports or [22])],
+        diagnostics=diagnostics,
+    )
 
     return mod

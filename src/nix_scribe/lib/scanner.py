@@ -5,14 +5,15 @@ import sys
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from enum import IntEnum
 from typing import Any, Literal, TypeVar
 
-from nix_scribe.lib.claims import ClaimRegistry
+from nix_scribe.lib.claims import ClaimRegistry, PortClaim
 from nix_scribe.lib.context import SystemContext
 from nix_scribe.lib.di import ScannerSignature, analyze_signature
 from nix_scribe.lib.diagnostics import Diagnostics
+from nix_scribe.lib.firewall import apply_open_firewall
 from nix_scribe.lib.nix_module import NixModule
 from nix_scribe.lib.state import ScanState
 
@@ -205,18 +206,31 @@ def presence_scanner(
     conflict_units: Sequence[str] = (),
     mask_units: Sequence[str] = (),
     mask_user_units: Sequence[str] = (),
+    open_firewall_ports: Sequence[PortClaim] = (),
+    open_firewall_attr: str = "openFirewall",
 ) -> Scanner:
     """Builds a Scanner that emits ``contract(enable=True)`` when any marker is present.
 
     Returns ``None`` if any unit in ``mask_units`` / ``mask_user_units`` is masked or
-    any unit in ``conflict_units`` is enabled.
+    any unit in ``conflict_units`` is enabled. When ``open_firewall_ports`` is set,
+    reconciles ``open_firewall_attr`` against ``context.firewall``.
     """
+    if open_firewall_ports:
+        contract_fields = {f.name for f in fields(contract)}
+        if open_firewall_attr not in contract_fields:
+            raise ValueError(
+                f"{contract.__name__} has no declared option field {open_firewall_attr!r}"
+            )
+
     sc = Scanner(name, phase=phase, default_enabled=default_enabled)
     # Credit the caller module (not lib.scanner) so ScannerLoader recognizes ownership.
     sc.owner_module = sys._getframe(1).f_globals.get("__name__")
 
     @sc.scanner()
-    def scan(context: SystemContext) -> NixModule | None:
+    def scan(
+        context: SystemContext,
+        diagnostics: Diagnostics | None = None,
+    ) -> NixModule | None:
         if any(context.systemctl.is_masked(u) for u in mask_units):
             return None
         if any(context.user_systemctl.is_masked(u) for u in mask_user_units):
@@ -238,6 +252,15 @@ def presence_scanner(
         )
         if not matched:
             return None
-        return contract(enable=True)
+        mod = contract(enable=True)
+        if open_firewall_ports:
+            apply_open_firewall(
+                mod,
+                context,
+                open_firewall_ports,
+                attr=open_firewall_attr,
+                diagnostics=diagnostics,
+            )
+        return mod
 
     return sc
