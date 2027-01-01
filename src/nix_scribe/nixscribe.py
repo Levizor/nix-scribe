@@ -60,6 +60,8 @@ class NixScribe:
         package_resolver: PackageResolver | None = None,
     ) -> None:
         self._active_denials: list[str] | None = None
+        # Keep active sudo elevation (on_sudo_needed, CLI-owned) separate from
+        # passive denial attribution (on_permission_denied, engine-owned).
         self.context = SystemContext(
             root_path,
             use_sudo=use_sudo,
@@ -118,6 +120,7 @@ class NixScribe:
         return self.state.by_status(ScanStatus.FAILED)
 
     def _record_denial(self, path: str) -> None:
+        """Attributes a best-effort PermissionError to whichever scanner is active."""
         if self._active_denials is not None and path not in self._active_denials:
             self._active_denials.append(path)
 
@@ -190,7 +193,11 @@ class NixScribe:
         affected_sources: set[str],
         empty_status: ScanStatus,
     ) -> None:
-        """Marks previously configured scanners when post-scan filtering removed all options."""
+        """Marks previously configured scanners when post-scan filtering removed all options.
+
+        Preserves ``PERMISSION_DENIED`` when the scanner also hit denied paths
+        instead of masking a partial read behind ``ALL_DEFAULTS`` or ``SECRETS_STRIPPED``.
+        """
         for scanner_name in affected_sources:
             rec = self.state.records.get(scanner_name)
             if (
@@ -306,7 +313,13 @@ class NixScribe:
         scanner: Scanner,
         target: SystemConfiguration,
     ) -> None:
-        """Runs a single scanner, recording its outcome, claims, and diagnostics."""
+        """Runs a single scanner, recording its outcome, claims, and diagnostics.
+
+        Permission denials recorded via ``context.*`` allow a scanner to finish
+        best-effort: if it still emits options it stays ``CONFIGURED`` alongside
+        ``permission.denied`` warnings; if it emits nothing (or lets a strict
+        ``PermissionError`` escape) it is marked ``PERMISSION_DENIED``.
+        """
         scoped_diagnostics = self.state.diagnostics.for_source(scanner.name)
 
         if not scanner.scan:

@@ -1,3 +1,13 @@
+"""Best-effort scanner filesystem context and cached target-system queries.
+
+``SystemContext`` layers scanner ergonomics on top of strict ``TargetFS``:
+ordinary scanner reads never raise ``PermissionError`` (they notify passive
+``on_permission_denied`` telemetry and return ``False`` / ``None`` / ``[]`` so
+scanners can still emit partial configs alongside warnings). Subsystems that
+need exact denial handling without polluting scanner telemetry use
+``context.strict``, which shares the same sudo elevation state.
+"""
+
 from __future__ import annotations
 
 import logging
@@ -68,10 +78,12 @@ def format_os_display(os_info: dict[str, str], arch: str | None = None) -> str:
 class SystemContext(TargetFS):
     """Best-effort filesystem facade with cached system facts for scanners.
 
-    Catches ``PermissionError`` from ``TargetFS`` primitives, notifies
-    ``on_permission_denied``, and returns ``False`` / ``None`` / ``[]``.
-    Callers that need to distinguish missing paths from permission denials
-    should use ``context.strict`` (a pure ``TargetFS`` instance).
+    Overrides ``TargetFS`` read/probe primitives to catch ``PermissionError``
+    after ``TargetFS`` has already tried (or declined) sudo, notify passive
+    ``on_permission_denied`` telemetry, and return ``False`` / ``None`` / ``[]``.
+    Callers that need to distinguish missing paths from permission denials or
+    avoid attributing denials to the active scanner should use ``context.strict``
+    (a ``TargetFS`` view sharing the same ``_SudoState``).
     """
 
     def __init__(
@@ -85,7 +97,8 @@ class SystemContext(TargetFS):
         package_resolver: PackageResolver | None = None,
     ):
         super().__init__(root, use_sudo=use_sudo, on_sudo_needed=on_sudo_needed)
-        # Share sudo elevation state so lazy elevation applies to both views immediately.
+        # Share _SudoState so lazy elevation triggered on either view applies to
+        # both immediately, while context.strict still bypasses on_permission_denied.
         self.strict: TargetFS = TargetFS(root, _sudo_state=self._sudo)
         self._on_permission_denied = on_permission_denied
         self._registered_package_managers = (
@@ -99,6 +112,7 @@ class SystemContext(TargetFS):
             self._on_permission_denied(path)
 
     def _best_effort(self, path: str | Path, fn: Callable[[], T], default: T) -> T:
+        """Runs a strict TargetFS primitive, recording PermissionError as passive telemetry."""
         try:
             return fn()
         except PermissionError as exc:

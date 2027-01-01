@@ -66,7 +66,15 @@ def _resolve_sudo(
     on_pause: Callable[[], None] | None = None,
     on_resume: Callable[[], None] | None = None,
 ) -> tuple[bool, Callable[[str], bool] | None]:
-    """Resolves upfront sudo or returns a single-shot lazy elevation callback."""
+    """Resolves upfront sudo or returns a single-shot lazy elevation callback.
+
+    - Already root (``euid == 0``) or ``--no-sudo``: returns ``(False, None)``.
+    - ``--sudo``: verifies credentials upfront before scanning starts.
+    - Default (``sudo=None``): returns a lazy callback invoked by ``TargetFS``
+      on the first ``PermissionError``, pausing the live progress bar while
+      prompting and authenticating. ``auto_confirm`` (``--confirm``) skips only
+      nix-scribe's yes/no confirmation, never ``sudo -v`` password auth.
+    """
     if os.geteuid() == 0 or sudo is False:
         return False, None
 
@@ -384,6 +392,7 @@ def main(
         log.info(f"Done. Saved configuration to {output_path}")
 
         summary = scribe.build_summary(duration=time.perf_counter() - overall_start)
+        # Read live use_sudo from the context because lazy elevation may flip it mid-scan.
         print_summary(
             console,
             summary,

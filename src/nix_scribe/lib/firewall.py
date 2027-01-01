@@ -667,7 +667,14 @@ def _denied_policy(
 
 
 def read_host_firewall_policy(context: SystemContext) -> HostFirewallPolicy:
-    """Reads and caches the target host's firewall state and rules from ``context``."""
+    """Reads and caches the target host's firewall state and rules from ``context``.
+
+    Reads firewall files via ``context.strict`` so a permission denial still
+    participates in lazy sudo elevation (retrying immediately if granted), while
+    declined denials are captured inside ``HostFirewallPolicy`` rather than
+    leaking into whichever service scanner (e.g. ``openssh``) happened to access
+    ``context.firewall`` first. ``networking.firewall`` emits those diagnostics.
+    """
     strict = context.strict
     kv_reader = ConfigReader(strict, parse_kv, normalize=False)
 

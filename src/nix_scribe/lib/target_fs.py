@@ -1,4 +1,15 @@
-"""Strict filesystem facade anchored to a target root directory."""
+"""Strict filesystem facade and sudo elevation layer anchored to a target root.
+
+``TargetFS`` is the low-level filesystem base used directly via ``context.strict``
+and inherited by best-effort ``SystemContext``. Missing paths return ``False``,
+``None``, or ``[]`` because optional distro-specific files are absent in normal
+scans; only permission failures raise ``PermissionError`` (with ``filename`` set
+to the guest path). This keeps absent-vs-denied unambiguous without forcing
+strict callers to wrap every probe in ``except FileNotFoundError``.
+
+All privileged fallbacks funnel through ``TargetFS._with_sudo()``, which handles
+optional single-shot lazy elevation via a shared ``_SudoState`` holder.
+"""
 
 from __future__ import annotations
 
@@ -78,10 +89,14 @@ class _CommandError(RuntimeError):
 
 
 def verify_sudo() -> bool:
-    """Verifies sudo access upfront via passwordless check then interactive `sudo -v`."""
+    """Verifies sudo access via passwordless probe, falling back to interactive ``sudo -v``.
 
-    # Try passwordless `sudo -n true` before `sudo -v`; cloud images with
-    # NOPASSWD:ALL and a locked password reject `sudo -v`.
+    Probes ``sudo -n true`` first because cloud images with ``NOPASSWD:ALL`` and
+    a locked account password reject ``sudo -v``. After interactive ``sudo -v``,
+    re-runs ``sudo -n true`` to reject setups like ``timestamp_timeout=0`` where
+    subsequent non-interactive ``sudo -n`` reads would fail.
+    """
+
     def _probe_non_interactive() -> bool:
         subprocess.run(["sudo", "-n", "true"], check=True, capture_output=True)
         return True
@@ -96,7 +111,6 @@ def verify_sudo() -> bool:
 
     try:
         subprocess.run(["sudo", "-v"], check=True)
-        # Confirm non-interactive `sudo -n` works (e.g. not timestamp_timeout=0).
         return _probe_non_interactive()
     except (subprocess.CalledProcessError, FileNotFoundError):
         logger.debug("Sudo verification failed")
@@ -105,7 +119,11 @@ def verify_sudo() -> bool:
 
 @dataclass
 class _SudoState:
-    """Shared sudo elevation state between a SystemContext and its strict TargetFS view."""
+    """Mutable sudo elevation state shared by reference between SystemContext and context.strict.
+
+    Sharing one holder ensures lazy elevation or a user decline triggered through
+    either view takes effect immediately across both views for the rest of the scan.
+    """
 
     use_sudo: bool = False
     on_sudo_needed: Callable[[str], bool] | None = None
@@ -145,6 +163,13 @@ class TargetFS:
         self._sudo.use_sudo = value
 
     def _ensure_sudo(self, path: str) -> bool:
+        """Grants or denies sudo elevation at most once per scan.
+
+        Invokes ``on_sudo_needed(path)`` on the first ``PermissionError`` when
+        sudo is not already active. Acceptance flips ``use_sudo`` so the failing
+        read retries immediately; decline latches ``declined`` so subsequent
+        reads fail directly without re-prompting.
+        """
         if self._sudo.use_sudo:
             return True
         if self._sudo.declined or self._sudo.on_sudo_needed is None:
@@ -254,6 +279,14 @@ class TargetFS:
         missing_check_flag: str | None = None,
         rpath: Path | None = None,
     ) -> T:
+        """Runs an unprivileged filesystem call with single-shot sudo fallback.
+
+        All privileged-capable TargetFS primitives route through this gate so
+        lazy elevation, ``sudo -n`` retries, and ``PermissionError`` normalization
+        stay in one place. When ``privileged`` fails and ``missing_check_flag`` is
+        set, probes ``sudo -n test`` so a missing file inside a restricted parent
+        directory raises ``FileNotFoundError`` instead of a false permission denial.
+        """
         try:
             return unprivileged()
         except PermissionError as exc:
@@ -312,6 +345,8 @@ class TargetFS:
         return self._check_path(path, lambda p: p.stat() is not None, "-e")
 
     def is_symlink(self, path: str | Path) -> bool:
+        # Use lstat directly rather than Path.is_symlink(), which swallows
+        # PermissionError on unreadable parent directories and hides denials.
         return self._check_path(
             path,
             lambda p: stat_module.S_ISLNK(p.lstat().st_mode),
@@ -331,7 +366,7 @@ class TargetFS:
         )
 
     def stat(self, path: str) -> os.stat_result | None:
-        """Performs an unprivileged stat, raising PermissionError when denied."""
+        """Performs an unprivileged stat without sudo fallback, raising PermissionError when denied."""
         try:
             resolved = self.resolve_path(path)
             return resolved.stat()

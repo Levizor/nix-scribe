@@ -61,8 +61,9 @@ class FlatpakManager(PackageManager):
             bases.append(SYSTEM_FLATPAK_DIR)
 
         # Intentional /home exception: GUI stores frequently install Flatpaks with --user.
-        # Probe via context.strict so other users' mode-0700 homes are skipped quietly
-        # without notifying on_permission_denied or triggering --strict failures.
+        # Probe via context.strict so other users' mode-0700 homes do not notify
+        # on_permission_denied or trigger --strict failures (lazy sudo still applies
+        # if enabled, and declined PermissionError is caught and skipped quietly).
         strict = context.strict
         try:
             users = strict.list_directory(USER_HOME_DIR)

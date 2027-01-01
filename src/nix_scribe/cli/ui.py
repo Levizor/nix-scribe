@@ -61,7 +61,12 @@ def prompt_for_sudo(
     *,
     auto_confirm: bool = False,
 ) -> bool:
-    """Prompts the user once to enable sudo for restricted system files."""
+    """Prompts the user once to enable sudo for restricted system files.
+
+    When ``path`` is provided (lazy elevation), names the exact file that hit
+    ``PermissionError`` while noting that accepting enables sudo for all
+    restricted reads in the scan.
+    """
     if path is not None:
         question = (
             f"[bold yellow]Permission denied[/] reading [bold]{escape_markup(path)}[/]. "
@@ -153,7 +158,13 @@ def _rel_path(path: Path, base: Path) -> str:
 
 
 def _collapse_permission_warnings(items: Sequence[Diagnostic]) -> list[Diagnostic]:
-    """Groups repeated permission.denied warnings per scanner so one scanner cannot hide others."""
+    """Collapses repeated ``permission.denied`` warnings per scanner for compact summaries.
+
+    A single scanner probing several paths under an unreadable directory (such as
+    ``/boot/efi``) would otherwise consume the entire 5-line warning preview and
+    hide denials from other scanners. Non-permission warnings pass through intact,
+    and verbose mode bypasses collapsing altogether.
+    """
     denied_by_source: dict[str, list[Diagnostic]] = {}
     for diag in items:
         if diag.code == "permission.denied":
@@ -197,7 +208,11 @@ def print_summary(
     verbose: bool = False,
     use_sudo: bool = False,
 ) -> None:
-    """Renders the end-of-run Rich execution summary panel from a ScanSummary snapshot."""
+    """Renders the end-of-run Rich execution summary panel from a ScanSummary snapshot.
+
+    ``use_sudo`` reflects whether sudo was active by the end of the scan and
+    suppresses the ``Re-run with --sudo`` hint when elevation was already enabled.
+    """
     grid = Table.grid(padding=(0, 2))
     grid.add_column(style="bold cyan")
     grid.add_column()
