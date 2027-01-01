@@ -36,28 +36,32 @@ class Systemctl:
         self,
         system_context: TargetFS,
         paths: list[str] | None = None,
+        *,
+        build_context: TargetFS | None = None,
     ):
         self.context = system_context
         self._paths = list(paths) if paths is not None else list(SYSTEM_UNIT_PATHS)
         self._existing: set[str] = set()
         self._enabled: set[str] = set()
         self._masked: set[str] = set()
-        self._build_state()
+        self._build_state(build_context or system_context)
 
-    def _build_state(self) -> None:
+    def _build_state(self, fs: TargetFS) -> None:
         for base in self._paths:
-            if not self.context.path_exists(base):
+            if not fs.path_exists(base):
                 continue
 
             logger.debug("Scanning systemd units in %s", base)
-            for item in self.context.list_directory(base):
+            for item in fs.list_directory(base):
                 guest_path = f"{base}/{item}"
                 if item.endswith(UNIT_SUFFIXES):
-                    self._process_unit(guest_path, base)
+                    self._process_unit(fs, guest_path, base)
                 elif item.endswith(".wants") or item.endswith(".requires"):
-                    for link in self.context.list_directory(guest_path):
+                    for link in fs.list_directory(guest_path):
                         if link.endswith(UNIT_SUFFIXES):
-                            self._process_dependency(f"{guest_path}/{link}", guest_path)
+                            self._process_dependency(
+                                fs, f"{guest_path}/{link}", guest_path
+                            )
 
         logger.debug(
             "Built systemctl state: %d units discovered, %d enabled, %d masked",
@@ -66,22 +70,22 @@ class Systemctl:
             len(self._masked),
         )
 
-    def _target_exists(self, path: str, guest_parent: str) -> bool:
-        if not self.context.is_symlink(path):
+    def _target_exists(self, fs: TargetFS, path: str, guest_parent: str) -> bool:
+        if not fs.is_symlink(path):
             return True
-        target = self.context.readlink(path)
+        target = fs.readlink(path)
         if not target:
             return False
 
         if os.path.isabs(target):
-            return self.context.path_exists(target)
+            return fs.path_exists(target)
 
         guest_path = os.path.normpath(f"{guest_parent}/{target}")
-        return self.context.path_exists(guest_path)
+        return fs.path_exists(guest_path)
 
-    def _process_unit(self, path: str, guest_parent: str) -> None:
+    def _process_unit(self, fs: TargetFS, path: str, guest_parent: str) -> None:
         name = os.path.basename(path)
-        if self.context.is_masked(path):
+        if fs.is_masked(path):
             self._masked.add(name)
             self._existing.discard(name)
             logger.debug("Systemd unit %s is masked", name)
@@ -92,12 +96,12 @@ class Systemctl:
             # Only direct symlinks under /etc/systemd/* are enablement aliases (e.g.
             # display-manager.service -> gdm.service). Direct symlinks in /lib or
             # /usr/lib (e.g. gdm3.service -> gdm.service) are vendor unit aliases.
-            if guest_parent.startswith("/etc/") and self.context.is_symlink(path):
-                target = self.context.readlink(path)
+            if guest_parent.startswith("/etc/") and fs.is_symlink(path):
+                target = fs.readlink(path)
                 if target:
                     target_name = os.path.basename(target)
                     if target_name.endswith(UNIT_SUFFIXES) and self._target_exists(
-                        path, guest_parent
+                        fs, path, guest_parent
                     ):
                         self._enabled.add(target_name)
                         logger.debug(
@@ -106,17 +110,17 @@ class Systemctl:
                             guest_parent,
                         )
 
-    def _process_dependency(self, path: str, guest_parent: str) -> None:
+    def _process_dependency(self, fs: TargetFS, path: str, guest_parent: str) -> None:
         name = os.path.basename(path)
-        if self.context.is_masked(path):
+        if fs.is_masked(path):
             self._enabled.discard(name)
-        elif self._target_exists(path, guest_parent):
+        elif self._target_exists(fs, path, guest_parent):
             self._enabled.add(name)
             logger.debug(
                 "Systemd unit %s enabled via dependency %s", name, guest_parent
             )
-            if self.context.is_symlink(path):
-                target = self.context.readlink(path)
+            if fs.is_symlink(path):
+                target = fs.readlink(path)
                 if target:
                     target_name = os.path.basename(target)
                     if (

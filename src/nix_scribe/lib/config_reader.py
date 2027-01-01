@@ -178,12 +178,24 @@ class ConfigReader:
         surviving drop-ins in lexicographical basename order.
         """
         paths: list[str] = []
+        strict = getattr(self.context, "strict", None)
         if base_files:
             for base_path in base_files:
-                if not (
-                    self.context.is_symlink(base_path)
-                    or self.context.path_exists(base_path)
-                ):
+                if strict is not None:
+                    # Probe via strict so an unreadable higher-precedence /etc path
+                    # stops the search instead of falling through to /usr/lib defaults.
+                    try:
+                        exists = strict.is_symlink(base_path) or strict.path_exists(
+                            base_path
+                        )
+                    except PermissionError as exc:
+                        self.context._notify_denied(exc.filename or base_path)
+                        break
+                else:
+                    exists = self.context.is_symlink(
+                        base_path
+                    ) or self.context.path_exists(base_path)
+                if not exists:
                     continue
                 if not self.context.is_masked(base_path) and self.context.is_file(
                     base_path

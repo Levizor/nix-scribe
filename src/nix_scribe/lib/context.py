@@ -36,6 +36,7 @@ from nix_scribe.lib.target_fs import (
     MULTIARCH_LIB_DIRS,
     TargetFS,
     _CommandError,
+    _SudoState,
     lib_dirs,
     verify_sudo,
 )
@@ -95,12 +96,19 @@ class SystemContext(TargetFS):
         on_permission_denied: Callable[[str], None] | None = None,
         package_managers: Sequence[type[PackageManager]] | None = None,
         package_resolver: PackageResolver | None = None,
+        _sudo_state: _SudoState | None = None,
     ):
-        super().__init__(root, use_sudo=use_sudo, on_sudo_needed=on_sudo_needed)
+        super().__init__(
+            root,
+            use_sudo=use_sudo,
+            on_sudo_needed=on_sudo_needed,
+            _sudo_state=_sudo_state,
+        )
         # Share _SudoState so lazy elevation triggered on either view applies to
         # both immediately, while context.strict still bypasses on_permission_denied.
         self.strict: TargetFS = TargetFS(root, _sudo_state=self._sudo)
         self._on_permission_denied = on_permission_denied
+        self.shared_denied_paths: list[str] = []
         self._registered_package_managers = (
             tuple(package_managers) if package_managers is not None else None
         )
@@ -110,6 +118,26 @@ class SystemContext(TargetFS):
     def _notify_denied(self, path: str) -> None:
         if self._on_permission_denied is not None:
             self._on_permission_denied(path)
+
+    def _record_shared_denial(self, path: str) -> None:
+        if path not in self.shared_denied_paths:
+            self.shared_denied_paths.append(path)
+
+    def _shared_context(self, *, allow_prompt: bool = True) -> SystemContext:
+        """Returns a best-effort view for shared caches without scanner attribution.
+
+        Denials on shared caches (such as global systemd unit discovery or
+        package-manager detection) are collected in ``shared_denied_paths``
+        rather than blamed on whichever scanner triggered the cache first.
+        When ``allow_prompt=False``, opportunistic probes also never initiate
+        an interactive sudo prompt (while still reusing sudo if already active).
+        """
+        return SystemContext(
+            self.root,
+            use_sudo=self.use_sudo,
+            on_permission_denied=self._record_shared_denial,
+            _sudo_state=self._sudo if allow_prompt else None,
+        )
 
     def _best_effort(self, path: str | Path, fn: Callable[[], T], default: T) -> T:
         """Runs a strict TargetFS primitive, recording PermissionError as passive telemetry."""
@@ -195,11 +223,18 @@ class SystemContext(TargetFS):
 
     @cached_property
     def systemctl(self) -> Systemctl:
-        return Systemctl(self)
+        # Build global unit state via _shared_context so unrelated unreadable
+        # drop-ins do not taint whichever scanner accesses systemctl first;
+        # scanner-specific read_unit() calls still use self.
+        return Systemctl(self, build_context=self._shared_context(allow_prompt=True))
 
     @cached_property
     def user_systemctl(self) -> Systemctl:
-        return Systemctl(self, paths=USER_UNIT_PATHS)
+        return Systemctl(
+            self,
+            paths=USER_UNIT_PATHS,
+            build_context=self._shared_context(allow_prompt=True),
+        )
 
     @cached_property
     def firewall(self) -> HostFirewallPolicy:
@@ -227,10 +262,13 @@ class SystemContext(TargetFS):
             from nix_scribe.lib.packages.managers import BUILTIN_PACKAGE_MANAGERS
 
             candidates = BUILTIN_PACKAGE_MANAGERS
+        # Package-manager detection is an opportunistic probe (also called from
+        # build_summary), so it never triggers lazy sudo or scanner denials.
+        probe_ctx = self._shared_context(allow_prompt=False)
         for pm_cls in candidates:
             pm = pm_cls()
             try:
-                if pm.detect(self):
+                if pm.detect(probe_ctx):
                     logger.info("Detected package manager: %s", pm.name)
                     detected.append(pm)
             except Exception as e:

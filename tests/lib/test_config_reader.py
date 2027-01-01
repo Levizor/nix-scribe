@@ -391,3 +391,32 @@ def test_config_reader_defaults_to_raw_and_ignores_non_finite_floats(
         "NAN": "nan",
         "PI": 3.14,
     }
+
+
+def test_read_shadowed_configs_unreadable_etc_does_not_fall_through_to_usr_lib(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    etc_file = tmp_path / "etc" / "app.conf"
+    usr_file = tmp_path / "usr" / "lib" / "app.conf"
+    etc_file.parent.mkdir(parents=True)
+    usr_file.parent.mkdir(parents=True)
+    etc_file.write_text("MODE=restricted\n", encoding="utf-8")
+    usr_file.write_text("MODE=vendor\n", encoding="utf-8")
+
+    real_lstat = Path.lstat
+
+    def deny_etc(self: Path):
+        if self == etc_file:
+            raise PermissionError("denied")
+        return real_lstat(self)
+
+    monkeypatch.setattr(Path, "lstat", deny_etc)
+
+    denied: list[str] = []
+    ctx = SystemContext(tmp_path, use_sudo=False, on_permission_denied=denied.append)
+    result = ConfigReader(ctx, parse_kv).read_shadowed_configs(
+        [], base_files=["/etc/app.conf", "/usr/lib/app.conf"]
+    )
+    assert result == {}
+    assert denied == ["/etc/app.conf"]

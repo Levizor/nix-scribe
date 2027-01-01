@@ -91,8 +91,8 @@ class _CommandError(RuntimeError):
 def verify_sudo() -> bool:
     """Verifies sudo access via passwordless probe, falling back to interactive ``sudo -v``.
 
-    Probes ``sudo -n true`` first because cloud images with ``NOPASSWD:ALL`` and
-    a locked account password reject ``sudo -v``. After interactive ``sudo -v``,
+    Probes ``sudo -n true`` first because cloud images with passwordless sudo
+    rules and a locked account reject ``sudo -v``. After interactive ``sudo -v``,
     re-runs ``sudo -n true`` to reject setups like ``timestamp_timeout=0`` where
     subsequent non-interactive ``sudo -n`` reads would fail.
     """
@@ -157,10 +157,6 @@ class TargetFS:
     @property
     def use_sudo(self) -> bool:
         return self._sudo.use_sudo
-
-    @use_sudo.setter
-    def use_sudo(self, value: bool) -> None:
-        self._sudo.use_sudo = value
 
     def _ensure_sudo(self, path: str) -> bool:
         """Grants or denies sudo elevation at most once per scan.

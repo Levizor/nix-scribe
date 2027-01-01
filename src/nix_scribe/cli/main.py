@@ -162,7 +162,11 @@ def main(
         typer.Option("--no-comment", help="Don't write comments to the output files"),
     ] = False,
     confirm: Annotated[
-        bool, typer.Option("--confirm", help="Don't ask for confirmation")
+        bool,
+        typer.Option(
+            "--confirm",
+            help="Don't ask for confirmation (still allows sudo password prompts unless --no-sudo is set)",
+        ),
     ] = False,
     sudo: Annotated[
         bool | None,
@@ -392,7 +396,8 @@ def main(
         log.info(f"Done. Saved configuration to {output_path}")
 
         summary = scribe.build_summary(duration=time.perf_counter() - overall_start)
-        # Read live use_sudo from the context because lazy elevation may flip it mid-scan.
+        # Read live use_sudo from the context because lazy elevation may flip it mid-scan;
+        # also treat euid == 0 as privileged so root never sees a "Re-run with --sudo" hint.
         print_summary(
             console,
             summary,
@@ -400,7 +405,7 @@ def main(
             written_paths=written_files,
             log_file=resolved_log_file,
             verbose=verbosity >= 2,
-            use_sudo=scribe.context.use_sudo,
+            use_sudo=scribe.context.use_sudo or os.geteuid() == 0,
         )
 
         if summary.has_errors:

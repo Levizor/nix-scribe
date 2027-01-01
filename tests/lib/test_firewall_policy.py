@@ -363,17 +363,20 @@ def test_restricted_firewalld_directory_via_lstat_denial(tmp_path: Path) -> None
 def test_systemctl_denial_does_not_taint_firewall_policy(tmp_path: Path) -> None:
     _install_unit(tmp_path, "ufw.service")
     _write_file(tmp_path, "/etc/ufw/ufw.conf", "ENABLED=no\n")
-    secret_dropin = tmp_path / "etc" / "systemd" / "system" / "unrelated.d"
-    secret_dropin.mkdir(parents=True, exist_ok=True)
+    secret_wants = tmp_path / "etc" / "systemd" / "system" / "unrelated.target.wants"
+    secret_wants.mkdir(parents=True, exist_ok=True)
 
     real_listdir = __import__("os").listdir
 
     def deny_unrelated(path):
-        if Path(path) == secret_dropin:
+        if Path(path) == secret_wants:
             raise PermissionError("denied")
         return real_listdir(path)
 
-    ctx = SystemContext(tmp_path, use_sudo=False)
+    outer_denied: list[str] = []
+    ctx = SystemContext(
+        tmp_path, use_sudo=False, on_permission_denied=outer_denied.append
+    )
     with patch("os.listdir", side_effect=deny_unrelated):
         policy = ctx.firewall
 
@@ -382,6 +385,8 @@ def test_systemctl_denial_does_not_taint_firewall_policy(tmp_path: Path) -> None
     assert policy.explicitly_disabled is True
     assert policy.permission_denied is False
     assert policy.denied_paths == ()
+    assert outer_denied == []
+    assert "/etc/systemd/system/unrelated.target.wants" in ctx.shared_denied_paths
 
 
 def test_ufw_before_rules_mdns_drop_overrides_before6_accept(tmp_path: Path) -> None:

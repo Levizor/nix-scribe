@@ -126,7 +126,13 @@ class NixScribe:
 
     def build_summary(self, *, duration: float | None = None) -> ScanSummary:
         """Builds an immutable ScanSummary snapshot for reporting and UI rendering."""
-        os_info = MappingProxyType(dict(self.context.os_info))
+        # Avoid triggering lazy sudo prompts just to render the summary panel.
+        raw_os_info = (
+            self.context.__dict__["os_info"]
+            if "os_info" in self.context.__dict__
+            else self.context._shared_context(allow_prompt=False).detect_os_info()
+        )
+        os_info = MappingProxyType(dict(raw_os_info))
         package_managers = tuple(pm.name for pm in self.context.package_managers)
 
         pkgs = self.context.cached_packages
@@ -241,6 +247,11 @@ class NixScribe:
             self._run_scanner(scanner, system_config)
             if observer is not None:
                 observer.on_scanner_done(scanner.name)
+
+        shared_denials = [
+            p for p in self.context.shared_denied_paths if p not in pre_denied
+        ]
+        self._emit_denials(shared_denials, self.state.diagnostics)
 
         system_config, matched_defaults = filter_defaults(
             system_config, mode=self.defaults_mode
@@ -392,7 +403,7 @@ class NixScribe:
             if e.filename and e.filename not in denied_paths:
                 denied_paths.append(e.filename)
             if not denied_paths:
-                scoped_diagnostics.warn("permission.denied", str(e))
+                scoped_diagnostics.warn("permission.denied", e.strerror or str(e))
             self.state.record_result(
                 scanner.name,
                 None,

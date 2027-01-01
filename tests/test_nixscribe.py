@@ -1239,3 +1239,85 @@ def test_nixscribe_package_claims_do_not_trigger_lazy_package_discovery():
 
     assert script.context._packages is None
     assert script.state.claims.is_claimed(PackageClaim("git"))
+
+
+def test_flatpak_home_probe_and_build_summary_never_trigger_lazy_sudo(
+    tmp_path, monkeypatch
+):
+    from pathlib import Path
+
+    from nix_scribe.lib.packages.managers.flatpak import FlatpakManager
+
+    alice_home = tmp_path / "home" / "alice" / ".local" / "share" / "flatpak" / "app"
+    alice_home.mkdir(parents=True)
+
+    real_stat = Path.stat
+
+    def deny_alice(self: Path, *args, **kwargs):
+        if "alice" in self.parts:
+            raise PermissionError("denied")
+        return real_stat(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "stat", deny_alice)
+
+    git_scanner = Scanner("programs.git")
+    git_scanner.scanner()(lambda: None)
+
+    sudo_prompts: list[str] = []
+    script = NixScribe(
+        scanners={"programs.git": git_scanner},
+        root_path=tmp_path,
+        on_sudo_needed=lambda p: sudo_prompts.append(p) or True,
+        package_managers=[FlatpakManager],
+    )
+    script.scan()
+
+    assert sudo_prompts == []
+    assert script.diagnostics.warnings == ()
+
+
+def test_shared_systemctl_denial_attributed_to_nix_scribe_not_first_scanner(
+    tmp_path, monkeypatch
+):
+    import os
+    from pathlib import Path
+
+    from nix_scribe.lib.context import SystemContext
+
+    secret_wants = tmp_path / "etc" / "systemd" / "system" / "secret.target.wants"
+    secret_wants.mkdir(parents=True)
+
+    real_listdir = os.listdir
+
+    def deny_secret(path):
+        if Path(path) == secret_wants:
+            raise PermissionError("denied")
+        return real_listdir(path)
+
+    monkeypatch.setattr(os, "listdir", deny_secret)
+
+    probe = Scanner("services.probe")
+
+    @probe.scanner()
+    def scan_probe(context: SystemContext):
+        context.systemctl.is_enabled("probe.service")
+        return None
+
+    script = NixScribe(
+        scanners={"services.probe": probe},
+        root_path=tmp_path,
+        use_sudo=False,
+    )
+    script.scan()
+
+    # The first scanner calling context.systemctl stays NOT_DETECTED; denial goes to nix-scribe.
+    assert script.records["services.probe"].status == ScanStatus.NOT_DETECTED
+    assert script.records["services.probe"].denied_paths == ()
+    assert any(
+        d.source == "nix-scribe" and d.path == "/etc/systemd/system/secret.target.wants"
+        for d in script.diagnostics.warnings
+    )
+
+    # use_sudo is read-only externally so caches cannot become stale via manual flips.
+    with pytest.raises(AttributeError):
+        script.context.use_sudo = True  # type: ignore[misc]

@@ -57,26 +57,19 @@ class RichScanObserver:
 
 def prompt_for_sudo(
     console: Console,
-    path: str | None = None,
+    path: str,
     *,
     auto_confirm: bool = False,
 ) -> bool:
     """Prompts the user once to enable sudo for restricted system files.
 
-    When ``path`` is provided (lazy elevation), names the exact file that hit
-    ``PermissionError`` while noting that accepting enables sudo for all
-    restricted reads in the scan.
+    Names the exact ``path`` that triggered ``PermissionError`` while noting
+    that accepting enables sudo for all restricted reads in the scan.
     """
-    if path is not None:
-        question = (
-            f"[bold yellow]Permission denied[/] reading [bold]{escape_markup(path)}[/]. "
-            "Enable sudo for restricted system files (e.g. firewall rules, sudoers, boot loader configs)?"
-        )
-    else:
-        question = (
-            "[bold yellow]Root privileges recommended[/] to read restricted system files "
-            "(e.g. firewall rules, sudoers, boot loader configs). Enable sudo for this scan?"
-        )
+    question = (
+        f"[bold yellow]Permission denied[/] reading [bold]{escape_markup(path)}[/]. "
+        "Enable sudo for restricted system files (e.g. firewall rules, sudoers, boot loader configs)?"
+    )
     try:
         return confirm(
             question,
