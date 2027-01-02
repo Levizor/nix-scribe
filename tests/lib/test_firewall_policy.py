@@ -89,7 +89,9 @@ def test_allows_globally_gap_is_rejected_and_inactive_allows_all() -> None:
     assert inactive.allows_globally("udp", 1714, 1764)
 
 
-def test_context_firewall_caches_and_resets_on_verify_sudo(tmp_path: Path) -> None:
+def test_context_firewall_caches_isolates_denials_and_uses_sudo(
+    tmp_path: Path,
+) -> None:
     _install_unit(tmp_path, "ufw.service")
     _write_file(tmp_path, "/etc/ufw/ufw.conf", "ENABLED=yes\n")
     _write_file(tmp_path, "/etc/default/ufw", 'DEFAULT_INPUT_POLICY="DROP"\n')
@@ -99,7 +101,10 @@ def test_context_firewall_caches_and_resets_on_verify_sudo(tmp_path: Path) -> No
         "*filter\n-A ufw-user-input -p tcp --dport 22 -j ACCEPT\nCOMMIT\n",
     )
 
-    ctx = SystemContext(tmp_path, use_sudo=False)
+    outer_denied: list[str] = []
+    ctx = SystemContext(
+        tmp_path, use_sudo=False, on_permission_denied=outer_denied.append
+    )
     real_read_text = Path.read_text
 
     def deny_user_rules(self: Path, *args, **kwargs):
@@ -108,32 +113,28 @@ def test_context_firewall_caches_and_resets_on_verify_sudo(tmp_path: Path) -> No
         return real_read_text(self, *args, **kwargs)
 
     with patch.object(Path, "read_text", deny_user_rules):
-        with ctx.capture_permission_denials() as outer_denied:
-            first = ctx.firewall
-            second = ctx.firewall
+        first = ctx.firewall
+        second = ctx.firewall
 
-        assert first is second
-        assert first.active is True
-        assert first.permission_denied is True
-        assert first.denied_paths == ("/etc/ufw/user.rules",)
-        # Isolated capture prevents firewall reads from leaking into caller buckets.
-        assert outer_denied == []
+    assert first is second
+    assert first.active is True
+    assert first.permission_denied is True
+    assert first.denied_paths == ("/etc/ufw/user.rules",)
+    # Strict reads inside firewall policy do not leak into outer on_permission_denied.
+    assert outer_denied == []
 
+    # With upfront use_sudo=True, context.strict reads restricted rules via sudo.
+    sudo_ctx = SystemContext(tmp_path, use_sudo=True)
     with (
-        patch("subprocess.run") as mock_run,
-        patch.object(
-            ctx,
-            "_run_command",
+        patch(
+            "subprocess.run",
             return_value=type("R", (), {"stdout": rules_file.read_text()})(),
         ),
         patch.object(Path, "read_text", deny_user_rules),
     ):
-        mock_run.return_value = type("R", (), {"returncode": 0})()
-        assert ctx.verify_sudo() is True
-        refreshed = ctx.firewall
-        assert refreshed is not first
-        assert refreshed.permission_denied is False
-        assert refreshed.allows_globally("tcp", 22) is True
+        elevated = sudo_ctx.firewall
+        assert elevated.permission_denied is False
+        assert elevated.allows_globally("tcp", 22) is True
 
 
 def test_firewalld_unreadable_etc_does_not_trust_usr_lib_accept(tmp_path: Path) -> None:
@@ -362,17 +363,20 @@ def test_restricted_firewalld_directory_via_lstat_denial(tmp_path: Path) -> None
 def test_systemctl_denial_does_not_taint_firewall_policy(tmp_path: Path) -> None:
     _install_unit(tmp_path, "ufw.service")
     _write_file(tmp_path, "/etc/ufw/ufw.conf", "ENABLED=no\n")
-    secret_dropin = tmp_path / "etc" / "systemd" / "system" / "unrelated.d"
-    secret_dropin.mkdir(parents=True, exist_ok=True)
+    secret_wants = tmp_path / "etc" / "systemd" / "system" / "unrelated.target.wants"
+    secret_wants.mkdir(parents=True, exist_ok=True)
 
     real_listdir = __import__("os").listdir
 
     def deny_unrelated(path):
-        if Path(path) == secret_dropin:
+        if Path(path) == secret_wants:
             raise PermissionError("denied")
         return real_listdir(path)
 
-    ctx = SystemContext(tmp_path, use_sudo=False)
+    outer_denied: list[str] = []
+    ctx = SystemContext(
+        tmp_path, use_sudo=False, on_permission_denied=outer_denied.append
+    )
     with patch("os.listdir", side_effect=deny_unrelated):
         policy = ctx.firewall
 
@@ -381,6 +385,8 @@ def test_systemctl_denial_does_not_taint_firewall_policy(tmp_path: Path) -> None
     assert policy.explicitly_disabled is True
     assert policy.permission_denied is False
     assert policy.denied_paths == ()
+    assert outer_denied == []
+    assert "/etc/systemd/system/unrelated.target.wants" in ctx.shared_denied_paths
 
 
 def test_ufw_before_rules_mdns_drop_overrides_before6_accept(tmp_path: Path) -> None:

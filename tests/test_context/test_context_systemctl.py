@@ -126,31 +126,26 @@ def test_systemctl_elevation_fallback(monkeypatch, tmp_path):
 def test_systemctl_permission_denied_records_denial(monkeypatch, tmp_path):
     from nix_scribe.lib.systemctl import Systemctl
 
-    ctx = SystemContext(tmp_path, use_sudo=False)
+    denied: list[str] = []
+    ctx = SystemContext(tmp_path, use_sudo=False, on_permission_denied=denied.append)
     monkeypatch.setattr(
         "os.listdir",
         lambda path: (_ for _ in ()).throw(PermissionError("denied")),
     )
     monkeypatch.setattr(ctx, "path_exists", lambda path: True)
 
-    with ctx.capture_permission_denials() as denied:
-        ctl = Systemctl(ctx)
+    ctl = Systemctl(ctx)
 
     assert denied
     assert ctl.exists("nginx") is False
 
 
-def test_systemctl_in_place_elevation_on_readlink(monkeypatch, tmp_path):
+def test_systemctl_sudo_on_readlink(monkeypatch, tmp_path):
     import subprocess
 
     from nix_scribe.lib.systemctl import Systemctl
 
-    prompts: list[str] = []
-    ctx = SystemContext(
-        tmp_path,
-        use_sudo=False,
-        request_elevation=lambda p: (prompts.append(p) or True),
-    )
+    ctx = SystemContext(tmp_path, use_sudo=True)
     usr_units = tmp_path / "usr/lib/systemd/system"
     usr_units.mkdir(parents=True)
     (usr_units / "foo.service").write_text("[Unit]\n", encoding="utf-8")
@@ -172,7 +167,6 @@ def test_systemctl_in_place_elevation_on_readlink(monkeypatch, tmp_path):
     )
 
     ctl = Systemctl(ctx)
-    assert prompts == ["/etc/systemd/system/multi-user.target.wants/foo.service"]
     assert ctl.is_enabled("foo.service") is True
 
 

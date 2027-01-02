@@ -1,12 +1,10 @@
 from __future__ import annotations
 
 import logging
-import os
 import platform
 import time
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from types import MappingProxyType
 from typing import Any, Protocol
 
 from nix_scribe.export import (
@@ -44,10 +42,6 @@ class ScanObserver(Protocol):
 
     def on_scanner_done(self, scanner_name: str) -> None: ...
 
-    def on_pause(self) -> None: ...
-
-    def on_resume(self) -> None: ...
-
 
 class NixScribe:
     """Orchestrates host scanning into a deterministic SystemConfiguration."""
@@ -57,23 +51,21 @@ class NixScribe:
         scanners: dict[str, Scanner],
         *,
         root_path: Path = Path("/"),
-        use_sudo: bool | None = None,
-        prompt_sudo: Callable[[str, str], bool] | None = None,
+        use_sudo: bool = False,
+        on_sudo_needed: Callable[[str], bool] | None = None,
         defaults_mode: DefaultsMode = DefaultsMode.KEEP_ENABLE,
         secrets_handler: SecretsHandler | str = "redact",
         package_managers: Sequence[type[PackageManager]] | None = None,
         package_resolver: PackageResolver | None = None,
     ) -> None:
-        resolved_sudo = use_sudo if use_sudo is not None else (os.geteuid() == 0)
-        self._prompt_sudo = prompt_sudo
-        self._active_scanner: str | None = None
-        self._active_observer: ScanObserver | None = None
+        self._active_denials: list[str] | None = None
+        # Keep active sudo elevation (on_sudo_needed, CLI-owned) separate from
+        # passive denial attribution (on_permission_denied, engine-owned).
         self.context = SystemContext(
             root_path,
-            use_sudo=resolved_sudo,
-            request_elevation=(
-                self._handle_elevation_request if prompt_sudo is not None else None
-            ),
+            use_sudo=use_sudo,
+            on_sudo_needed=on_sudo_needed,
+            on_permission_denied=self._record_denial,
             package_managers=package_managers,
             package_resolver=package_resolver,
         )
@@ -126,13 +118,15 @@ class NixScribe:
     def failed_scanners(self) -> list[str]:
         return self.state.by_status(ScanStatus.FAILED)
 
-    def build_summary(self, *, duration: float | None = None) -> ScanSummary:
-        """Builds an immutable ScanSummary snapshot for reporting and UI rendering."""
-        with self.context.suppress_permission_denials():
-            os_info = MappingProxyType(dict(self.context.os_info))
-            package_managers = tuple(pm.name for pm in self.context.package_managers)
+    def _record_denial(self, path: str) -> None:
+        """Attributes a best-effort PermissionError to whichever scanner is active."""
+        if self._active_denials is not None and path not in self._active_denials:
+            self._active_denials.append(path)
 
-        pkgs = self.context.cached_packages
+    def build_summary(self, *, duration: float | None = None) -> ScanSummary:
+        """Builds an immutable ScanSummary snapshot without performing filesystem I/O."""
+        snap = self.context.snapshot()
+        pkgs = snap.packages
         pkg_summary: PackageSummary | None = None
         if pkgs is not None and (pkgs.resolved or pkgs.unmapped):
             explicit = sum(1 for p in pkgs.resolved if p.is_explicit)
@@ -152,8 +146,8 @@ class NixScribe:
 
         summary = ScanSummary(
             root=self.context.root,
-            os_info=os_info,
-            package_managers=package_managers,
+            os_info=snap.os_info,
+            package_managers=snap.package_managers,
             configured=tuple(self.configured_scanners),
             skipped=tuple(self.skipped_scanners),
             permission_denied=tuple(self.permission_denied_scanners),
@@ -167,34 +161,6 @@ class NixScribe:
         )
         self.summary = summary
         return summary
-
-    def _handle_elevation_request(self, path: str) -> bool:
-        if self._prompt_sudo is None:
-            return False
-
-        scanner_name = self._active_scanner or "nix-scribe"
-        logger.warning(
-            "Permission denied in scanner '%s' while accessing '%s'",
-            scanner_name,
-            path,
-        )
-
-        observer = self._active_observer
-        if observer is not None:
-            observer.on_pause()
-
-        try:
-            if not self._prompt_sudo(scanner_name, path):
-                logger.warning("Sudo elevation declined.")
-                return False
-            if self.context.verify_sudo():
-                logger.info("Sudo privileges acquired!")
-                return True
-            logger.warning("Sudo authentication failed.")
-            return False
-        finally:
-            if observer is not None:
-                observer.on_resume()
 
     def _collect_metadata(self) -> SystemMetadata:
         hostname: str | None = None
@@ -224,7 +190,11 @@ class NixScribe:
         affected_sources: set[str],
         empty_status: ScanStatus,
     ) -> None:
-        """Marks previously configured scanners when post-scan filtering removed all options."""
+        """Marks previously configured scanners when post-scan filtering removed all options.
+
+        Preserves ``PERMISSION_DENIED`` when the scanner also hit denied paths
+        instead of masking a partial read behind ``ALL_DEFAULTS`` or ``SECRETS_STRIPPED``.
+        """
         for scanner_name in affected_sources:
             rec = self.state.records.get(scanner_name)
             if (
@@ -250,25 +220,31 @@ class NixScribe:
         self.state = ScanState(results=dict.fromkeys(self.scanners))
         self.stripped_defaults = []
         self.matched_secrets = []
-        self._active_observer = observer
 
+        pre_denied: list[str] = []
+        self._active_denials = pre_denied
         try:
-            with self.context.capture_permission_denials() as pre_denied:
-                self.context.log_target_info()
-                metadata = self._collect_metadata()
-            self._emit_denials(pre_denied, self.state.diagnostics)
-
-            system_config = SystemConfiguration(metadata=metadata)
-
-            for scanner in self.scanners.values():
-                if observer is not None:
-                    observer.on_scanner_start(scanner.name)
-                self._run_scanner(scanner, system_config)
-                if observer is not None:
-                    observer.on_scanner_done(scanner.name)
+            self.context.log_target_info()
+            metadata = self._collect_metadata()
         finally:
-            self._active_scanner = None
-            self._active_observer = None
+            self._active_denials = None
+        self._emit_denials(pre_denied, self.state.diagnostics)
+
+        system_config = SystemConfiguration(metadata=metadata)
+
+        for scanner in self.scanners.values():
+            if observer is not None:
+                observer.on_scanner_start(scanner.name)
+            self._run_scanner(scanner, system_config)
+            if observer is not None:
+                observer.on_scanner_done(scanner.name)
+
+        shared_denials = [
+            p
+            for p in self.context.snapshot().shared_denied_paths
+            if p not in pre_denied
+        ]
+        self._emit_denials(shared_denials, self.state.diagnostics)
 
         system_config, matched_defaults = filter_defaults(
             system_config, mode=self.defaults_mode
@@ -341,95 +317,102 @@ class NixScribe:
         scanner: Scanner,
         target: SystemConfiguration,
     ) -> None:
-        """Runs a single scanner, recording its outcome, claims, and diagnostics."""
-        self._active_scanner = scanner.name
+        """Runs a single scanner, recording its outcome, claims, and diagnostics.
+
+        Permission denials recorded via ``context.*`` allow a scanner to finish
+        best-effort: if it still emits options it stays ``CONFIGURED`` alongside
+        ``permission.denied`` warnings; if it emits nothing (or lets a strict
+        ``PermissionError`` escape) it is marked ``PERMISSION_DENIED``.
+        """
         scoped_diagnostics = self.state.diagnostics.for_source(scanner.name)
 
+        if not scanner.scan:
+            logger.warning("Scanner %s has no scan function.", scanner.name)
+            self.state.record_result(scanner.name, None, status=ScanStatus.NOT_DETECTED)
+            return
+
+        denied_paths: list[str] = []
+        self._active_denials = denied_paths
         try:
-            if not scanner.scan:
-                logger.warning("Scanner %s has no scan function.", scanner.name)
+            providers: dict[type[Any], Any] = {
+                SystemContext: self.context,
+                ScanState: self.state,
+                ClaimRegistry: self.state.claims,
+                Diagnostics: scoped_diagnostics,
+            }
+            pos_args, kw_args = (
+                scanner.signature.bind(providers)
+                if scanner.signature is not None
+                else ([], {})
+            )
+            scan_data = scanner.scan(*pos_args, **kw_args)
+            logger.debug("Scanned %s", scanner.name)
+
+            mod_cfg = (
+                emit_config(scan_data, source=scanner.name, prefix=scan_data.prefix)
+                if isinstance(scan_data, NixModule)
+                else None
+            )
+            if not mod_cfg:
+                status = (
+                    ScanStatus.PERMISSION_DENIED
+                    if denied_paths
+                    else ScanStatus.NOT_DETECTED
+                )
                 self.state.record_result(
-                    scanner.name, None, status=ScanStatus.NOT_DETECTED
+                    scanner.name,
+                    None,
+                    status=status,
+                    denied_paths=denied_paths,
                 )
                 return
 
-            with self.context.capture_permission_denials() as denied_paths:
-                try:
-                    providers: dict[type[Any], Any] = {
-                        SystemContext: self.context,
-                        ScanState: self.state,
-                        ClaimRegistry: self.state.claims,
-                        Diagnostics: scoped_diagnostics,
-                    }
-                    pos_args, kw_args = (
-                        scanner.signature.bind(providers)
-                        if scanner.signature is not None
-                        else ([], {})
-                    )
-                    scan_data = scanner.scan(*pos_args, **kw_args)
-                    logger.debug("Scanned %s", scanner.name)
-
-                    mod_cfg = (
-                        emit_config(
-                            scan_data, source=scanner.name, prefix=scan_data.prefix
-                        )
-                        if isinstance(scan_data, NixModule)
-                        else None
-                    )
-                    if not mod_cfg:
-                        status = (
-                            ScanStatus.PERMISSION_DENIED
-                            if denied_paths
-                            else ScanStatus.NOT_DETECTED
-                        )
-                        self.state.record_result(
-                            scanner.name,
-                            None,
-                            status=status,
-                            denied_paths=denied_paths,
-                        )
-                        return
-
-                    self.state.record_result(
-                        scanner.name,
-                        scan_data,
-                        status=ScanStatus.CONFIGURED,
-                        denied_paths=denied_paths,
-                    )
-                    for conflict in target.merge(mod_cfg):
-                        rejected = (
-                            "<redacted>"
-                            if conflict.secret
-                            else repr(conflict.rejected_value)
-                        )
-                        opt_path = (
-                            ".".join(conflict.path) if conflict.path else "<unknown>"
-                        )
-                        winner = conflict.winner or "<unknown>"
-                        logger.warning(
-                            "Conflict on '%s' from '%s' (kept '%s'): rejected %s",
-                            opt_path,
-                            conflict.source,
-                            winner,
-                            rejected,
-                        )
-                        scoped_diagnostics.warn(
-                            "config.conflict",
-                            f"Option '{opt_path}' conflicted with '{winner}' (rejected {rejected})",
-                        )
-                    if typed_claims := scan_data.resolve_typed_claims():
-                        self.state.claims.add(*typed_claims, by=scanner.name)
-                except Exception as e:
-                    logger.error("Failed scanning %s: %s", scanner.name, e)
-                    scoped_diagnostics.error("scanner.failed", str(e))
-                    self.state.record_result(
-                        scanner.name,
-                        None,
-                        status=ScanStatus.FAILED,
-                        error=str(e),
-                        denied_paths=denied_paths,
-                    )
-                finally:
-                    self._emit_denials(denied_paths, scoped_diagnostics)
+            self.state.record_result(
+                scanner.name,
+                scan_data,
+                status=ScanStatus.CONFIGURED,
+                denied_paths=denied_paths,
+            )
+            for conflict in target.merge(mod_cfg):
+                rejected = (
+                    "<redacted>" if conflict.secret else repr(conflict.rejected_value)
+                )
+                opt_path = ".".join(conflict.path) if conflict.path else "<unknown>"
+                winner = conflict.winner or "<unknown>"
+                logger.warning(
+                    "Conflict on '%s' from '%s' (kept '%s'): rejected %s",
+                    opt_path,
+                    conflict.source,
+                    winner,
+                    rejected,
+                )
+                scoped_diagnostics.warn(
+                    "config.conflict",
+                    f"Option '{opt_path}' conflicted with '{winner}' (rejected {rejected})",
+                )
+            if typed_claims := scan_data.resolve_typed_claims():
+                self.state.claims.add(*typed_claims, by=scanner.name)
+        except PermissionError as e:
+            if e.filename and e.filename not in denied_paths:
+                denied_paths.append(e.filename)
+            if not denied_paths:
+                scoped_diagnostics.warn("permission.denied", e.strerror or str(e))
+            self.state.record_result(
+                scanner.name,
+                None,
+                status=ScanStatus.PERMISSION_DENIED,
+                denied_paths=denied_paths,
+            )
+        except Exception as e:
+            logger.error("Failed scanning %s: %s", scanner.name, e)
+            scoped_diagnostics.error("scanner.failed", str(e))
+            self.state.record_result(
+                scanner.name,
+                None,
+                status=ScanStatus.FAILED,
+                error=str(e),
+                denied_paths=denied_paths,
+            )
         finally:
-            self._active_scanner = None
+            self._active_denials = None
+            self._emit_denials(denied_paths, scoped_diagnostics)

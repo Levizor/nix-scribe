@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 
 from nix_scribe.lib.packages.manager import PackageManager
 from nix_scribe.lib.packages.models import DiscoveredPackage, InstallReason
+from nix_scribe.lib.target_fs import TargetFS
 
 if TYPE_CHECKING:
     from nix_scribe.lib.context import SystemContext
@@ -61,13 +62,21 @@ class FlatpakManager(PackageManager):
             bases.append(SYSTEM_FLATPAK_DIR)
 
         # Intentional /home exception: GUI stores frequently install Flatpaks with --user.
-        # Suppress permission-denied noise on other users' mode-0700 homes so optional
-        # per-user Flatpak probes do not taint system_packages or trigger --strict failures.
-        with context.suppress_permission_denials():
-            for user in context.list_directory(USER_HOME_DIR):
-                user_base = f"{USER_HOME_DIR}/{user}/{USER_FLATPAK_SUBDIR}"
-                if context.is_dir(f"{user_base}/app"):
+        # Probe with a non-prompting TargetFS (on_sudo_needed=None) so other users'
+        # mode-0700 homes never initiate a sudo prompt, notify on_permission_denied,
+        # or trigger --strict failures (still reuses sudo if already active).
+        probe_fs = TargetFS(context.root, use_sudo=context.use_sudo)
+        try:
+            users = probe_fs.list_directory(USER_HOME_DIR)
+        except PermissionError:
+            users = []
+        for user in users:
+            user_base = f"{USER_HOME_DIR}/{user}/{USER_FLATPAK_SUBDIR}"
+            try:
+                if probe_fs.is_dir(f"{user_base}/app"):
                     bases.append(user_base)
+            except PermissionError:
+                continue
 
         return bases
 

@@ -21,6 +21,7 @@ from rich.tree import Tree
 
 from nix_scribe.cli.arguments import confirm
 from nix_scribe.lib.context import format_os_display
+from nix_scribe.lib.diagnostics import Diagnostic
 from nix_scribe.lib.state import ScanSummary
 
 
@@ -53,26 +54,25 @@ class RichScanObserver:
     def on_scanner_done(self, scanner_name: str) -> None:
         self._progress.advance(self._task_id)
 
-    def on_pause(self) -> None:
-        self._progress.stop()
-
-    def on_resume(self) -> None:
-        self._progress.start()
-
 
 def prompt_for_sudo(
     console: Console,
-    scanner_name: str,
     path: str,
     *,
     auto_confirm: bool = False,
 ) -> bool:
-    """Prompts the user interactively to elevate restricted reads with sudo."""
+    """Prompts the user once to enable sudo for restricted system files.
+
+    Names the exact ``path`` that triggered ``PermissionError`` while noting
+    that accepting enables sudo for all restricted reads in the scan.
+    """
+    question = (
+        f"[bold yellow]Permission denied[/] reading [bold]{escape_markup(path)}[/]. "
+        "Enable sudo for restricted system files (e.g. firewall rules, sudoers, boot loader configs)?"
+    )
     try:
-        safe_scanner = escape_markup(scanner_name)
-        safe_path = escape_markup(path)
         return confirm(
-            f"[bold yellow]Permission required[/] by [cyan]{safe_scanner}[/] to read [dim]{safe_path}[/]. Enable sudo for restricted files during this scan?",
+            question,
             console=console,
             default=True,
             auto_confirm=auto_confirm,
@@ -150,6 +150,47 @@ def _rel_path(path: Path, base: Path) -> str:
         return str(path)
 
 
+def _collapse_permission_warnings(items: Sequence[Diagnostic]) -> list[Diagnostic]:
+    """Collapses repeated ``permission.denied`` warnings per scanner for compact summaries.
+
+    A single scanner probing several paths under an unreadable directory (such as
+    ``/boot/efi``) would otherwise consume the entire 5-line warning preview and
+    hide denials from other scanners. Non-permission warnings pass through intact,
+    and verbose mode bypasses collapsing altogether.
+    """
+    denied_by_source: dict[str, list[Diagnostic]] = {}
+    for diag in items:
+        if diag.code == "permission.denied":
+            denied_by_source.setdefault(diag.source, []).append(diag)
+
+    collapsed: list[Diagnostic] = []
+    emitted_sources: set[str] = set()
+    for diag in items:
+        if diag.code != "permission.denied":
+            collapsed.append(diag)
+            continue
+        if diag.source in emitted_sources:
+            continue
+        emitted_sources.add(diag.source)
+        group = denied_by_source[diag.source]
+        if len(group) == 1:
+            collapsed.append(diag)
+            continue
+        extra = len(group) - 1
+        noun = "path" if extra == 1 else "paths"
+        collapsed.append(
+            Diagnostic(
+                severity=diag.severity,
+                code=diag.code,
+                message=f"{diag.message} (+{extra} more {noun})",
+                source=diag.source,
+                path=diag.path,
+                hint=diag.hint,
+            )
+        )
+    return collapsed
+
+
 def print_summary(
     console: Console,
     summary: ScanSummary,
@@ -158,8 +199,13 @@ def print_summary(
     written_paths: list[Path] | None = None,
     log_file: Path | None = None,
     verbose: bool = False,
+    use_sudo: bool = False,
 ) -> None:
-    """Renders the end-of-run Rich execution summary panel from a ScanSummary snapshot."""
+    """Renders the end-of-run Rich execution summary panel from a ScanSummary snapshot.
+
+    ``use_sudo`` reflects whether sudo was active by the end of the scan and
+    suppresses the ``Re-run with --sudo`` hint when elevation was already enabled.
+    """
     grid = Table.grid(padding=(0, 2))
     grid.add_column(style="bold cyan")
     grid.add_column()
@@ -235,17 +281,26 @@ def print_summary(
             ),
         )
 
+    display_warnings = (
+        list(summary.warnings)
+        if verbose
+        else _collapse_permission_warnings(summary.warnings)
+    )
+    has_permission_warnings = any(
+        d.code == "permission.denied" for d in summary.warnings
+    )
+
     diag_sections = [
-        (label, items, len(items) if verbose else limit, style, noun)
-        for label, items, limit, style, noun in (
-            ("Errors:", summary.errors, 10, "bold red", "errors"),
-            ("Warnings:", summary.warnings, 5, "yellow", "warnings"),
+        (label, items, len(items) if verbose else limit, style, singular, plural)
+        for label, items, limit, style, singular, plural in (
+            ("Errors:", summary.errors, 10, "bold red", "error", "errors"),
+            ("Warnings:", display_warnings, 5, "yellow", "warning", "warnings"),
         )
         if items
     ]
     if diag_sections:
         grid.add_row("", "")
-    for label, items, limit, style, noun in diag_sections:
+    for label, items, limit, style, singular, plural in diag_sections:
         for idx, diag in enumerate(items[:limit]):
             hint = f" [dim]({escape_markup(diag.hint)})[/dim]" if diag.hint else ""
             grid.add_row(
@@ -253,7 +308,11 @@ def print_summary(
                 f"[{style}]{escape_markup(diag.source)}:[/{style}] {escape_markup(diag.message)}{hint}",
             )
         if len(items) > limit:
-            grid.add_row("", f"[dim]... (+{len(items) - limit} more {noun})[/dim]")
+            remaining = len(items) - limit
+            noun = singular if remaining == 1 else plural
+            grid.add_row("", f"[dim]... (+{remaining} more {noun})[/dim]")
+        if label == "Warnings:" and has_permission_warnings and not use_sudo:
+            grid.add_row("", "[dim]Re-run with --sudo to read restricted files[/dim]")
 
     if summary.packages is not None:
         grid.add_row("", "")

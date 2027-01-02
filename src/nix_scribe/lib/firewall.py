@@ -28,6 +28,7 @@ if TYPE_CHECKING:
     from nix_scribe.lib.context import SystemContext
     from nix_scribe.lib.diagnostics import Diagnostics
     from nix_scribe.lib.nix_module import NixModule
+    from nix_scribe.lib.target_fs import TargetFS
 
 logger = logging.getLogger(__name__)
 
@@ -200,15 +201,10 @@ class _RuleCollector:
         )
 
 
-def _first_existing_path(
-    context: SystemContext, candidates: Sequence[str]
-) -> str | None:
+def _first_existing_path(fs: TargetFS, candidates: Sequence[str]) -> str | None:
     for path in candidates:
-        with context.capture_permission_denials() as denials:
-            if context.is_symlink(path) or denials:
-                return path
-            if context.path_exists(path) or denials:
-                return path
+        if fs.is_symlink(path) or fs.path_exists(path):
+            return path
     return None
 
 
@@ -255,17 +251,16 @@ def _collect_firewalld_zone_warnings(
 
 
 def _read_firewalld_policy(
-    context: SystemContext,
+    fs: TargetFS,
     kv_reader: ConfigReader,
-    denied: list[str],
 ) -> HostFirewallPolicy:
     conf = kv_reader.read_first([FIREWALLD_CONF_PATH])
     default_zone_name = str(conf.get("DefaultZone", "")).strip() or "public"
-    zone_reader = ConfigReader(context, parse_firewalld_zone, normalize=False)
+    zone_reader = ConfigReader(fs, parse_firewalld_zone, normalize=False)
     default_zone_candidates = [
         f"{d}/zones/{default_zone_name}.xml" for d in FIREWALLD_DIRS
     ]
-    default_zone_path = _first_existing_path(context, default_zone_candidates)
+    default_zone_path = _first_existing_path(fs, default_zone_candidates)
     default_zone = (
         zone_reader.read_first([default_zone_path])
         if default_zone_path is not None
@@ -273,13 +268,13 @@ def _read_firewalld_policy(
     )
 
     # Default zone target ACCEPT (e.g. trusted) allows all inbound traffic, matching
-    # an unfirewalled host in NixOS — only trust it when higher-precedence files were readable.
-    if not denied and default_zone.get("target") == "ACCEPT":
+    # an unfirewalled host in NixOS.
+    if default_zone.get("target") == "ACCEPT":
         trusted_warnings: list[FirewallWarning] = []
         _collect_firewalld_zone_warnings(
             default_zone_name, default_zone, default_zone_path, trusted_warnings
         )
-        for zone_path in context.list_files(FIREWALLD_ETC_ZONES_DIR, suffix=".xml"):
+        for zone_path in fs.list_files(FIREWALLD_ETC_ZONES_DIR, suffix=".xml"):
             base = posixpath.basename(zone_path)
             if base in (".xml", f"{default_zone_name}.xml"):
                 continue
@@ -307,7 +302,7 @@ def _read_firewalld_policy(
             warnings=tuple(trusted_warnings),
         )
 
-    service_reader = ConfigReader(context, parse_firewalld_service, normalize=False)
+    service_reader = ConfigReader(fs, parse_firewalld_service, normalize=False)
     service_cache: dict[str, list[dict[str, Any]]] = {}
 
     def _resolve_service(name: str, visiting: set[str]) -> list[dict[str, Any]]:
@@ -357,7 +352,7 @@ def _read_firewalld_policy(
     log_refused_packets = True if log_denied in ("unicast", "all") else None
     log_refused_unicasts_only = False if log_denied == "all" else None
 
-    for zone_path in context.list_files(FIREWALLD_ETC_ZONES_DIR, suffix=".xml"):
+    for zone_path in fs.list_files(FIREWALLD_ETC_ZONES_DIR, suffix=".xml"):
         base = posixpath.basename(zone_path)
         if base in (".xml", f"{default_zone_name}.xml"):
             continue
@@ -375,8 +370,6 @@ def _read_firewalld_policy(
     return HostFirewallPolicy(
         backend="firewalld",
         active=True,
-        permission_denied=bool(denied),
-        denied_paths=tuple(denied),
         ports=rules.freeze_ports(),
         trusted_interfaces=tuple(sorted(rules.trusted)),
         allow_ping=allow_ping,
@@ -506,14 +499,13 @@ def _is_ufw_simple_rule(r: dict[str, Any]) -> bool:
 
 
 def _read_ufw_policy(
-    context: SystemContext,
+    fs: TargetFS,
     kv_reader: ConfigReader,
     ufw_conf: dict[str, Any],
-    denied: list[str],
 ) -> HostFirewallPolicy:
     default_conf = kv_reader.read_first([UFW_DEFAULT_PATH])
     policy_str = str(default_conf.get("DEFAULT_INPUT_POLICY", "")).strip().upper()
-    if not denied and policy_str == "ACCEPT":
+    if policy_str == "ACCEPT":
         return HostFirewallPolicy(
             backend="ufw",
             active=False,
@@ -530,7 +522,7 @@ def _read_ufw_policy(
         else None
     )
 
-    rules_reader = ConfigReader(context, parse_ufw_rules, normalize=False)
+    rules_reader = ConfigReader(fs, parse_ufw_rules, normalize=False)
     rules = _RuleCollector()
     warnings: list[FirewallWarning] = []
     blocked_global: dict[str, list[tuple[int, int]]] = {}
@@ -539,7 +531,7 @@ def _read_ufw_policy(
         UFW_USER_RULE_CANDIDATES if ipv6_enabled else UFW_USER_RULE_CANDIDATES[:1]
     )
     for candidates in rule_sets:
-        rule_path = _first_existing_path(context, candidates)
+        rule_path = _first_existing_path(fs, candidates)
         if rule_path is None:
             continue
         chain_denied: dict[str, list[tuple[int, int]]] = {}
@@ -652,8 +644,6 @@ def _read_ufw_policy(
     return HostFirewallPolicy(
         backend="ufw",
         active=True,
-        permission_denied=bool(denied),
-        denied_paths=tuple(denied),
         ports=rules.freeze_ports(),
         implicit_global_ports=rules.freeze_implicit(),
         trusted_interfaces=tuple(sorted(rules.trusted)),
@@ -664,75 +654,89 @@ def _read_ufw_policy(
     )
 
 
+def _denied_policy(
+    backend: Literal["firewalld", "ufw"], exc: PermissionError
+) -> HostFirewallPolicy:
+    denied_paths = (exc.filename,) if exc.filename else ()
+    return HostFirewallPolicy(
+        backend=backend,
+        active=True,
+        permission_denied=True,
+        denied_paths=denied_paths,
+    )
+
+
 def read_host_firewall_policy(context: SystemContext) -> HostFirewallPolicy:
-    """Reads and caches the target host's firewall state and rules from ``context``."""
-    kv_reader = ConfigReader(context, parse_kv, normalize=False)
+    """Reads and caches the target host's firewall state and rules from ``context``.
 
-    # Probe systemd unit state in a separate isolated frame so first-access systemctl
-    # scans of unrelated restricted unit directories cannot taint firewall denied_paths.
-    with context.capture_permission_denials(isolate=True):
-        firewalld_enabled = context.systemctl.is_enabled(FIREWALLD_UNIT)
-        ufw_unit_enabled = context.systemctl.is_enabled(UFW_UNIT)
-        raw_units = tuple(
-            unit for unit in RAW_FIREWALL_UNITS if context.systemctl.is_enabled(unit)
-        )
-        unit_disabled_or_masked = any(
-            context.systemctl.is_disabled(u) or context.systemctl.is_masked(u)
-            for u in (FIREWALLD_UNIT, UFW_UNIT)
-        )
+    Reads firewall files via ``context.strict`` so a permission denial still
+    participates in lazy sudo elevation (retrying immediately if granted), while
+    declined denials are captured inside ``HostFirewallPolicy`` rather than
+    leaking into whichever service scanner (e.g. ``openssh``) happened to access
+    ``context.firewall`` first. ``networking.firewall`` emits those diagnostics.
+    """
+    strict = context.strict
+    kv_reader = ConfigReader(strict, parse_kv, normalize=False)
 
-    # Isolate denial capture so service scanners inspecting context.firewall do not
-    # inherit raw firewall file denials as their own permission-denied paths; elevation
-    # prompts still run normally when sudo state is unknown.
-    with context.capture_permission_denials(isolate=True) as denied:
-        if firewalld_enabled:
-            return _read_firewalld_policy(context, kv_reader, denied)
+    firewalld_enabled = context.systemctl.is_enabled(FIREWALLD_UNIT)
+    ufw_unit_enabled = context.systemctl.is_enabled(UFW_UNIT)
+    raw_units = tuple(
+        unit for unit in RAW_FIREWALL_UNITS if context.systemctl.is_enabled(unit)
+    )
+    unit_disabled_or_masked = any(
+        context.systemctl.is_disabled(u) or context.systemctl.is_masked(u)
+        for u in (FIREWALLD_UNIT, UFW_UNIT)
+    )
 
-        ufw_conf: dict[str, Any] = {}
-        ufw_enabled = False
-        if ufw_unit_enabled or (not raw_units and not unit_disabled_or_masked):
+    if firewalld_enabled:
+        try:
+            return _read_firewalld_policy(strict, kv_reader)
+        except PermissionError as exc:
+            return _denied_policy("firewalld", exc)
+
+    ufw_conf: dict[str, Any] = {}
+    ufw_enabled = False
+    if ufw_unit_enabled or (not raw_units and not unit_disabled_or_masked):
+        try:
             ufw_conf = kv_reader.read_first([UFW_CONF_PATH])
-            ufw_enabled = is_truthy(ufw_conf.get("ENABLED"))
+        except PermissionError as exc:
+            if ufw_unit_enabled:
+                return _denied_policy("ufw", exc)
+            ufw_conf = {}
+        ufw_enabled = is_truthy(ufw_conf.get("ENABLED"))
 
-        if ufw_unit_enabled and denied:
-            return HostFirewallPolicy(
-                backend="ufw",
-                active=True,
-                permission_denied=True,
-                denied_paths=tuple(denied),
-            )
+    if ufw_unit_enabled and ufw_enabled:
+        try:
+            return _read_ufw_policy(strict, kv_reader, ufw_conf)
+        except PermissionError as exc:
+            return _denied_policy("ufw", exc)
 
-        if ufw_unit_enabled and ufw_enabled:
-            return _read_ufw_policy(context, kv_reader, ufw_conf, denied)
-
-        if raw_units:
-            units_str = ", ".join(raw_units)
-            return HostFirewallPolicy(
-                backend="raw",
-                active=True,
-                raw_units=raw_units,
-                warnings=(
-                    FirewallWarning(
-                        code="firewall.raw_backend",
-                        message=(
-                            f"Active raw firewall unit(s) ({units_str}) cannot be "
-                            "translated automatically into networking.firewall"
-                        ),
-                        hint="Migrate custom nftables/iptables rules manually and verify openFirewall settings.",
-                    ),
-                ),
-            )
-
-        # Mark explicitly disabled only when firewalld/UFW is explicitly disabled or
-        # masked, avoiding false disables on minimal containers.
-        disabled = (
-            "ENABLED" in ufw_conf and not ufw_enabled
-        ) or unit_disabled_or_masked
+    if raw_units:
+        units_str = ", ".join(raw_units)
         return HostFirewallPolicy(
-            backend="none",
-            active=False,
-            explicitly_disabled=disabled,
+            backend="raw",
+            active=True,
+            raw_units=raw_units,
+            warnings=(
+                FirewallWarning(
+                    code="firewall.raw_backend",
+                    message=(
+                        f"Active raw firewall unit(s) ({units_str}) cannot be "
+                        "translated automatically into networking.firewall"
+                    ),
+                    hint="Migrate custom nftables/iptables rules manually and verify openFirewall settings.",
+                ),
+            ),
         )
+
+    # Mark explicitly disabled only when firewalld/UFW is explicitly disabled or
+    # masked, avoiding false disables on minimal containers.
+    disabled = ("ENABLED" in ufw_conf and not ufw_enabled) or unit_disabled_or_masked
+    return HostFirewallPolicy(
+        backend="none",
+        active=False,
+        explicitly_disabled=disabled,
+    )
 
 
 def apply_open_firewall(

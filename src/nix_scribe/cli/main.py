@@ -1,10 +1,14 @@
 import logging
+import os
 import time
+from collections.abc import Callable
 from importlib.metadata import PackageNotFoundError, version as pkg_version
 from pathlib import Path
 from typing import Annotated
 
 import typer
+from rich.console import Console
+from rich.progress import Progress
 
 from nix_scribe.cli.arguments import validate_paths
 from nix_scribe.cli.logger import attach_log_file, setup_logging
@@ -33,6 +37,7 @@ from nix_scribe.lib.scanner import (
     InvalidScannerError,
     ScannerFilter,
 )
+from nix_scribe.lib.target_fs import verify_sudo
 from nix_scribe.nixscribe import NixScribe
 
 app = typer.Typer(
@@ -51,6 +56,55 @@ def _version_callback(value: bool) -> None:
         installed_version = "unknown"
     typer.echo(f"nix-scribe {installed_version}")
     raise typer.Exit()
+
+
+def _resolve_sudo(
+    console: Console,
+    *,
+    sudo: bool | None,
+    auto_confirm: bool,
+    on_pause: Callable[[], None] | None = None,
+    on_resume: Callable[[], None] | None = None,
+) -> tuple[bool, Callable[[str], bool] | None]:
+    """Resolves upfront sudo or returns a single-shot lazy elevation callback.
+
+    - Already root (``euid == 0``) or ``--no-sudo``: returns ``(False, None)``.
+    - ``--sudo``: verifies credentials upfront before scanning starts.
+    - Default (``sudo=None``): returns a lazy callback invoked by ``TargetFS``
+      on the first ``PermissionError``, pausing the live progress bar while
+      prompting and authenticating. ``auto_confirm`` (``--confirm``) skips only
+      nix-scribe's yes/no confirmation, never ``sudo -v`` password auth.
+    """
+    # Return use_sudo=False for root so TargetFS never shells out to `sudo -n`
+    # when already privileged (e.g. minimal root containers without sudo).
+    if os.geteuid() == 0 or sudo is False:
+        return False, None
+
+    log = logging.getLogger(__name__)
+    if sudo is True:
+        if verify_sudo():
+            log.info("Sudo privileges acquired.")
+            return True, None
+        log.warning("Sudo authentication failed; continuing without sudo.")
+        return False, None
+
+    def request_sudo(path: str) -> bool:
+        if on_pause is not None:
+            on_pause()
+        try:
+            if not prompt_for_sudo(console, path, auto_confirm=auto_confirm):
+                log.info("Continuing scan without sudo.")
+                return False
+            if verify_sudo():
+                log.info("Sudo privileges acquired.")
+                return True
+            log.warning("Sudo authentication failed; continuing without sudo.")
+            return False
+        finally:
+            if on_resume is not None:
+                on_resume()
+
+    return False, request_sudo
 
 
 @app.command()
@@ -110,8 +164,19 @@ def main(
         typer.Option("--no-comment", help="Don't write comments to the output files"),
     ] = False,
     confirm: Annotated[
-        bool, typer.Option("--confirm", help="Don't ask for confirmation")
+        bool,
+        typer.Option(
+            "--confirm",
+            help="Don't ask for confirmation (still allows sudo password prompts unless --no-sudo is set)",
+        ),
     ] = False,
+    sudo: Annotated[
+        bool | None,
+        typer.Option(
+            "--sudo/--no-sudo",
+            help="Enable or disable sudo for restricted files (defaults to prompting once on first permission denial)",
+        ),
+    ] = None,
     strict: Annotated[
         bool,
         typer.Option(
@@ -288,23 +353,39 @@ def main(
             secrets,
         )
 
+        active_progress: Progress | None = None
+        use_sudo, on_sudo_needed = _resolve_sudo(
+            console,
+            sudo=sudo,
+            auto_confirm=confirm,
+            on_pause=lambda: (
+                active_progress.stop() if active_progress is not None else None
+            ),
+            on_resume=lambda: (
+                active_progress.start() if active_progress is not None else None
+            ),
+        )
+
         overall_start = time.perf_counter()
         scribe = NixScribe(
             scanners=active_scanners,
             root_path=root_path,
-            prompt_sudo=lambda scanner, path: prompt_for_sudo(
-                console, scanner, path, auto_confirm=confirm
-            ),
+            use_sudo=use_sudo,
+            on_sudo_needed=on_sudo_needed,
             defaults_mode=defaults,
             secrets_handler=secrets_handler,
         )
 
         with create_scan_progress(console) as progress:
-            scan_task = progress.add_task(
-                "[bold cyan]Scanning system[/]", total=len(scribe.scanners)
-            )
-            observer = RichScanObserver(progress, scan_task)
-            config = scribe.scan(observer=observer)
+            active_progress = progress
+            try:
+                scan_task = progress.add_task(
+                    "[bold cyan]Scanning system[/]", total=len(scribe.scanners)
+                )
+                observer = RichScanObserver(progress, scan_task)
+                config = scribe.scan(observer=observer)
+            finally:
+                active_progress = None
 
         export_options = ExportOptions(
             include_comments=not no_comment,
@@ -317,6 +398,9 @@ def main(
         log.info(f"Done. Saved configuration to {output_path}")
 
         summary = scribe.build_summary(duration=time.perf_counter() - overall_start)
+        # Read live use_sudo from the context because lazy elevation may flip it mid-scan;
+        # use_sudo is intentionally False for root (to avoid spawning `sudo -n`), so check
+        # euid == 0 here to suppress the "Re-run with --sudo" hint when already root.
         print_summary(
             console,
             summary,
@@ -324,6 +408,7 @@ def main(
             written_paths=written_files,
             log_file=resolved_log_file,
             verbose=verbosity >= 2,
+            use_sudo=scribe.context.use_sudo or os.geteuid() == 0,
         )
 
         if summary.has_errors:

@@ -290,7 +290,7 @@ def test_context_sudo_elevation_logging(tmp_path: Path, caplog):
 
     ctx = SystemContext(tmp_path, use_sudo=True)
     with caplog.at_level(logging.DEBUG):
-        res = ctx._with_elevation(
+        res = ctx._with_sudo(
             "/etc/secret",
             unprivileged=lambda: (_ for _ in ()).throw(PermissionError()),
             privileged=lambda: "privileged_content",

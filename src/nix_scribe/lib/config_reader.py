@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 from deepmerge import always_merger
 
 if TYPE_CHECKING:
-    from nix_scribe.lib.context import SystemContext
+    from nix_scribe.lib.target_fs import TargetFS
 
 logger = logging.getLogger(__name__)
 
@@ -58,7 +58,7 @@ def normalize_value(value: Any) -> bool | int | float | str | None:
 
 
 def collect_shadowed_files(
-    context: SystemContext,
+    context: TargetFS,
     directories: list[str],
     *,
     suffix: str | None = None,
@@ -89,7 +89,7 @@ def collect_shadowed_files(
 class ConfigReader:
     def __init__(
         self,
-        system_context: SystemContext,
+        system_context: TargetFS,
         parse_function: Callable[[str], dict[str, Any]],
         *,
         normalize: bool = False,
@@ -128,11 +128,7 @@ class ConfigReader:
             logger.warning("Failed to resolve %s: %s", path, e)
             return {}
 
-        with self.context.capture_permission_denials() as dir_denials:
-            is_dir = self.context.is_dir(path)
-        if not is_dir:
-            if dir_denials:
-                return {}
+        if not self.context.is_dir(path):
             parsed = self._read_and_parse(path)
             return self._finalize(parsed) if parsed is not None else {}
 
@@ -182,13 +178,24 @@ class ConfigReader:
         surviving drop-ins in lexicographical basename order.
         """
         paths: list[str] = []
+        strict = getattr(self.context, "strict", None)
         if base_files:
             for base_path in base_files:
-                with self.context.capture_permission_denials() as denials:
-                    is_link = self.context.is_symlink(base_path)
-                if denials:
-                    continue
-                if not (is_link or self.context.path_exists(base_path)):
+                if strict is not None:
+                    # Probe via strict so an unreadable higher-precedence /etc path
+                    # stops the search instead of falling through to /usr/lib defaults.
+                    try:
+                        exists = strict.is_symlink(base_path) or strict.path_exists(
+                            base_path
+                        )
+                    except PermissionError as exc:
+                        self.context._notify_denied(exc.filename or base_path)
+                        break
+                else:
+                    exists = self.context.is_symlink(
+                        base_path
+                    ) or self.context.path_exists(base_path)
+                if not exists:
                     continue
                 if not self.context.is_masked(base_path) and self.context.is_file(
                     base_path

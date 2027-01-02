@@ -18,7 +18,7 @@ from nix_scribe.lib.claims import (
     PortClaim,
     SysctlClaim,
 )
-from nix_scribe.lib.context import SystemContext
+from nix_scribe.lib.context import SystemContext, SystemSnapshot
 from nix_scribe.lib.diagnostics import Diagnostic, Diagnostics, Severity
 from nix_scribe.lib.firewall import (
     FirewallWarning,
@@ -45,6 +45,7 @@ from nix_scribe.lib.state import (
     ScanStatus,
     ScanSummary,
 )
+from nix_scribe.lib.target_fs import TargetFS, verify_sudo
 from nix_scribe.nixscribe import NixScribe
 
 __all__ = [
@@ -80,10 +81,13 @@ __all__ = [
     "SysctlClaim",
     "SystemConfiguration",
     "SystemContext",
+    "SystemSnapshot",
+    "TargetFS",
     "apply_open_firewall",
     "discover_entry_point_scanners",
     "nix_annotated",
     "nix_raw",
     "nix_with_expr",
     "option",
+    "verify_sudo",
 ]
