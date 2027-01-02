@@ -75,6 +75,8 @@ def _resolve_sudo(
       prompting and authenticating. ``auto_confirm`` (``--confirm``) skips only
       nix-scribe's yes/no confirmation, never ``sudo -v`` password auth.
     """
+    # Return use_sudo=False for root so TargetFS never shells out to `sudo -n`
+    # when already privileged (e.g. minimal root containers without sudo).
     if os.geteuid() == 0 or sudo is False:
         return False, None
 
@@ -397,7 +399,8 @@ def main(
 
         summary = scribe.build_summary(duration=time.perf_counter() - overall_start)
         # Read live use_sudo from the context because lazy elevation may flip it mid-scan;
-        # also treat euid == 0 as privileged so root never sees a "Re-run with --sudo" hint.
+        # use_sudo is intentionally False for root (to avoid spawning `sudo -n`), so check
+        # euid == 0 here to suppress the "Re-run with --sudo" hint when already root.
         print_summary(
             console,
             summary,
